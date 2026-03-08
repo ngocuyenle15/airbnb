@@ -9,7 +9,7 @@ public class AmenityDocument {
   @Field(type = FieldType.Keyword)
   private String amenityId;
 
-  @Field(type = FieldType.Text)
+  @Field(type = FieldType.Keyword)
   private String name;
 
   @Field(type = FieldType.Keyword)
