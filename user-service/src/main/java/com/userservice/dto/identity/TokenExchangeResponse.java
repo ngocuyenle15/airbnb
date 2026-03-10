@@ -15,6 +15,7 @@ public class TokenExchangeResponse {
     String accessToken;
     String expiresIn;
     String refreshExpiresIn;
+    String refreshToken;
     String tokenType;
     String idToken;
     String scope;
