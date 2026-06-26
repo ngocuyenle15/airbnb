@@ -1,5 +1,5 @@
-import { HostPenaltiesManagementModule } from "@/components/admin/modules/host-penalties-management";
+import { redirect } from "next/navigation";
 
 export default function AdminHostPenaltiesPage() {
-  return <HostPenaltiesManagementModule />;
+  redirect("/admin");
 }
