@@ -8,10 +8,19 @@ spring:
     name: listing-service
 
   datasource:
-    url: jdbc:postgresql://localhost:5432/listing_service
-    username: postgres
-    password: 1234567890
+    url: ${LISTING_DB_URL}
+    username: ${LISTING_DB_USERNAME}
+    password: ${LISTING_DB_PASSWORD}
     driver-class-name: org.postgresql.Driver
+
+    hikari:
+      maximum-pool-size: 5
+      minimum-idle: 1
+      idle-timeout: 300000
+      max-lifetime: 900000
+      connection-timeout: 20000
+      keepalive-time: 300000
+
 
   jpa:
     hibernate:
