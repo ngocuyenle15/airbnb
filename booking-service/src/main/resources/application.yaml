@@ -82,4 +82,4 @@ stripe:
   # Webhook secret - lấy từ Stripe CLI hoặc Stripe Dashboard
   # Chạy: stripe listen --forward-to localhost:8080/webhook
   # CLI sẽ hiện: "webhook signing secret: whsec_..."
-  webhook-secret: ${STRIPE_WEBHOOK_SECRET:}
+#  webhook-secret: ${STRIPE_WEBHOOK_SECRET:}
