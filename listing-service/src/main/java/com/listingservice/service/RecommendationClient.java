@@ -15,18 +15,16 @@ import java.util.UUID;
 public class RecommendationClient {
 
     private static final int DEFAULT_LIMIT = 10;
+    private static final String ANONYMOUS_USER_ID = "__anonymous__";
 
     private final RecommendationServiceFeignClient recommendationServiceFeignClient;
 
     public List<UUID> getRecommendedListingIds(String userId, Integer limit) {
-        if (userId == null || userId.isBlank()) {
-            return List.of();
-        }
-
         int safeLimit = normalizeLimit(limit);
+        String effectiveUserId = (userId == null || userId.isBlank()) ? ANONYMOUS_USER_ID : userId;
 
         try {
-            RecommendationResponse response = recommendationServiceFeignClient.recommendForUser(userId, safeLimit);
+            RecommendationResponse response = recommendationServiceFeignClient.recommendForUser(effectiveUserId, safeLimit);
             if (response == null || response.recommendations() == null || response.recommendations().isEmpty()) {
                 return List.of();
             }
