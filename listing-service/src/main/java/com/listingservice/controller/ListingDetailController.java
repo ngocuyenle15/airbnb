@@ -16,6 +16,7 @@ import com.listingservice.dto.response.ListingItemResponse;
 import com.listingservice.dto.response.ListingResponse;
 import com.listingservice.service.IListingService;
 import com.listingservice.service.Impl.ListingDetailService;
+import com.listingservice.security.CanManageListing;
 import jakarta.validation.Valid;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -81,7 +82,7 @@ public class ListingDetailController {
                         .build());
     }
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @CanManageListing
     @PutMapping("/{listingId}")
     public ResponseEntity<ApiResponse<ListingResponse>> updateListing(
             @PathVariable UUID listingId,
@@ -96,7 +97,7 @@ public class ListingDetailController {
                         .build());
     }
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @CanManageListing
     @DeleteMapping("/{listingId}")
     public ResponseEntity<ApiResponse<Void>> deleteListing(@PathVariable UUID listingId) {
         log.info("REST request to delete listing ID: {}", listingId);
@@ -368,7 +369,7 @@ public class ListingDetailController {
         }
     }
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @CanManageListing
     @PatchMapping("/{listingId}/activate")
     public ResponseEntity<ApiResponse<Void>> activateListing(@PathVariable UUID listingId) {
         log.info("REST request to activate listing ID: {}", listingId);
@@ -380,7 +381,7 @@ public class ListingDetailController {
                         .build());
     }
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @CanManageListing
     @PatchMapping("/{listingId}/deactivate")
     public ResponseEntity<ApiResponse<Void>> deactivateListing(@PathVariable UUID listingId) {
         log.info("REST request to deactivate listing ID: {}", listingId);
@@ -392,7 +393,7 @@ public class ListingDetailController {
                         .build());
     }
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     @PatchMapping("/{listingId}/suspend")
     public ResponseEntity<ApiResponse<Void>> suspendListing(
             @PathVariable UUID listingId,
@@ -407,7 +408,7 @@ public class ListingDetailController {
                         .build());
     }
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     @PatchMapping("/{listingId}/unsuspend")
     public ResponseEntity<ApiResponse<Void>> unsuspendListing(
             @PathVariable UUID listingId,

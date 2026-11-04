@@ -3,6 +3,7 @@ package com.listingservice.controller;
 import com.listingservice.dto.request.ListingPhotoRequest;
 import com.listingservice.dto.response.ApiResponse;
 import com.listingservice.dto.response.ListingPhotoResponse;
+import com.listingservice.security.CanManageListing;
 import com.listingservice.service.IListingPhotoService;
 import jakarta.validation.Valid;
 import lombok.AccessLevel;
@@ -26,7 +27,7 @@ public class ListingPhotoController {
 
     IListingPhotoService listingPhotoService;
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @CanManageListing
     @PostMapping
     public ResponseEntity<ApiResponse<ListingPhotoResponse>> addPhoto(
             @PathVariable UUID listingId,
@@ -41,7 +42,7 @@ public class ListingPhotoController {
                         .build());
     }
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @CanManageListing
     @PutMapping("/{photoId}")
     public ResponseEntity<ApiResponse<ListingPhotoResponse>> updatePhoto(
             @PathVariable UUID listingId,
@@ -57,7 +58,7 @@ public class ListingPhotoController {
                         .build());
     }
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @CanManageListing
     @DeleteMapping("/{photoId}")
     public ResponseEntity<ApiResponse<Void>> deletePhoto(
             @PathVariable UUID listingId,
@@ -98,7 +99,7 @@ public class ListingPhotoController {
                         .build());
     }
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @CanManageListing
     @PatchMapping("/{photoId}/set-cover")
     public ResponseEntity<ApiResponse<Void>> setCoverPhoto(
             @PathVariable UUID listingId,
@@ -112,7 +113,7 @@ public class ListingPhotoController {
                         .build());
     }
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @CanManageListing
     @PutMapping("/reorder")
     public ResponseEntity<ApiResponse<Void>> reorderPhotos(
             @PathVariable UUID listingId,

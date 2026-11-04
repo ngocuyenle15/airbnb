@@ -3,6 +3,7 @@ package com.listingservice.controller;
 import com.listingservice.dto.request.ListingAccessInfoRequest;
 import com.listingservice.dto.response.ApiResponse;
 import com.listingservice.dto.response.ListingAccessInfoResponse;
+import com.listingservice.security.CanManageListing;
 import com.listingservice.service.IListingAccessInfoService;
 import jakarta.validation.Valid;
 import lombok.AccessLevel;
@@ -24,7 +25,7 @@ public class ListingAccessInfoController {
 
     IListingAccessInfoService accessInfoService;
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @CanManageListing
     @PostMapping
     public ResponseEntity<ApiResponse<ListingAccessInfoResponse>> createOrUpdateAccessInfo(
             @PathVariable UUID listingId,
@@ -38,7 +39,7 @@ public class ListingAccessInfoController {
                 .build());
     }
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @CanManageListing
     @GetMapping
     public ResponseEntity<ApiResponse<ListingAccessInfoResponse>> getAccessInfoByListing(
             @PathVariable UUID listingId) {
@@ -50,7 +51,7 @@ public class ListingAccessInfoController {
                 .build());
     }
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @CanManageListing
     @DeleteMapping
     public ResponseEntity<ApiResponse<Void>> deleteAccessInfo(@PathVariable UUID listingId) {
         accessInfoService.deleteAccessInfo(listingId);
