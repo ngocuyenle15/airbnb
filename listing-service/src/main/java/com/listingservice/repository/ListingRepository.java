@@ -532,4 +532,7 @@ public interface ListingRepository extends JpaRepository<Listing, UUID>, JpaSpec
 
     @EntityGraph(attributePaths = {"photos", "pricing", "houseRules", "listingAmenities", "listingAmenities.amenity"})
     List<Listing> findByListingIdIn(List<UUID> ids);
+
+    @EntityGraph(attributePaths = {"photos", "pricing", "houseRules", "listingAmenities", "listingAmenities.amenity"})
+    List<Listing> findByListingIdInAndStatus(List<UUID> ids, ListingStatus status);
 }

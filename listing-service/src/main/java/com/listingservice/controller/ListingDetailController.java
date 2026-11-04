@@ -115,10 +115,11 @@ public class ListingDetailController {
             @AuthenticationPrincipal Jwt jwt,
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorizationHeader) {
         log.info("REST request to get listing ID: {}", listingId);
-        ListingResponse response = listingService.getListingById(listingId);
+        String requesterId = resolveKeycloakUserId(jwt, authorizationHeader);
+        ListingResponse response = listingService.getListingById(listingId, requesterId, hasAdminRole(jwt));
         listingService.recordListingActivity(
                 listingId,
-                resolveKeycloakUserId(jwt, authorizationHeader),
+                requesterId,
                 ActivityEventType.VIEW);
         return ResponseEntity.ok(
                 ApiResponse.<ListingResponse>builder()
@@ -235,6 +236,7 @@ public class ListingDetailController {
     /**
      * Get paginated listings by host with optional status filter
      */
+    @PreAuthorize("hasAuthority('ROLE_ADMIN') or @listingAuthorizationService.isCurrentUser(#hostId, authentication)")
     @GetMapping("/host/{hostId}/paginated")
     public ResponseEntity<Page<ListingItemResponse>> getListingsByHostPaginated(
             @PathVariable String hostId,
@@ -367,6 +369,24 @@ public class ListingDetailController {
             log.debug("Unable to resolve keycloak user id from bearer token", ex);
             return null;
         }
+    }
+
+    private boolean hasAdminRole(Jwt jwt) {
+        if (jwt == null) {
+            return false;
+        }
+
+        var realmAccess = jwt.getClaimAsMap("realm_access");
+        if (realmAccess == null || !(realmAccess.get("roles") instanceof Iterable<?> roles)) {
+            return false;
+        }
+
+        for (Object role : roles) {
+            if ("ADMIN".equals(role)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @CanManageListing

@@ -137,10 +137,19 @@ public class ListingService implements IListingService {
 
     @Override
     public ListingResponse getListingById(UUID listingId) {
+        return getListingById(listingId, null, false);
+    }
+
+    @Override
+    public ListingResponse getListingById(UUID listingId, String requesterId, boolean administrator) {
         log.info("Getting listing by ID: {}", listingId);
 
         Listing listing = listingRepository.findById(listingId)
                 .orElseThrow(() -> new AppException(ErrorCode.LISTING_NOT_FOUND));
+        boolean owner = requesterId != null && requesterId.equals(listing.getHostId());
+        if (listing.getStatus() != ListingStatus.ACTIVE && !owner && !administrator) {
+            throw new AppException(ErrorCode.LISTING_UNAVAILABLE);
+        }
         ListingResponse response = listingMapper.toResponse(listing);
         response.setHost(loadHostSummary(listing.getHostId()));
         return response;
@@ -156,7 +165,7 @@ public class ListingService implements IListingService {
 
         log.info("Fetching listings by ids: {}", listingIds.size());
 
-        List<Listing> listings = listingRepository.findByListingIdIn(listingIds);
+        List<Listing> listings = listingRepository.findByListingIdInAndStatus(listingIds, ListingStatus.ACTIVE);
 
         return listings.stream()
                 .map(listingMapper::toResponse)
@@ -167,7 +176,7 @@ public class ListingService implements IListingService {
     public List<ListingResponse> getAllListings() {
         log.info("Getting all listings");
 
-        return listingRepository.findAll().stream()
+        return listingRepository.findByStatus(ListingStatus.ACTIVE).stream()
                 .map(listingMapper::toResponse)
                 .toList();
     }
@@ -211,7 +220,7 @@ public class ListingService implements IListingService {
     public List<ListingResponse> getListingsByHost(String hostId) {
         log.info("Getting listings by host ID: {}", hostId);
 
-        return listingRepository.findByHostId(hostId).stream()
+        return listingRepository.findByHostIdAndStatus(hostId, ListingStatus.ACTIVE).stream()
                 .map(listingMapper::toResponse)
                 .toList();
     }

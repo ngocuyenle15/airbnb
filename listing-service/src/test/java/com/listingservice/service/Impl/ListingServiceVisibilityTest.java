@@ -1,0 +1,76 @@
+package com.listingservice.service.Impl;
+
+import com.listingservice.constant.ListingStatus;
+import com.listingservice.dto.response.ListingResponse;
+import com.listingservice.entity.Listing;
+import com.listingservice.exception.AppException;
+import com.listingservice.mapper.IListingMapper;
+import com.listingservice.repository.ListingRepository;
+import com.listingservice.service.HostProfileClient;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class ListingServiceVisibilityTest {
+
+    @Mock
+    private ListingRepository listingRepository;
+
+    @Mock
+    private IListingMapper listingMapper;
+
+    @Mock
+    private HostProfileClient hostProfileClient;
+
+    @InjectMocks
+    private ListingService listingService;
+
+    @Test
+    void rejectsInactiveListingForAnonymousRequester() {
+        UUID listingId = UUID.randomUUID();
+        Listing listing = Listing.builder()
+                .listingId(listingId)
+                .hostId("host-1")
+                .status(ListingStatus.DRAFT)
+                .build();
+        when(listingRepository.findById(listingId)).thenReturn(Optional.of(listing));
+
+        assertThatThrownBy(() -> listingService.getListingById(listingId, null, false))
+                .isInstanceOf(AppException.class);
+    }
+
+    @Test
+    void allowsInactiveListingForItsOwner() {
+        UUID listingId = UUID.randomUUID();
+        Listing listing = Listing.builder()
+                .listingId(listingId)
+                .hostId("host-1")
+                .status(ListingStatus.DRAFT)
+                .build();
+        ListingResponse response = ListingResponse.builder().listingId(listingId).build();
+        when(listingRepository.findById(listingId)).thenReturn(Optional.of(listing));
+        when(listingMapper.toResponse(listing)).thenReturn(response);
+
+        assertThat(listingService.getListingById(listingId, "host-1", false)).isSameAs(response);
+    }
+
+    @Test
+    void publicListingCollectionLoadsOnlyActiveListings() {
+        when(listingRepository.findByStatus(ListingStatus.ACTIVE)).thenReturn(List.of());
+
+        assertThat(listingService.getAllListings()).isEmpty();
+        verify(listingRepository).findByStatus(ListingStatus.ACTIVE);
+    }
+}
