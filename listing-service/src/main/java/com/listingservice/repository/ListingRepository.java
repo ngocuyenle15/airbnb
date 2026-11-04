@@ -26,7 +26,7 @@ import java.util.UUID;
 public interface ListingRepository extends JpaRepository<Listing, UUID>, JpaSpecificationExecutor<Listing>, ListingSearchRepository {
 
     @Override
-    @EntityGraph(attributePaths = {"photos", "pricing", "houseRules", "listingAmenities", "listingAmenities.amenity", "accessInfo", "accessInfo.checkInGuide"})
+    @EntityGraph(attributePaths = {"photos", "pricing", "houseRules", "listingAmenities", "listingAmenities.amenity"})
     Optional<Listing> findById(UUID listingId);
 
     @Override
@@ -530,6 +530,6 @@ public interface ListingRepository extends JpaRepository<Listing, UUID>, JpaSpec
             Pageable pageable
     );
 
-    @EntityGraph(attributePaths = {"photos", "pricing", "houseRules", "listingAmenities", "listingAmenities.amenity", "accessInfo", "accessInfo.checkInGuide"})
+    @EntityGraph(attributePaths = {"photos", "pricing", "houseRules", "listingAmenities", "listingAmenities.amenity"})
     List<Listing> findByListingIdIn(List<UUID> ids);
 }
