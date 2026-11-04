@@ -10,8 +10,7 @@ import org.mapstruct.*;
     IListingPhotoMapper.class, 
     IAmenityMapper.class, 
     IListingPricingMapper.class, 
-    IHouseRulesMapper.class,
-    IListingAccessInfoMapper.class
+    IHouseRulesMapper.class
 })
 public interface IListingMapper {
     
@@ -32,7 +31,6 @@ public interface IListingMapper {
     @Mapping(target = "photos", source = "photos")
     @Mapping(target = "pricing", source = "pricing")
     @Mapping(target = "houseRules", source = "houseRules")
-    @Mapping(target = "accessInfo", source = "accessInfo")
     ListingResponse toResponse(Listing listing);
     
     @BeanMapping(nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE)
