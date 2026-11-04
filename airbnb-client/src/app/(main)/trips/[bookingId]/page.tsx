@@ -220,7 +220,6 @@ export default function BookingDetailPage() {
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [galleryIndex, setGalleryIndex] = useState(0);
   const [cancelOpen, setCancelOpen] = useState(false);
-  const [hostMsgSent, setHostMsgSent] = useState(false);
   const [cancelRequestSent, setCancelRequestSent] = useState(false);
   const [cancellationQuote, setCancellationQuote] =
     useState<GuestCancellationQuoteResponse | null>(null);
@@ -930,20 +929,7 @@ export default function BookingDetailPage() {
               />
             </div>
             <div className="animate-fade-in-up-delay-3">
-              <HostCard
-                host={booking.host}
-                onContact={() => {
-                  setHostMsgSent(true);
-                  router.push(
-      `/guest/messages?hostId=${booking.host?.keycloakUserId ?? ""}`,
-                  );
-                }}
-              />
-              {hostMsgSent ? (
-                <p className="mt-2 text-center text-sm font-medium text-emerald-600">
-                  Message opened for {hostName}
-                </p>
-              ) : null}
+              <HostCard host={booking.host} />
             </div>
             <div className="animate-fade-in-up-delay-4">
               <PaymentSummaryCard

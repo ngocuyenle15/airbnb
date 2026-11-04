@@ -1,11 +1,10 @@
-export type ConversationIdentity = {
+export type ProfileIdentity = {
   fullName?: string;
   avatarUrl?: string;
 };
 
-const CACHE_PREFIX = "airbnb:messages:identity:";
-
-const memoryCache = new Map<string, ConversationIdentity>();
+const CACHE_PREFIX = "airbnb:profile:identity:";
+const memoryCache = new Map<string, ProfileIdentity>();
 
 const normalizeKey = (value: string) => value.trim();
 
@@ -16,7 +15,7 @@ const readStorage = (key: string) => {
     const raw = window.sessionStorage.getItem(`${CACHE_PREFIX}${key}`);
     if (!raw) return null;
 
-    const parsed = JSON.parse(raw) as ConversationIdentity;
+    const parsed = JSON.parse(raw) as ProfileIdentity;
     if (!parsed || typeof parsed !== "object") return null;
 
     return {
@@ -24,20 +23,13 @@ const readStorage = (key: string) => {
         typeof parsed.fullName === "string" ? parsed.fullName.trim() : undefined,
       avatarUrl:
         typeof parsed.avatarUrl === "string" ? parsed.avatarUrl.trim() : undefined,
-    } satisfies ConversationIdentity;
+    } satisfies ProfileIdentity;
   } catch {
     return null;
   }
 };
 
-export const isLikelyIdentifier = (value: string) => {
-  const compact = value.trim();
-  if (!compact) return false;
-  if (compact.length >= 16 && /^[a-f0-9-]+$/i.test(compact)) return true;
-  return /^[A-Za-z0-9_-]{18,}$/.test(compact);
-};
-
-export const getCachedConversationIdentity = (key: string) => {
+export const getCachedProfileIdentity = (key: string) => {
   const normalizedKey = normalizeKey(key);
   if (!normalizedKey) return null;
 
@@ -45,22 +37,18 @@ export const getCachedConversationIdentity = (key: string) => {
   if (memoryValue) return memoryValue;
 
   const storedValue = readStorage(normalizedKey);
-  if (storedValue) {
-    memoryCache.set(normalizedKey, storedValue);
-    return storedValue;
-  }
-
-  return null;
+  if (storedValue) memoryCache.set(normalizedKey, storedValue);
+  return storedValue;
 };
 
-export const setCachedConversationIdentity = (
+export const setCachedProfileIdentity = (
   key: string,
-  identity: ConversationIdentity,
+  identity: ProfileIdentity,
 ) => {
   const normalizedKey = normalizeKey(key);
   if (!normalizedKey) return;
 
-  const nextIdentity: ConversationIdentity = {
+  const nextIdentity: ProfileIdentity = {
     fullName:
       typeof identity.fullName === "string" && identity.fullName.trim()
         ? identity.fullName.trim()
@@ -74,14 +62,12 @@ export const setCachedConversationIdentity = (
   memoryCache.set(normalizedKey, nextIdentity);
 
   if (typeof window === "undefined") return;
-
   try {
     window.sessionStorage.setItem(
       `${CACHE_PREFIX}${normalizedKey}`,
       JSON.stringify(nextIdentity),
     );
   } catch {
-    // Ignore storage quota and serialization issues.
+    // The in-memory cache remains available when browser storage is unavailable.
   }
 };
-

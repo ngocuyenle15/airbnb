@@ -12,8 +12,11 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 @Slf4j
 public class NotificationKafkaListener {
+    private static final String RETIRED_MESSAGE_TYPE = "MESSAGE";
+
     private final ObjectMapper objectMapper;
     private final NotificationService notificationService;
+    private final NotificationStreamService notificationStreamService;
 
     @KafkaListener(topics = "${notification.kafka.topic:notification.events}")
     public void handle(byte[] message) {
@@ -22,8 +25,16 @@ public class NotificationKafkaListener {
             if (event.getRecipientId() == null || event.getRecipientId().isBlank()) {
                 return;
             }
+            if (RETIRED_MESSAGE_TYPE.equalsIgnoreCase(event.getEventType())) {
+                log.debug("Ignoring retired MESSAGE notification event");
+                return;
+            }
 
             NotificationDocument saved = notificationService.saveEvent(event);
+            notificationStreamService.publish(
+                    saved.getUserId(),
+                    notificationService.toResponse(saved)
+            );
             log.info("Notification stored for user={} type={} id={}", saved.getUserId(), saved.getType(), saved.getId());
         } catch (Exception ex) {
             log.warn("Failed to process notification kafka event", ex);

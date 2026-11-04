@@ -47,3 +47,7 @@ notification:
     USER_REGISTERED: email/welcome_email
   kafka:
     topic: ${KAFKA_NOTIFICATION_TOPIC:notification.events}
+  sse:
+    timeout-ms: ${NOTIFICATION_SSE_TIMEOUT_MS:1800000}
+    heartbeat-ms: ${NOTIFICATION_SSE_HEARTBEAT_MS:15000}
+    reconnect-time-ms: ${NOTIFICATION_SSE_RECONNECT_TIME_MS:3000}

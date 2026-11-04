@@ -102,8 +102,6 @@ services:
       USER_SERVICE_URL: http://user-service:8082/users
       LISTING_SERVICE_URL: http://listing-service:8081
       RATING_SERVICE_URL: http://rating-service:8085
-      MESSAGE_SERVICE_URI: http://message-service:8017
-      MESSAGE_SERVICE_WS_URI: ws://message-service:8017
       GATEWAY_DOWNSTREAM_CONNECT_TIMEOUT_MS: ${GATEWAY_DOWNSTREAM_CONNECT_TIMEOUT_MS:-3000}
       GATEWAY_DOWNSTREAM_RESPONSE_TIMEOUT_SECONDS: ${GATEWAY_DOWNSTREAM_RESPONSE_TIMEOUT_SECONDS:-15}
       GATEWAY_DOWNSTREAM_PENDING_ACQUIRE_TIMEOUT_SECONDS: ${GATEWAY_DOWNSTREAM_PENDING_ACQUIRE_TIMEOUT_SECONDS:-5}
@@ -234,28 +232,6 @@ services:
       BOOKING_DB_PASSWORD: ${BOOKING_DB_PASSWORD}
       BOOKING_DB_MAX_POOL_SIZE: ${BOOKING_DB_MAX_POOL_SIZE:-5}
 
-  chatbot-service:
-    <<: *spring-service
-    build:
-      context: ./chatbot-service
-      dockerfile: ../docker/Dockerfile.spring-boot
-      args:
-        APP_PORT: 8090
-    image: airbnb/chatbot-service:local
-    expose:
-      - "8090"
-    environment:
-      <<: *java-env
-      EUREKA_INSTANCE_HOSTNAME: chatbot-service
-      EUREKA_INSTANCE_PREFER_IP_ADDRESS: "false"
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
-      GEMINI_TEMPERATURE: ${GEMINI_TEMPERATURE:-0.3}
-      GEMINI_MAX_OUTPUT_TOKENS: ${GEMINI_MAX_OUTPUT_TOKENS:-2048}
-      CHATBOT_RESPONSE_TIMEOUT: ${CHATBOT_RESPONSE_TIMEOUT:-60s}
-      CHATBOT_LISTING_MAX_RESULTS: ${CHATBOT_LISTING_MAX_RESULTS:-6}
-      LISTING_SERVICE_TIMEOUT: ${LISTING_SERVICE_TIMEOUT:-3s}
-
   payment-service:
     <<: *spring-service
     build:
@@ -303,46 +279,13 @@ services:
       EUREKA_INSTANCE_HOSTNAME: notification-service
       EUREKA_INSTANCE_PREFER_IP_ADDRESS: "false"
       NOTIFICATION_MONGODB_URI: ${NOTIFICATION_MONGODB_URI:-mongodb://host.docker.internal:27017/airbnb}
+      NOTIFICATION_SSE_TIMEOUT_MS: ${NOTIFICATION_SSE_TIMEOUT_MS:-1800000}
+      NOTIFICATION_SSE_HEARTBEAT_MS: ${NOTIFICATION_SSE_HEARTBEAT_MS:-15000}
+      NOTIFICATION_SSE_RECONNECT_TIME_MS: ${NOTIFICATION_SSE_RECONNECT_TIME_MS:-3000}
       MAIL_HOST: ${MAIL_HOST:-smtp.gmail.com}
       MAIL_PORT: ${MAIL_PORT:-587}
       MAIL_USERNAME: ${MAIL_USERNAME:-ngocuyenle18@gmail.com}
       MAIL_PASSWORD: ${MAIL_PASSWORD:-}
-
-  message-service:
-    build:
-      context: ./message-service
-      dockerfile: ../docker/Dockerfile.node-babel
-      args:
-        APP_PORT: 8017
-    image: airbnb/message-service:local
-    ports:
-      - "8018:8017"
-    expose:
-      - "8017"
-    environment:
-      BUILD_MODE: production
-      PORT: 8017
-      MONGODB_URI: ${MONGODB_URI:-}
-      DATABASE_NAME: ${DATABASE_NAME:-airbnb}
-      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:-http://localhost:8080/realms/airbnb}
-      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/airbnb/protocol/openid-connect/certs
-      ALLOW_LEGACY_JWT: ${ALLOW_LEGACY_JWT:-false}
-      ACCESS_TOKEN_SECRET_SIGNATURE: ${ACCESS_TOKEN_SECRET_SIGNATURE:-}
-      CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
-      CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
-      CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
-      USER_SERVICE_BASE_URL: ${USER_SERVICE_BASE_URL:-http://user-service:8082/users}
-      WEBSITE_DOMAIN_DEVELOPMENT: ${APP_FRONTEND_URL:-http://localhost:3000}
-      FRONTEND_URL: ${APP_FRONTEND_URL:-http://localhost:3000}
-      FRONTEND_PROD_URL: ${FRONTEND_PROD_URL:-}
-      KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:-kafka:29092}
-      KAFKA_NOTIFICATION_TOPIC: ${KAFKA_NOTIFICATION_TOPIC:-notification.events}
-    networks:
-      - airbnb-net
-    extra_hosts: *host-gateway
-    depends_on:
-      - keycloak
-      - kafka
 
   airbnb-client:
     build:
@@ -352,7 +295,6 @@ services:
         APP_PORT: 3000
         NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:${API_GATEWAY_PORT:-8888}}
         NEXT_PUBLIC_PREFIX: ${NEXT_PUBLIC_PREFIX:-/api/v1}
-        NEXT_PUBLIC_MESSAGE_SERVICE_URL: ${NEXT_PUBLIC_MESSAGE_SERVICE_URL:-http://localhost:8018}
         NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY:-}
         NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: ${NEXT_PUBLIC_GOOGLE_MAPS_API_KEY:-}
     image: airbnb/airbnb-client:local
@@ -363,7 +305,6 @@ services:
       NEXT_INTERNAL_API_BASE_URL: ${NEXT_INTERNAL_API_BASE_URL:-http://api-gateway:8888}
       NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:${API_GATEWAY_PORT:-8888}}
       NEXT_PUBLIC_PREFIX: ${NEXT_PUBLIC_PREFIX:-/api/v1}
-      NEXT_PUBLIC_MESSAGE_SERVICE_URL: ${NEXT_PUBLIC_MESSAGE_SERVICE_URL:-http://localhost:8018}
       NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY:-}
       NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: ${NEXT_PUBLIC_GOOGLE_MAPS_API_KEY:-}
     depends_on:

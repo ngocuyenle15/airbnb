@@ -92,18 +92,7 @@ spring:
               filters:
                 - StripPrefix=2
                 - PrefixPath=/notification
-            - id: message_service
-              uri: ${MESSAGE_SERVICE_URI:http://localhost:8017}
-              predicates:
-                - Path=${app.api-prefix}/conversations/**,${app.api-prefix}/messages/**
-              filters:
-                - StripPrefix=2
-                - PrefixPath=/V1
-            - id: message_socket
-              uri: ${MESSAGE_SERVICE_WS_URI:ws://localhost:8017}
-              predicates:
-                - Path=/socket.io/**
-            - id: notification_service
+            - id: notification_email_service
               uri: lb://notification-service
               predicates:
                 - Path=${app.api-prefix}/notification/**
@@ -115,13 +104,6 @@ spring:
                 - Path=${app.api-prefix}/bookings/**
               filters:
                 - StripPrefix=2
-            - id: chatbot_service
-              uri: lb://chatbot-service
-              predicates:
-                - Path=${app.api-prefix}/chatbot/**
-              filters:
-                - StripPrefix=2
-
 eureka:
   client:
     service-url:
