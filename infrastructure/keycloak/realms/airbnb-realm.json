@@ -1,0 +1,109 @@
+ {
+  "realm": "airbnb",
+  "displayName": "Airbnb",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "registrationEmailAsUsername": false,
+  "rememberMe": true,
+  "verifyEmail": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": true,
+  "editUsernameAllowed": false,
+  "bruteForceProtected": true,
+  "accessTokenLifespan": 900,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 36000,
+  "roles": {
+    "realm": [
+      {
+        "name": "USER",
+        "description": "Regular Airbnb user",
+        "composite": false,
+        "clientRole": false
+      },
+      {
+        "name": "HOST",
+        "description": "Airbnb host",
+        "composite": false,
+        "clientRole": false
+      },
+      {
+        "name": "ADMIN",
+        "description": "Airbnb administrator",
+        "composite": false,
+        "clientRole": false
+      }
+    ]
+  },
+  "defaultRole": {
+    "name": "default-roles-airbnb",
+    "description": "Default role assigned to new Airbnb users",
+    "composite": true,
+    "composites": {
+      "realm": [
+        "USER"
+      ]
+    },
+    "clientRole": false
+  },
+  "clients": [
+    {
+      "clientId": "user_service",
+      "name": "User Service",
+      "description": "Authenticates users and manages users through the Keycloak Admin REST API",
+      "enabled": true,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${USER_SERVICE_IDP_CLIENT_SECRET}",
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "bearerOnly": false,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": true,
+      "fullScopeAllowed": true,
+      "attributes": {
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false"
+      }
+    },
+    {
+      "clientId": "payment_service",
+      "name": "Payment Service",
+      "description": "Obtains service tokens for internal service-to-service calls",
+      "enabled": true,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${PAYMENT_SERVICE_IDP_CLIENT_SECRET}",
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "bearerOnly": false,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "fullScopeAllowed": true,
+      "attributes": {
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false"
+      }
+    }
+  ],
+  "users": [
+    {
+      "username": "service-account-user_service",
+      "enabled": true,
+      "serviceAccountClientId": "user_service",
+      "clientRoles": {
+        "realm-management": [
+          "manage-users",
+          "view-users",
+          "query-users",
+          "view-realm"
+        ]
+      }
+    }
+  ]
+}
+
