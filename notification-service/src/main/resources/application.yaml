@@ -2,7 +2,7 @@ spring:
   application:
     name: notification-service
   mongodb:
-    uri: ${NOTIFICATION_MONGODB_URI:mongodb://localhost:27017/airbnb_db}
+    uri: ${NOTIFICATION_MONGODB_URI}
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
   security:
