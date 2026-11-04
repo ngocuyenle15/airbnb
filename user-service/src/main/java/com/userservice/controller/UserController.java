@@ -14,6 +14,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -74,8 +76,8 @@ public class UserController {
 
     @GetMapping("/me")
     public ResponseEntity<ApiResponse<UserProfileResponseDTO>> getMe(
-            @RequestHeader("Authorization") String authorizationHeader) {
-        var response = userService.getMe(authorizationHeader);
+            @AuthenticationPrincipal Jwt jwt) {
+        var response = userService.getMe(jwt.getSubject());
         return ResponseEntity.ok(ApiResponse.<UserProfileResponseDTO>builder()
                 .success(true)
                 .message("User profile fetched")
@@ -85,9 +87,9 @@ public class UserController {
 
     @PutMapping("/me")
     public ResponseEntity<ApiResponse<UserProfileResponseDTO>> updateMe(
-            @RequestHeader("Authorization") String authorizationHeader,
+            @AuthenticationPrincipal Jwt jwt,
             @RequestBody UserUpdateRequestDTO request) {
-        var response = userService.updateMe(authorizationHeader, request);
+        var response = userService.updateMe(jwt.getSubject(), request);
         return ResponseEntity.ok(ApiResponse.<UserProfileResponseDTO>builder()
                 .success(true)
                 .message("User profile updated")
@@ -97,9 +99,9 @@ public class UserController {
 
     @PostMapping("/me/avatar")
     public ResponseEntity<ApiResponse<UserProfileResponseDTO>> updateAvatar(
-            @RequestHeader("Authorization") String authorizationHeader,
+            @AuthenticationPrincipal Jwt jwt,
             @RequestParam("file") MultipartFile file) {
-        var response = userService.updateAvatar(authorizationHeader, file);
+        var response = userService.updateAvatar(jwt.getSubject(), file);
         return ResponseEntity.ok(ApiResponse.<UserProfileResponseDTO>builder()
                 .success(true)
                 .message("Avatar updated")

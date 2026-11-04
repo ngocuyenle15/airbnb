@@ -28,7 +28,6 @@ import org.springframework.util.MultiValueMap;
 import org.springframework.web.multipart.MultipartFile;
 import tools.jackson.databind.ObjectMapper;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.*;
 
@@ -56,8 +55,8 @@ public class UserService {
   String clientSecret;
 
   @Transactional(readOnly = true)
-  public UserProfileResponseDTO getMe(String authorizationHeader) {
-    User user = getUserFromAuthorizationHeader(authorizationHeader);
+  public UserProfileResponseDTO getMe(String keycloakUserId) {
+    User user = getUserByKeycloakUserId(keycloakUserId);
     return toUserProfileResponse(user);
   }
 
@@ -195,8 +194,8 @@ public class UserService {
   }
 
   @Transactional
-  public UserProfileResponseDTO updateMe(String authorizationHeader, UserUpdateRequestDTO request) {
-    User user = getUserFromAuthorizationHeader(authorizationHeader);
+  public UserProfileResponseDTO updateMe(String keycloakUserId, UserUpdateRequestDTO request) {
+    User user = getUserByKeycloakUserId(keycloakUserId);
 
     if (request.firstName() != null) {
       user.setFirstName(request.firstName().trim());
@@ -219,8 +218,8 @@ public class UserService {
   }
 
   @Transactional
-  public UserProfileResponseDTO updateAvatar(String authorizationHeader, MultipartFile file) {
-    User user = getUserFromAuthorizationHeader(authorizationHeader);
+  public UserProfileResponseDTO updateAvatar(String keycloakUserId, MultipartFile file) {
+    User user = getUserByKeycloakUserId(keycloakUserId);
     String avatarUrl = cloudinaryService.uploadAvatar(file, user.getUserId().toString());
     user.setAvatarUrl(avatarUrl);
 
@@ -228,13 +227,7 @@ public class UserService {
     return toUserProfileResponse(updatedUser);
   }
 
-  private User getUserFromAuthorizationHeader(String authorizationHeader) {
-    if (authorizationHeader == null || !authorizationHeader.startsWith("Bearer ")) {
-      throw new RuntimeException("Missing or invalid Authorization header");
-    }
-    String token = authorizationHeader.substring(7);
-    String keycloakUserId = extractSubFromJwt(token);
-
+  private User getUserByKeycloakUserId(String keycloakUserId) {
     return userRepository.findByKeycloakUserId(keycloakUserId)
         .orElseThrow(() -> new RuntimeException("User not found for keycloakUserId: " + keycloakUserId));
   }
@@ -308,20 +301,6 @@ public class UserService {
         .scope("openid")
         .build());
     return "Bearer " + token.getAccessToken();
-  }
-
-  private String extractSubFromJwt(String token) {
-    try {
-      String[] parts = token.split("\\.");
-      if (parts.length < 2) throw new RuntimeException("Invalid JWT");
-      byte[] decoded = Base64.getUrlDecoder().decode(parts[1]);
-      String payload = new String(decoded, StandardCharsets.UTF_8);
-      ObjectMapper mapper = new ObjectMapper();
-      var claims = mapper.readValue(payload, java.util.Map.class);
-      return (String) claims.get("sub");
-    } catch (Exception e) {
-      throw new RuntimeException("Failed to parse JWT: " + e.getMessage());
-    }
   }
 
   public TokenExchangeResponse login(LoginRequest request) {
