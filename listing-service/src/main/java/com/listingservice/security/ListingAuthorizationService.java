@@ -26,4 +26,12 @@ public class ListingAuthorizationService {
 
         return listingRepository.existsByListingIdAndHostId(listingId, jwt.getSubject());
     }
+
+    public boolean isCurrentUser(String keycloakUserId, Authentication authentication) {
+        return keycloakUserId != null
+                && authentication != null
+                && authentication.isAuthenticated()
+                && authentication.getPrincipal() instanceof Jwt jwt
+                && keycloakUserId.equals(jwt.getSubject());
+    }
 }

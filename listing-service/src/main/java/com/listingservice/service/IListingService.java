@@ -23,6 +23,7 @@ public interface IListingService {
     ListingResponse updateListing(UUID listingId, ListingUpdateRequest request);
     void deleteListing(UUID listingId);
     ListingResponse getListingById(UUID listingId);
+    ListingResponse getListingById(UUID listingId, String requesterId, boolean administrator);
     List<ListingResponse> getListingsByIds(List<UUID> listingIds);
     List<ListingResponse> getAllListings();
     Page<ListingResponse> getAdminListings(ListingStatus status, String keyword, Pageable pageable);
