@@ -1,15 +1,12 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { Bell, CheckCheck, ChevronRight, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSelector } from "react-redux";
 
 import { notificationAPI, type NotificationItem } from "@/api/endpoints/notification";
-import { userAPI } from "@/api/endpoints/user";
 import { selectIsAuthenticated } from "@/features/auth/authSelectors";
-import { useSocket } from "@/hooks/useSocket";
 import { cn } from "@/lib/utils";
 import type { RootState } from "@/store";
 import { ScrollArea } from "../ui/scroll-area";
@@ -18,6 +15,8 @@ type CachedBellState = {
   items: NotificationItem[];
   unreadCount: number;
 };
+
+const NOTIFICATION_CACHE_KEY = "airbnb:notifications:bell-cache";
 
 function formatRelativeTime(value?: string) {
   if (!value) return "";
@@ -43,26 +42,6 @@ function normalizeStringValue(value: unknown) {
     if (typeof direct === "number" || typeof direct === "boolean") return String(direct);
   }
   return String(value).trim();
-}
-
-function normalizeSenderId(value: unknown) {
-  if (!value) return "";
-  if (typeof value === "string") return value;
-  if (typeof value === "object") {
-    const record = value as Record<string, unknown>;
-    return String(record._id ?? record.id ?? record.senderId ?? record.userId ?? "");
-  }
-  return String(value);
-}
-
-function getInitials(name?: string) {
-  const parts = (name ?? "").trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "?";
-  return parts.slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
-}
-
-function buildNotificationId(notification: Partial<NotificationItem> & { _id?: string }) {
-  return notification.id || notification._id || "";
 }
 
 function parseNotificationTimestamp(value: unknown): number {
@@ -133,34 +112,9 @@ function getNotificationTimestamp(notification: NotificationItem) {
   return 0;
 }
 
-function extractConversationIdFromHref(href?: string | null) {
-  if (!href) return "";
-
-  const normalized = href.trim();
-  const match = normalized.match(/\/(?:guest|host)\/messages\/([^/?#]+)/i);
-  return match?.[1] ?? "";
-}
-
-function resolveMessageConversationId(notification: NotificationItem) {
-  const meta = notification.meta ?? {};
-  const conversationId = normalizeStringValue(meta.conversationId);
-  if (conversationId) return conversationId;
-
-  const href = normalizeStringValue(meta.href);
-  const fromHref = extractConversationIdFromHref(href);
-  if (fromHref) return fromHref;
-
-  return "";
-}
-
 function resolveNotificationHref(notification: NotificationItem) {
   const meta = notification.meta ?? {};
   const explicitHref = normalizeStringValue(meta.href) || null;
-  const conversationId = resolveMessageConversationId(notification);
-
-  if (notification.type === "MESSAGE" && conversationId) {
-    return `/guest/messages/${conversationId}`;
-  }
 
   if (explicitHref) return explicitHref;
 
@@ -173,51 +127,32 @@ function resolveNotificationHref(notification: NotificationItem) {
 
 function buildPreviewTitle(notification: NotificationItem) {
   const title = notification.title?.trim() ?? "";
-  if (notification.type === "MESSAGE") {
-    const senderName = normalizeStringValue(notification.meta?.senderName);
-    if (senderName) return `${senderName} sent you a message`;
-    if (title && !/^new message$/i.test(title) && !/^someone sent you a message$/i.test(title)) {
-      return title;
-    }
-    return "New message";
-  }
   return title || "Notification";
 }
 
-function mergeHydratedNotifications(
-  baseItems: NotificationItem[],
-  hydratedItems: NotificationItem[],
-) {
-  const baseById = new Map(baseItems.map((item) => [item.id, item]));
-
-  return hydratedItems.map((hydratedItem) => {
-    const baseItem = baseById.get(hydratedItem.id);
-    if (!baseItem) return hydratedItem;
-
-    return {
-      ...baseItem,
-      ...hydratedItem,
-      meta: {
-        ...(baseItem.meta ?? {}),
-        ...(hydratedItem.meta ?? {}),
+const waitForReconnect = (delayMs: number, signal: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    const timeoutId = window.setTimeout(resolve, delayMs);
+    signal.addEventListener(
+      "abort",
+      () => {
+        window.clearTimeout(timeoutId);
+        resolve();
       },
-    };
+      { once: true },
+    );
   });
-}
 
 export default function NotificationBell() {
   const isAuthenticated = useSelector(selectIsAuthenticated);
   const token = useSelector((state: RootState) => state.auth.token);
-  const { socket } = useSocket();
   const panelRef = useRef<HTMLDivElement>(null);
-  const cacheKey = "airbnb:notifications:bell-cache";
 
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [loading, setLoading] = useState(false);
   const [pageSize, setPageSize] = useState(20);
-  const senderProfileCacheRef = useRef<Map<string, { fullName?: string; avatarUrl?: string }>>(new Map());
   const loadedCacheRef = useRef(false);
 
   const sortedItems = useMemo(
@@ -235,11 +170,6 @@ export default function NotificationBell() {
     [items],
   );
 
-  const normalizeNotificationCreatedAt = useCallback((value?: unknown) => {
-    const parsed = parseNotificationTimestamp(value);
-    return parsed ? new Date(parsed).toISOString() : new Date().toISOString();
-  }, []);
-
   const sortedVisibleItems = useMemo(
     () =>
       sortedItems.slice(0, pageSize),
@@ -251,13 +181,14 @@ export default function NotificationBell() {
     const sources = [window.sessionStorage, window.localStorage];
     for (const source of sources) {
       try {
-        const raw = source.getItem(cacheKey);
+        const raw = source.getItem(NOTIFICATION_CACHE_KEY);
         if (!raw) continue;
         const parsed = JSON.parse(raw) as Partial<CachedBellState>;
         if (Array.isArray(parsed.items)) {
+          const items = parsed.items.filter((item) => item.type !== "MESSAGE");
           return {
-            items: parsed.items,
-            unreadCount: typeof parsed.unreadCount === "number" ? parsed.unreadCount : 0,
+            items,
+            unreadCount: items.filter((item) => !item.read).length,
           };
         }
       } catch {
@@ -265,7 +196,7 @@ export default function NotificationBell() {
       }
     }
     return null;
-  }, [cacheKey]);
+  }, []);
 
   const writeCache = useCallback(
     (nextItems: NotificationItem[], nextUnreadCount: number) => {
@@ -276,74 +207,13 @@ export default function NotificationBell() {
         savedAt: Date.now(),
       });
       try {
-        window.sessionStorage.setItem(cacheKey, payload);
-        window.localStorage.setItem(cacheKey, payload);
+        window.sessionStorage.setItem(NOTIFICATION_CACHE_KEY, payload);
+        window.localStorage.setItem(NOTIFICATION_CACHE_KEY, payload);
       } catch {
         // ignore storage failures
       }
     },
-    [cacheKey],
-  );
-
-  const resolveSenderProfile = useCallback(async (senderId?: string | null) => {
-    const normalized = senderId ? String(senderId) : "";
-    if (!normalized) return null;
-
-    const cached = senderProfileCacheRef.current.get(normalized);
-    if (cached) return cached;
-
-    try {
-      const response = await userAPI.getPublicHostByKeycloakUserId(normalized);
-      const profile = {
-        fullName: response.data?.fullName,
-        avatarUrl: response.data?.avatarUrl,
-      };
-      senderProfileCacheRef.current.set(normalized, profile);
-      return profile;
-    } catch {
-      try {
-        const response = await userAPI.getPublicProfileById(normalized);
-        const profile = {
-          fullName: response.data?.fullName,
-          avatarUrl: response.data?.avatarUrl,
-        };
-        senderProfileCacheRef.current.set(normalized, profile);
-        return profile;
-      } catch {
-        return null;
-      }
-    }
-  }, []);
-
-  const hydrateMessageNotifications = useCallback(
-    async (notifications: NotificationItem[]) => {
-      const hydrated = await Promise.all(
-        notifications.map(async (notification) => {
-          if (notification.type !== "MESSAGE") return notification;
-
-          const senderId = normalizeSenderId(notification.meta?.senderId);
-          const senderProfile = await resolveSenderProfile(senderId);
-          const senderName =
-            senderProfile?.fullName ||
-            normalizeStringValue(notification.meta?.senderName) ||
-            "Someone";
-
-          return {
-            ...notification,
-            meta: {
-              ...(notification.meta ?? {}),
-              senderId,
-              senderName,
-              senderAvatarUrl:
-                senderProfile?.avatarUrl ?? normalizeStringValue(notification.meta?.senderAvatarUrl),
-            },
-          };
-        }),
-      );
-
-      return hydrated;
-    },
-    [resolveSenderProfile],
+    [],
   );
 
   const refreshNotifications = useCallback(
@@ -363,34 +233,13 @@ export default function NotificationBell() {
         setItems(rawItems);
         setUnreadCount(nextUnread);
         writeCache(rawItems, nextUnread);
-
-        const hasMissingMessageMeta = rawItems.some(
-          (notification) =>
-            notification.type === "MESSAGE" &&
-            (!normalizeStringValue(notification.meta?.senderName) ||
-              !normalizeStringValue(notification.meta?.senderAvatarUrl)),
-        );
-
-        if (hasMissingMessageMeta) {
-          void hydrateMessageNotifications(rawItems)
-            .then((hydratedItems) => {
-              setItems((current) => {
-                const merged = mergeHydratedNotifications(current, hydratedItems);
-                writeCache(merged, nextUnread);
-                return merged;
-              });
-            })
-            .catch(() => {
-              // keep raw items
-            });
-        }
       } catch {
         // keep current state
       } finally {
         setLoading(false);
       }
     },
-    [hydrateMessageNotifications, isAuthenticated, pageSize, token, writeCache],
+    [isAuthenticated, pageSize, token, writeCache],
   );
 
   useEffect(() => {
@@ -414,75 +263,62 @@ export default function NotificationBell() {
   }, [isAuthenticated, pageSize, readCache, refreshNotifications, token]);
 
   useEffect(() => {
-    if (!socket || !isAuthenticated) return;
+    if (!isAuthenticated || !token) return;
 
-    const syncNotification = async (
-      payload: NotificationItem & {
-        _id?: string;
-        occurredAt?: string;
-        payload?: { text?: string; conversationId?: string; messageId?: string };
-      },
-    ) => {
-      const bodyText = (payload.payload?.text || payload.message || "").trim();
-      const senderId = normalizeSenderId(payload.meta?.senderId);
-      const conversationId = resolveMessageConversationId(payload);
-      const senderProfile = payload.type === "MESSAGE" ? await resolveSenderProfile(senderId) : null;
-      const senderName =
-        senderProfile?.fullName ||
-        normalizeStringValue(payload.meta?.senderName) ||
-        "Someone";
+    const controller = new AbortController();
 
-      const nextNotification: NotificationItem = {
-        // Realtime payload may not carry the Mongo notification id yet; messageId
-        // is the stable message-side identity we can use to reconcile with the
-        // persisted notification document later.
-        id:
-          buildNotificationId(payload) ||
-          normalizeStringValue(payload.meta?.messageId) ||
-          normalizeStringValue(payload.payload?.messageId) ||
-          `${payload.type}:${payload.createdAt ?? Date.now()}:${payload.message ?? ""}`,
-        type: payload.type,
-        title:
-          payload.type === "MESSAGE"
-            ? `${senderName} sent you a message`
-            : (payload.title?.trim() || "Notification"),
-        message: bodyText,
-        meta: {
-          ...(payload.meta ?? {}),
-          ...(conversationId ? { conversationId } : {}),
-          ...(normalizeStringValue(payload.meta?.messageId)
-            ? { messageId: normalizeStringValue(payload.meta?.messageId) }
-            : {}),
-          ...(normalizeStringValue(payload.payload?.messageId)
-            ? { messageId: normalizeStringValue(payload.payload?.messageId) }
-            : {}),
-          senderId,
-          senderName,
-          senderAvatarUrl: senderProfile?.avatarUrl ?? normalizeStringValue(payload.meta?.senderAvatarUrl),
-        },
-        read: Boolean(payload.read),
-        createdAt: normalizeNotificationCreatedAt(payload.createdAt || payload.occurredAt),
-      };
+    const connect = async () => {
+      let reconnectDelayMs = 1000;
 
-      setItems((current) => {
-        const nextItems = [nextNotification, ...current.filter((item) => item.id !== nextNotification.id)].slice(0, 100);
-        writeCache(nextItems, Math.max(0, unreadCount + (nextNotification.read ? 0 : 1)));
-        return nextItems;
-      });
-      if (!nextNotification.read) {
-        setUnreadCount((current) => current + 1);
+      while (!controller.signal.aborted) {
+        try {
+          await notificationAPI.stream({
+            signal: controller.signal,
+            onNotification: (notification) => {
+              if (!notification.id || notification.type === "MESSAGE") return;
+
+              setItems((currentItems) => {
+                const alreadyPresent = currentItems.some(
+                  (item) => item.id === notification.id,
+                );
+                const nextItems = [
+                  notification,
+                  ...currentItems.filter((item) => item.id !== notification.id),
+                ].slice(0, 100);
+
+                setUnreadCount((currentUnread) => {
+                  const nextUnread =
+                    alreadyPresent || notification.read
+                      ? currentUnread
+                      : currentUnread + 1;
+                  writeCache(nextItems, nextUnread);
+                  return nextUnread;
+                });
+
+                return nextItems;
+              });
+            },
+          });
+          reconnectDelayMs = 1000;
+        } catch (error) {
+          if (
+            controller.signal.aborted ||
+            (error instanceof DOMException && error.name === "AbortError")
+          ) {
+            return;
+          }
+        }
+
+        if (controller.signal.aborted) return;
+        await refreshNotifications(pageSize);
+        await waitForReconnect(reconnectDelayMs, controller.signal);
+        reconnectDelayMs = Math.min(reconnectDelayMs * 2, 30000);
       }
     };
 
-    const handleNewNotification = (payload: NotificationItem & { _id?: string }) => {
-      void syncNotification(payload);
-    };
-
-    socket.on("notification:new", handleNewNotification);
-    return () => {
-      socket.off("notification:new", handleNewNotification);
-    };
-  }, [isAuthenticated, items, resolveSenderProfile, socket, unreadCount, writeCache]);
+    void connect();
+    return () => controller.abort();
+  }, [isAuthenticated, pageSize, refreshNotifications, token, writeCache]);
 
   useEffect(() => {
     if (!isAuthenticated || !token) return;
@@ -520,53 +356,25 @@ export default function NotificationBell() {
     }
   };
 
-  const handleNotificationClick = async (notification: NotificationItem) => {
-    const persistedNotificationId = isMongoObjectId(notification.id)
-      ? notification.id
-      : "";
+  const handleNotificationClick = useCallback(
+    async (notification: NotificationItem) => {
+      if (!notification.read) {
+        setUnreadCount((current) => Math.max(0, current - 1));
+        setItems((current) =>
+          current.map((item) => (item.id === notification.id ? { ...item, read: true } : item)),
+        );
 
-    if (!notification.read) {
-      setUnreadCount((current) => Math.max(0, current - 1));
-      setItems((current) =>
-        current.map((item) => (item.id === notification.id ? { ...item, read: true } : item)),
-      );
+        if (isMongoObjectId(notification.id)) {
+          void notificationAPI.markRead(notification.id).catch(() => {
+            void refreshNotifications(pageSize);
+          });
+        }
+      }
 
-      const markReadRequest = persistedNotificationId
-        ? notificationAPI.markRead(persistedNotificationId)
-        : (async () => {
-            const messageId = normalizeStringValue(notification.meta?.messageId);
-            if (messageId) {
-              const response = await notificationAPI.getMyNotifications(true, 100);
-              const matched = (response.data.items ?? []).find(
-                (item) => normalizeStringValue(item.meta?.messageId) === messageId,
-              );
-              if (matched?.id) {
-                await notificationAPI.markRead(matched.id);
-                return;
-              }
-            }
-
-            const conversationId = resolveMessageConversationId(notification);
-            if (conversationId) {
-              const response = await notificationAPI.getMyNotifications(true, 100);
-              const matched = (response.data.items ?? []).find(
-                (item) =>
-                  normalizeStringValue(item.meta?.conversationId) === conversationId &&
-                  normalizeSenderId(item.meta?.senderId) === normalizeSenderId(notification.meta?.senderId),
-              );
-              if (matched?.id) {
-                await notificationAPI.markRead(matched.id);
-              }
-            }
-          })();
-
-      void markReadRequest.catch(() => {
-        void refreshNotifications(pageSize);
-      });
-    }
-
-    setOpen(false);
-  };
+      setOpen(false);
+    },
+    [pageSize, refreshNotifications],
+  );
 
   const renderNotificationItem = useCallback(
     (notification: NotificationItem) => {
@@ -577,20 +385,7 @@ export default function NotificationBell() {
 
       const avatarNode = (
         <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-zinc-900 text-white">
-          {notification.type === "MESSAGE" && typeof notification.meta?.senderAvatarUrl === "string" && notification.meta.senderAvatarUrl ? (
-            <Image
-              src={notification.meta.senderAvatarUrl}
-              alt={String(notification.meta?.senderName ?? "Sender")}
-              width={40}
-              height={40}
-              unoptimized
-              className="h-full w-full object-cover"
-            />
-          ) : notification.type === "MESSAGE" ? (
-            <span className="text-[11px] font-semibold">{getInitials(normalizeStringValue(notification.meta?.senderName))}</span>
-          ) : (
-            <Bell className="h-4 w-4" />
-          )}
+          <Bell className="h-4 w-4" />
         </div>
       );
 

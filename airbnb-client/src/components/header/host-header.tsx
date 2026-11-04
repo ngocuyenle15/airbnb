@@ -30,10 +30,6 @@ const navItems = [
     label: "Transactions",
     href: "/host/transactions",
   },
-  {
-    label: "Messages",
-    href: "/host/messages",
-  },
 ];
 
 function HostHeader() {

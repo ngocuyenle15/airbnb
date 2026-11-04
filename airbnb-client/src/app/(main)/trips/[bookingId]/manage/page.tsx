@@ -9,7 +9,6 @@ import {
   CreditCard,
   FileText,
   HelpCircle,
-  MessageCircle,
   Users,
 } from "lucide-react";
 import Image from "next/image";
@@ -612,25 +611,6 @@ export default function ManageReservationPage() {
               </h2>
             </div>
             <div className="space-y-3">
-              <button
-                type="button"
-                onClick={() =>
-                  router.push(
-      `/guest/messages?hostId=${booking.host?.keycloakUserId ?? ""}`,
-                  )
-                }
-                className="flex w-full items-center gap-3 rounded-xl p-3 text-left transition-colors hover:bg-slate-50"
-              >
-                <MessageCircle className="h-4 w-4 flex-shrink-0 text-slate-400" />
-                <div>
-                  <p className="text-sm font-medium text-slate-800">
-                    Message {booking.host?.fullName ?? "host"}
-                  </p>
-                  <p className="text-xs text-slate-400">
-                    Usually responds within a few hours
-                  </p>
-                </div>
-              </button>
               <button
                 type="button"
                 className="flex w-full items-center gap-3 rounded-xl p-3 text-left transition-colors hover:bg-slate-50"

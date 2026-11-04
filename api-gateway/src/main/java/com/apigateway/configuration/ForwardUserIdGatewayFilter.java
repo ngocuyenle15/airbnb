@@ -12,7 +12,7 @@ import reactor.core.publisher.Mono;
 
 /**
  * After the gateway validates the Keycloak JWT, forward the subject to downstream
- * services (message-service) so they do not need to re-verify the bearer token.
+ * services that use the canonical Keycloak user id.
  */
 @Component
 public class ForwardUserIdGatewayFilter implements GlobalFilter, Ordered {

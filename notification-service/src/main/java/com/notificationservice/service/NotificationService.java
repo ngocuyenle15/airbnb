@@ -21,6 +21,8 @@ import java.util.Locale;
 @Service
 @RequiredArgsConstructor
 public class NotificationService {
+    private static final String RETIRED_MESSAGE_TYPE = "MESSAGE";
+
     private final NotificationRepository notificationRepository;
 
     @Transactional
@@ -43,7 +45,10 @@ public class NotificationService {
 
     @Transactional(readOnly = true)
     public long getUnreadCount(String userId) {
-        return notificationRepository.countByUserIdAndReadFalse(userId);
+        return notificationRepository.countByUserIdAndReadFalseAndTypeNot(
+                userId,
+                RETIRED_MESSAGE_TYPE
+        );
     }
 
     @Transactional(readOnly = true)
@@ -51,15 +56,26 @@ public class NotificationService {
         int safeLimit = Math.max(1, Math.min(limit, 100));
         var pageable = PageRequest.of(0, safeLimit, Sort.by(Sort.Direction.DESC, "createdAt"));
         var page = unreadOnly
-                ? notificationRepository.findByUserIdAndReadFalseOrderByCreatedAtDesc(userId, pageable)
-                : notificationRepository.findByUserIdOrderByCreatedAtDesc(userId, pageable);
+                ? notificationRepository.findByUserIdAndReadFalseAndTypeNotOrderByCreatedAtDesc(
+                        userId,
+                        RETIRED_MESSAGE_TYPE,
+                        pageable
+                )
+                : notificationRepository.findByUserIdAndTypeNotOrderByCreatedAtDesc(
+                        userId,
+                        RETIRED_MESSAGE_TYPE,
+                        pageable
+                );
 
         return page.getContent().stream().map(this::toResponse).toList();
     }
 
     @Transactional
     public void markAllAsRead(String userId) {
-        var unread = notificationRepository.findUnreadByUserId(userId);
+        var unread = notificationRepository.findUnreadByUserIdExcludingType(
+                userId,
+                RETIRED_MESSAGE_TYPE
+        );
         unread.forEach(item -> {
             item.setRead(true);
             item.setUpdatedAt(Instant.now());
@@ -78,7 +94,7 @@ public class NotificationService {
         });
     }
 
-    private NotificationResponse toResponse(NotificationDocument document) {
+    public NotificationResponse toResponse(NotificationDocument document) {
         return NotificationResponse.builder()
                 .id(document.getId())
                 .type(document.getType())
@@ -118,7 +134,6 @@ public class NotificationService {
         String listingName = listingName(payload);
 
         return switch (eventType == null ? "" : eventType) {
-            case "MESSAGE" -> "New message";
             case "BOOKING_REQUEST_CREATED" -> "Booking request created";
             case "BOOKING_CONFIRMED" -> "Booking confirmed";
             case "BOOKING_EXPIRED" -> "Booking expired";
@@ -152,7 +167,6 @@ public class NotificationService {
         String checkOutDate = stringValue(payload.get("checkOutDate"));
 
         return switch (eventType == null ? "" : eventType) {
-            case "MESSAGE" -> "You have a new conversation update.";
             case "BOOKING_REQUEST_CREATED" ->
                     "A booking request was created for listing " + shortRef(listingId) + ".";
             case "BOOKING_CONFIRMED" ->
@@ -200,11 +214,6 @@ public class NotificationService {
     private String resolveHref(String eventType, Map<String, Object> data, String recipientRole) {
         String bookingId = stringValue(data.get("bookingId"));
         String listingId = stringValue(data.get("listingId"));
-        String conversationId = stringValue(data.get("conversationId"));
-
-        if (conversationId != null && !conversationId.isBlank()) {
-            return "/guest/messages/" + conversationId;
-        }
 
         if (eventType == null) {
             return null;

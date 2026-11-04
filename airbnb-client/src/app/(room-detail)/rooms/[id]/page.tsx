@@ -39,9 +39,9 @@ import { LoadingScreen } from "@/components/loading-screen";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Calendar } from "@/components/ui/calendar";
 import {
-  getCachedConversationIdentity,
-  setCachedConversationIdentity,
-} from "@/lib/conversation-identity-cache";
+  getCachedProfileIdentity,
+  setCachedProfileIdentity,
+} from "@/lib/profile-identity-cache";
 
 type RatingRecord = {
   id?: string;
@@ -395,7 +395,7 @@ export default function RoomDetail() {
         if (hasEnoughPrimaryData) {
           const normalizedHost = normalizeHostPreview(primaryProfile, hostId);
           setHost(normalizedHost);
-          setCachedConversationIdentity(hostId, {
+          setCachedProfileIdentity(hostId, {
             fullName: normalizedHost.fullName,
             avatarUrl: normalizedHost.avatarUrl,
           });
@@ -424,7 +424,7 @@ export default function RoomDetail() {
           hostId,
         );
         setHost(normalizedHost);
-        setCachedConversationIdentity(hostId, {
+        setCachedProfileIdentity(hostId, {
           fullName: normalizedHost.fullName,
           avatarUrl: normalizedHost.avatarUrl,
         });
@@ -500,7 +500,7 @@ export default function RoomDetail() {
               listingData.host.keycloakUserId ?? listingData.hostId,
             )
           : null;
-        const cachedHost = getCachedConversationIdentity(listingData.hostId);
+        const cachedHost = getCachedProfileIdentity(listingData.hostId);
         const nextHost =
           embeddedHost ??
           (cachedHost?.fullName || cachedHost?.avatarUrl

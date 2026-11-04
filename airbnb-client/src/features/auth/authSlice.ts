@@ -405,8 +405,7 @@ const authSlice = createSlice({
               getStringValue(profile, "keycloakUserId") ??
               decodedKeycloakUserId ??
               state.user?.keycloakUserId ??
-              // fallback cuối chỉ dùng nếu decode JWT thất bại (tránh làm sai khi
-              // message-service dùng keycloak UUID thật).
+              // Fallback cuối chỉ dùng nếu không decode được JWT subject.
               getStringValue(profile, "userId") ??
               state.user?.id,
             email: getStringValue(profile, "email") ?? state.user?.email,

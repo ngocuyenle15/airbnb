@@ -1,12 +1,11 @@
 "use client";
 
-import { MessageCircle, Shield, Star } from "lucide-react";
+import { Shield, Star } from "lucide-react";
 import Image from "next/image";
 import type { BookingDetailHost } from "@/types/booking.type";
 
 interface HostCardProps {
   host: BookingDetailHost | null;
-  onContact?: () => void;
 }
 
 function initials(name?: string | null) {
@@ -24,7 +23,7 @@ function joinedYear(joinedAt?: string | null) {
   return Number.isFinite(year) ? String(year) : "recently";
 }
 
-export function HostCard({ host, onContact }: HostCardProps) {
+export function HostCard({ host }: HostCardProps) {
   const name = host?.fullName ?? "Host";
 
   return (
@@ -86,14 +85,6 @@ export function HostCard({ host, onContact }: HostCardProps) {
         <span className="font-medium text-slate-800">within a few hours</span>
       </p>
 
-      <button
-        type="button"
-        onClick={onContact}
-        className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 py-3 text-sm font-medium text-white transition-all duration-200 hover:bg-slate-800 hover:shadow-md"
-      >
-        <MessageCircle className="h-4 w-4" />
-        Message
-      </button>
     </div>
   );
 }

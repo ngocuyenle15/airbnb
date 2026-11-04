@@ -15,7 +15,6 @@ import { authStorage } from "@/lib/auth-storage";
 import { hasRealmRole, isJwtExpired } from "@/lib/jwt";
 import type { AppDispatch, RootState } from "@/store";
 import { store } from "@/store";
-import SocketProvider from "./SocketProvider";
 
 function hasAdminRole(token: string | null) {
   if (!token) return false;
@@ -107,7 +106,7 @@ function Providers({ children }: { children: React.ReactNode }) {
     <Provider store={store}>
       <AuthInitializer />
       <AuthSessionHandler />
-      <SocketProvider>{children}</SocketProvider>
+      {children}
     </Provider>
   );
 }

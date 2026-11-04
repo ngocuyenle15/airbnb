@@ -3,7 +3,6 @@ import {
   Globe,
   Heart,
   Home,
-  MessageSquare,
   Settings,
   User,
 } from "lucide-react";
@@ -37,13 +36,6 @@ function Dropdown() {
             >
               <Home size={18} />
               <p>Trips</p>
-            </Link>
-            <Link
-              href="/guest/messages"
-              className="flex items-center gap-3 px-4 py-2 hover:bg-gray-100 cursor-pointer"
-            >
-              <MessageSquare size={18} />
-              <p>Messages</p>
             </Link>
             <Link
               href="/users/profile/about"

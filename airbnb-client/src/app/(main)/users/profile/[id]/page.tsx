@@ -8,14 +8,13 @@ import {
   MessageSquare,
   ShieldCheck,
   Star,
-  Users,
+  type Users,
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { type PublicProfilePageData, userAPI } from "@/api/endpoints/user";
-import SendMessageButton from "@/components/messages/SendMessageButton";
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -274,8 +273,6 @@ export default async function PublicProfilePage({ params }: PageProps) {
     const rating = getHostAverageRating(profile);
     const reviewsCount = getHostReviewCount(profile);
     const listingsCount = getHostListingsCount(profile);
-    const messageRecipientId = profile.host.keycloakUserId ?? profile.host.id ?? id;
-
     return (
       <main className="min-h-screen bg-white">
         <div className="mx-auto w-full max-w-7xl px-4 py-8 md:px-8 lg:px-10">
@@ -325,14 +322,6 @@ export default async function PublicProfilePage({ params }: PageProps) {
                 </div>
               </div>
 
-              <div className="flex shrink-0 items-center gap-3">
-                <SendMessageButton
-                  otherUserId={messageRecipientId}
-                  compact
-                  label="Message host"
-                  className="shadow-sm"
-                />
-              </div>
             </div>
           </section>
 
