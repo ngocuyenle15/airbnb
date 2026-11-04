@@ -58,7 +58,7 @@ eureka:
 idp:
   url: ${IDP_URL:http://localhost:8080}
   client-id: ${USER_SERVICE_IDP_CLIENT_ID:user_service}
-  client-secret: ${USER_SERVICE_IDP_CLIENT_SECRET:Vzg4aVN4v35o2HhDX0jsKcVX6mGN4c96}
+  client-secret: ${USER_SERVICE_IDP_CLIENT_SECRET:ZKzLuPEn58fiFfosDVKi8VGQZ7hg5N1Q}
 
 services:
   listing-service:
@@ -67,9 +67,9 @@ services:
     url: ${RATING_SERVICE_URL:http://localhost:8085}
 
 cloudinary:
-  cloud-name: ${CLOUDINARY_CLOUD_NAME:}
-  api-key: ${CLOUDINARY_API_KEY:}
-  api-secret: ${CLOUDINARY_API_SECRET:}
+  cloud-name: ${CLOUDINARY_CLOUD_NAME}
+  api-key: ${CLOUDINARY_API_KEY}
+  api-secret: ${CLOUDINARY_API_SECRET}
 
 stripe:
   secret-key: ${STRIPE_SECRET_KEY:}
