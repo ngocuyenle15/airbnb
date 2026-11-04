@@ -1,1 +1,8 @@
 .env
+kecloak-local/pgdata/
+kecloak-local/keycloak-*/data/
+./keycloak-local/pgsql/
+kafka-local/data/
+kafka-local/logs/
+
+infra-local
