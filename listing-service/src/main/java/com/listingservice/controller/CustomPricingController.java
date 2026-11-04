@@ -3,6 +3,7 @@ package com.listingservice.controller;
 import com.listingservice.dto.request.CustomPricingRequest;
 import com.listingservice.dto.response.ApiResponse;
 import com.listingservice.dto.response.CustomPricingResponse;
+import com.listingservice.security.CanManageListing;
 import com.listingservice.service.ICustomPricingService;
 import jakarta.validation.Valid;
 import lombok.AccessLevel;
@@ -27,7 +28,7 @@ public class CustomPricingController {
 
     ICustomPricingService customPricingService;
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @CanManageListing
     @PostMapping
     public ResponseEntity<ApiResponse<CustomPricingResponse>> setCustomPricing(
             @PathVariable UUID listingId,
@@ -59,7 +60,7 @@ public class CustomPricingController {
                         .build());
     }
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @CanManageListing
     @DeleteMapping
     public ResponseEntity<ApiResponse<Void>> deleteCustomPricing(
             @PathVariable UUID listingId,
@@ -73,7 +74,7 @@ public class CustomPricingController {
                         .build());
     }
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @CanManageListing
     @DeleteMapping("/all")
     public ResponseEntity<ApiResponse<Void>> deleteAllCustomPricing(@PathVariable UUID listingId) {
         log.info("REST request to delete all custom pricing for listing ID: {}", listingId);

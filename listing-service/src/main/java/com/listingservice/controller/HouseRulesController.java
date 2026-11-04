@@ -3,6 +3,7 @@ package com.listingservice.controller;
 import com.listingservice.dto.request.HouseRulesRequest;
 import com.listingservice.dto.response.ApiResponse;
 import com.listingservice.dto.response.HouseRulesResponse;
+import com.listingservice.security.CanManageListing;
 import com.listingservice.service.IHouseRulesService;
 import jakarta.validation.Valid;
 import lombok.AccessLevel;
@@ -24,7 +25,7 @@ public class HouseRulesController {
 
     IHouseRulesService houseRulesService;
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @CanManageListing
     @PostMapping
     public ResponseEntity<ApiResponse<HouseRulesResponse>> createOrUpdateHouseRules(
             @PathVariable UUID listingId,
@@ -52,7 +53,7 @@ public class HouseRulesController {
                         .build());
     }
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @CanManageListing
     @DeleteMapping
     public ResponseEntity<ApiResponse<Void>> deleteHouseRules(@PathVariable UUID listingId) {
         log.info("REST request to delete house rules for listing ID: {}", listingId);

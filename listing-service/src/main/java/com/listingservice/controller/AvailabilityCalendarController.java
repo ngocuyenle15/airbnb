@@ -4,6 +4,7 @@ import com.listingservice.dto.request.AvailabilityRequest;
 import com.listingservice.dto.response.ApiResponse;
 import com.listingservice.dto.response.AvailabilityResponse;
 import com.listingservice.dto.response.ListingAvailabilityCheckResponse;
+import com.listingservice.security.CanManageListing;
 import com.listingservice.service.IAvailabilityCalendarService;
 import jakarta.validation.Valid;
 import lombok.AccessLevel;
@@ -28,7 +29,7 @@ public class AvailabilityCalendarController {
 
     IAvailabilityCalendarService availabilityCalendarService;
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @CanManageListing
     @PostMapping
     public ResponseEntity<ApiResponse<AvailabilityResponse>> setAvailability(
             @PathVariable UUID listingId,
@@ -93,7 +94,7 @@ public class AvailabilityCalendarController {
                         .build());
     }
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @CanManageListing
     @PostMapping("/block")
     public ResponseEntity<ApiResponse<Void>> blockDates(
             @PathVariable UUID listingId,
@@ -109,7 +110,7 @@ public class AvailabilityCalendarController {
                         .build());
     }
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @CanManageListing
     @PostMapping("/unblock")
     public ResponseEntity<ApiResponse<Void>> unblockDates(
             @PathVariable UUID listingId,

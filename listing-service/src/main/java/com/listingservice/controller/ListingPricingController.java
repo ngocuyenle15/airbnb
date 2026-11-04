@@ -3,6 +3,7 @@ package com.listingservice.controller;
 import com.listingservice.dto.request.ListingPricingRequest;
 import com.listingservice.dto.response.ApiResponse;
 import com.listingservice.dto.response.ListingPricingResponse;
+import com.listingservice.security.CanManageListing;
 import com.listingservice.service.IListingPricingService;
 import jakarta.validation.Valid;
 import lombok.AccessLevel;
@@ -24,7 +25,7 @@ public class ListingPricingController {
 
     IListingPricingService listingPricingService;
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @CanManageListing
     @PostMapping
     public ResponseEntity<ApiResponse<ListingPricingResponse>> createOrUpdatePricing(
             @PathVariable UUID listingId,
@@ -52,7 +53,7 @@ public class ListingPricingController {
                         .build());
     }
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @CanManageListing
     @DeleteMapping
     public ResponseEntity<ApiResponse<Void>> deletePricing(@PathVariable UUID listingId) {
         log.info("REST request to delete pricing for listing ID: {}", listingId);

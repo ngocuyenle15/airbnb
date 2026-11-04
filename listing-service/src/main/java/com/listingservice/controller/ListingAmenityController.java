@@ -1,6 +1,7 @@
 package com.listingservice.controller;
 
 import com.listingservice.dto.response.AmenityResponse;
+import com.listingservice.security.CanManageListing;
 import com.listingservice.dto.response.ApiResponse;
 import com.listingservice.service.IListingAmenityService;
 import lombok.AccessLevel;
@@ -23,7 +24,7 @@ public class ListingAmenityController {
 
     IListingAmenityService listingAmenityService;
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @CanManageListing
     @PostMapping("/{amenityId}")
     public ResponseEntity<ApiResponse<Void>> addAmenityToListing(
             @PathVariable UUID listingId,
@@ -37,7 +38,7 @@ public class ListingAmenityController {
                         .build());
     }
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @CanManageListing
     @DeleteMapping("/{amenityId}")
     public ResponseEntity<ApiResponse<Void>> removeAmenityFromListing(
             @PathVariable UUID listingId,
@@ -64,7 +65,7 @@ public class ListingAmenityController {
                         .build());
     }
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @CanManageListing
     @PutMapping
     public ResponseEntity<ApiResponse<Void>> updateListingAmenities(
             @PathVariable UUID listingId,
@@ -78,7 +79,7 @@ public class ListingAmenityController {
                         .build());
     }
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @CanManageListing
     @PutMapping("/names")
     public ResponseEntity<ApiResponse<Void>> updateListingAmenityNames(
             @PathVariable UUID listingId,
