@@ -27,11 +27,13 @@ public class ForwardUserIdGatewayFilter implements GlobalFilter, Ordered {
 
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
+        ServerWebExchange sanitizedExchange = stripUntrustedIdentityHeaders(exchange);
+
         return ReactiveSecurityContextHolder.getContext()
                 .flatMap(securityContext -> {
                     var authentication = securityContext.getAuthentication();
                     if (authentication != null && authentication.getPrincipal() instanceof Jwt jwt) {
-                        ServerHttpRequest request = exchange.getRequest().mutate()
+                        ServerHttpRequest request = sanitizedExchange.getRequest().mutate()
                                 .headers(headers -> {
                                     headers.set(KEYCLOAK_USER_ID_HEADER, jwt.getSubject());
                                     headers.set(USER_ID_HEADER, jwt.getSubject());
@@ -39,12 +41,24 @@ public class ForwardUserIdGatewayFilter implements GlobalFilter, Ordered {
                                 })
                                 .build();
 
-                        return chain.filter(exchange.mutate().request(request).build());
+                        return chain.filter(sanitizedExchange.mutate().request(request).build());
                     }
 
-                    return chain.filter(exchange);
+                    return chain.filter(sanitizedExchange);
                 })
-                .switchIfEmpty(chain.filter(exchange));
+                .switchIfEmpty(chain.filter(sanitizedExchange));
+    }
+
+    private ServerWebExchange stripUntrustedIdentityHeaders(ServerWebExchange exchange) {
+        ServerHttpRequest request = exchange.getRequest().mutate()
+                .headers(headers -> {
+                    headers.remove(KEYCLOAK_USER_ID_HEADER);
+                    headers.remove(USER_ID_HEADER);
+                    headers.remove(GATEWAY_AUTH_HEADER);
+                })
+                .build();
+
+        return exchange.mutate().request(request).build();
     }
 
     @Override
