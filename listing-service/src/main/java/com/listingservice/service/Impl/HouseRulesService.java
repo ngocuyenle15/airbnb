@@ -43,8 +43,16 @@ public class HouseRulesService implements IHouseRulesService {
                         .build());
         
         houseRulesMapper.updateEntity(houseRules, request);
+
+        if (!request.getCheckInFrom().isBefore(request.getCheckInTo())) {
+            throw new AppException(ErrorCode.INVALID_CHECK_IN_TIME);
+        }
+        listing.setCheckInStartTime(request.getCheckInFrom());
+        listing.setCheckInEndTime(request.getCheckInTo());
+        listing.setCheckOutTime(request.getCheckOutTime());
         
         HouseRules savedRules = houseRulesRepository.save(houseRules);
+        listingRepository.save(listing);
         log.info("House rules created/updated for listing: {}", listingId);
         
         return houseRulesMapper.toResponse(savedRules);
