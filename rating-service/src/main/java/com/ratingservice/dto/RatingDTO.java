@@ -1,5 +1,6 @@
 package com.ratingservice.dto;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -14,7 +15,9 @@ public class RatingDTO {
   private String id;
   private String listingId;
   private String userId;
+  @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
   private String hostId;
+  @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
   private String bookingId;
   private Double overallRating;
   private Double cleanliness;
