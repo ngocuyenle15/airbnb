@@ -181,9 +181,9 @@ export function ListingRatingForm({
 
       <form onSubmit={onSubmit} className="space-y-6">
         <div>
-          <label className="block text-sm font-medium text-zinc-800">
+          <p className="block text-sm font-medium text-zinc-800">
             Overall rating
-          </label>
+          </p>
           <div className="mt-2 flex items-center gap-1">
             {Array.from({ length: 5 }, (_, idx) => idx + 1).map((value) => (
               <StarInput
@@ -205,10 +205,10 @@ export function ListingRatingForm({
                 key={category.key}
                 className="rounded-2xl border border-zinc-200 bg-zinc-50 p-3"
               >
-                <label className="flex items-center gap-2 text-sm font-medium text-zinc-800">
+                <p className="flex items-center gap-2 text-sm font-medium text-zinc-800">
                   <Icon className="h-4 w-4 text-[#ff385c]" />
                   <span>{category.label}</span>
-                </label>
+                </p>
                 <div className="mt-2 flex items-center gap-1">
                   {Array.from({ length: 5 }, (_, idx) => idx + 1).map(
                     (value) => (

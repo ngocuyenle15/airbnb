@@ -123,13 +123,13 @@ export function BookingCard({
           <PopoverTrigger asChild>
             <button type="button" className="grid w-full grid-cols-2 divide-x divide-[#dddddd] text-left">
               <div className="p-3.5">
-                <label className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-400">Check-in</label>
+                <span className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-400">Check-in</span>
                 <div className="mt-1 text-sm text-[#222222]">
                   {date?.from ? format(date.from, "MM/dd/yyyy") : "Add date"}
                 </div>
               </div>
               <div className="p-3.5">
-                <label className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-400">Checkout</label>
+                <span className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-400">Checkout</span>
                 <div className="mt-1 text-sm text-[#222222]">
                   {date?.to ? format(date.to, "MM/dd/yyyy") : "Add date"}
                 </div>

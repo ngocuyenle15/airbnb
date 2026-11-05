@@ -167,12 +167,16 @@ export default function Home() {
 
               <div className="hidden items-center gap-3 md:flex">
                 <button
+                  type="button"
+                  aria-label={`Scroll ${section.title} left`}
                   onClick={() => scroll(section.sectionKey, "left")}
                   className="flex h-8 w-8 items-center justify-center rounded-full border border-neutral-300 bg-white shadow-sm transition hover:bg-neutral-50"
                 >
                   <ChevronLeft size={18} />
                 </button>
                 <button
+                  type="button"
+                  aria-label={`Scroll ${section.title} right`}
                   onClick={() => scroll(section.sectionKey, "right")}
                   className="flex h-8 w-8 items-center justify-center rounded-full border border-neutral-300 bg-white shadow-sm transition hover:bg-neutral-50"
                 >
