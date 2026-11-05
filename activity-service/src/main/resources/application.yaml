@@ -4,6 +4,12 @@ server:
 spring:
   application:
     name: activity-service
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8080/realms/airbnb}
+          jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8080/realms/airbnb/protocol/openid-connect/certs}
   datasource:
     url: ${ACTIVITY_DB_URL}
     username: ${ACTIVITY_DB_USERNAME}
