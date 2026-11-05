@@ -288,7 +288,14 @@ export default function NotificationBell() {
     }
 
     void refreshNotifications(pageSize);
-  }, [isAuthenticated, pageSize, readCache, refreshNotifications, token]);
+  }, [
+    isAuthenticated,
+    notificationCacheKey,
+    pageSize,
+    readCache,
+    refreshNotifications,
+    token,
+  ]);
 
   useEffect(() => {
     if (!isAuthenticated || !token) return;
