@@ -9,6 +9,8 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.math.BigDecimal;
@@ -85,13 +87,12 @@ public class NotificationService {
 
     @Transactional
     public void markAsRead(String userId, String notificationId) {
-        notificationRepository.findById(notificationId).ifPresent(notification -> {
-            if (userId.equals(notification.getUserId())) {
-                notification.setRead(true);
-                notification.setUpdatedAt(Instant.now());
-                notificationRepository.save(notification);
-            }
-        });
+        NotificationDocument notification = notificationRepository
+                .findByIdAndUserId(notificationId, userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Notification not found"));
+        notification.setRead(true);
+        notification.setUpdatedAt(Instant.now());
+        notificationRepository.save(notification);
     }
 
     public NotificationResponse toResponse(NotificationDocument document) {
