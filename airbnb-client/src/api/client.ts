@@ -79,7 +79,8 @@ const isAuthEndpoint = (url?: string) => {
   return (
     url.includes("/users/auth/login") ||
     url.includes("/users/auth/register") ||
-    url.includes("/users/auth/refresh")
+    url.includes("/users/auth/refresh") ||
+    url.includes("/users/auth/logout")
   );
 };
 

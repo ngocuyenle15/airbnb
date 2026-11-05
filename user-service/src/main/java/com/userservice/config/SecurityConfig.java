@@ -105,6 +105,7 @@ public class SecurityConfig {
                                 "/auth/register",
                                 "/auth/login",
                                 "/auth/refresh",
+                                "/auth/logout",
                                 "/public/**",
                                 "/error"
                         ).permitAll()

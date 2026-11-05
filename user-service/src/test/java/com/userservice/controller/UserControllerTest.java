@@ -8,6 +8,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -32,5 +33,23 @@ class UserControllerTest {
         controller.getMe(jwt);
 
         verify(userService).getMe("verified-keycloak-user");
+    }
+
+    @Test
+    void logoutRevokesRefreshTokenAndExpiresCookie() {
+        ReflectionTestUtils.setField(controller, "refreshCookieSecure", true);
+        ReflectionTestUtils.setField(controller, "refreshCookieSameSite", "Lax");
+        ReflectionTestUtils.setField(controller, "refreshCookiePath", "/api/v1/users/auth");
+
+        var response = controller.logout("refresh-secret");
+
+        verify(userService).logout("refresh-secret");
+        String setCookie = response.getHeaders().getFirst("Set-Cookie");
+        org.assertj.core.api.Assertions.assertThat(setCookie)
+                .contains("refresh_token=")
+                .contains("Max-Age=0")
+                .contains("Path=/api/v1/users/auth")
+                .contains("HttpOnly")
+                .contains("Secure");
     }
 }

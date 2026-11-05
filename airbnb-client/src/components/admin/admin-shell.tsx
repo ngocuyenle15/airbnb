@@ -34,7 +34,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
-import { logout } from "@/features/auth/authSlice";
+import { logoutThunk } from "@/features/auth/authSlice";
 import { authStorage } from "@/lib/auth-storage";
 import { hasRealmRole, isJwtExpired, parseJwt } from "@/lib/jwt";
 import { cn } from "@/lib/utils";
@@ -138,7 +138,7 @@ export function AdminAccountMenu({
   const email = authUser?.email || jwtUser?.email;
 
   const handleLogout = () => {
-    dispatch(logout());
+    dispatch(logoutThunk());
     router.push("/");
   };
 

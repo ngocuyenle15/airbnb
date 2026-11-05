@@ -24,6 +24,10 @@ public interface IdentityClient {
             consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
     TokenExchangeResponse refreshToken(@RequestBody MultiValueMap<String, String> formData);
 
+    @PostMapping(value = "/realms/airbnb/protocol/openid-connect/logout",
+            consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
+    void logout(@RequestBody MultiValueMap<String, String> formData);
+
     @PostMapping(value = "/admin/realms/airbnb/users",
             consumes = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<?> createUser(
