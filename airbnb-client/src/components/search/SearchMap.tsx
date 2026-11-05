@@ -162,14 +162,6 @@ function resolveCoverImage(listing: ListingResponse) {
   );
 }
 
-function resolveRating(listingId: string) {
-  const seed = listingId
-    .split("")
-    .reduce((total, character) => total + character.charCodeAt(0), 0);
-
-  return (4.65 + (seed % 31) / 100).toFixed(2);
-}
-
 function createPriceOverlay({
   active,
   currency,
@@ -418,9 +410,6 @@ export default function SearchMap({ destination, listings }: SearchMapProps) {
                   <p className="line-clamp-1 text-sm font-bold text-neutral-950">
                     {selectedListing.city}, {selectedListing.country}
                   </p>
-                  <span className="shrink-0 text-xs font-semibold text-neutral-950">
-                    ★ {resolveRating(selectedListing.listingId)}
-                  </span>
                 </div>
                 <Link
                   href={`/rooms/${selectedListing.listingId}`}

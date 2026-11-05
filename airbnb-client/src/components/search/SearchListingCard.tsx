@@ -1,6 +1,6 @@
 "use client";
 
-import { Heart, Star } from "lucide-react";
+import { Heart } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
@@ -28,14 +28,6 @@ function resolveCoverImage(listing: ListingResponse) {
     listing.photos?.[0]?.photoUrl ??
     fallbackImage
   );
-}
-
-function resolveRating(listingId: string) {
-  const seed = listingId
-    .split("")
-    .reduce((total, character) => total + character.charCodeAt(0), 0);
-
-  return (4.65 + (seed % 31) / 100).toFixed(2);
 }
 
 function formatStayDetails(listing: ListingResponse) {
@@ -122,10 +114,6 @@ export default function SearchListingCard({ listing }: SearchListingCardProps) {
             <h2 className="line-clamp-1 text-sm font-semibold text-neutral-950">
               {listing.city}, {listing.country}
             </h2>
-            <span className="inline-flex shrink-0 items-center gap-1 text-sm text-neutral-950">
-              <Star className="size-3.5 fill-neutral-950" />
-              {resolveRating(listing.listingId)}
-            </span>
           </div>
 
           <p className="line-clamp-1 text-sm text-neutral-500">
