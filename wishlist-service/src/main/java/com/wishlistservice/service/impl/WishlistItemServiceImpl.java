@@ -13,12 +13,14 @@ import com.wishlistservice.repository.WishlistItemRepository;
 import com.wishlistservice.service.IWishlistItemService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
+@Transactional
 public class WishlistItemServiceImpl implements IWishlistItemService {
 
   private final WishlistItemRepository itemRepository;
@@ -44,6 +46,7 @@ public class WishlistItemServiceImpl implements IWishlistItemService {
   }
 
   @Override
+  @Transactional(readOnly = true)
   public List<WishlistItemResponse> getItemsByCategory(String userId, UUID categoryId) {
     categoryRepository.findByCategoryIdAndUserId(categoryId, userId)
         .orElseThrow(() -> new AppException(ErrorCode.CATEGORY_NOT_FOUND));
@@ -55,6 +58,7 @@ public class WishlistItemServiceImpl implements IWishlistItemService {
   }
 
   @Override
+  @Transactional(readOnly = true)
   public WishlistItemResponse getItem(String userId, UUID itemId) {
     WishlistItem item = itemRepository.findByItemIdAndCategoryUserId(itemId, userId)
         .orElseThrow(() -> new AppException(ErrorCode.ITEM_NOT_FOUND));
