@@ -23,11 +23,25 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Locale;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
 public class NotificationService {
     private static final String RETIRED_MESSAGE_TYPE = "MESSAGE";
+    private static final Set<String> SAFE_META_KEYS = Set.of(
+            "bookingId",
+            "listingId",
+            "complaintId",
+            "penaltyId",
+            "status",
+            "checkInDate",
+            "checkOutDate",
+            "listingName",
+            "suspendedUntil",
+            "points",
+            "complaintType"
+    );
 
     private final NotificationRepository notificationRepository;
     private final MongoTemplate mongoTemplate;
@@ -117,17 +131,41 @@ public class NotificationService {
             String recipientRole
     ) {
         Map<String, Object> merged = new LinkedHashMap<>();
-        if (payload != null) {
-            merged.putAll(payload);
-        }
-        if (meta != null) {
-            merged.putAll(meta);
+        if ("REFUND_CREATED".equals(eventType)) {
+            if (payload != null) {
+                merged.putAll(payload);
+            }
+            if (meta != null) {
+                merged.putAll(meta);
+            }
+        } else {
+            copySafeMeta(payload, merged);
+            copySafeMeta(meta, merged);
         }
         String href = resolveHref(eventType, merged, recipientRole);
         if (href != null && !href.isBlank()) {
-            merged.putIfAbsent("href", href);
+            merged.put("href", href);
+        } else {
+            merged.remove("href");
         }
         return merged;
+    }
+
+    private void copySafeMeta(Map<String, Object> source, Map<String, Object> target) {
+        if (source == null || source.isEmpty()) {
+            return;
+        }
+        SAFE_META_KEYS.forEach(key -> {
+            Object value = source.get(key);
+            if (value instanceof Number || value instanceof Boolean) {
+                target.put(key, value);
+            } else if (value instanceof CharSequence) {
+                String normalized = value.toString().trim();
+                if (!normalized.isEmpty() && normalized.length() <= 500) {
+                    target.put(key, normalized);
+                }
+            }
+        });
     }
 
     private String resolveTitle(String eventType, String explicitTitle, Map<String, Object> payload) {
