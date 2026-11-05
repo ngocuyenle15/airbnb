@@ -48,8 +48,11 @@ export default function LocationPickerMap({
   const mapRef = useRef<HTMLDivElement | null>(null);
   const markerRef = useRef<any>(null);
   const mapInstanceRef = useRef<any>(null);
+  const clickListenerRef = useRef<any>(null);
   const onChangeRef = useRef(onChange);
+  const positionRef = useRef({ lat: latitude, lng: longitude });
   const lastGeocodedAddressRef = useRef("");
+  const geocodeRequestRef = useRef(0);
   const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
@@ -66,7 +69,7 @@ export default function LocationPickerMap({
         if (cancelled || !mapRef.current || !window.google?.maps) return;
 
         const googleMaps = window.google.maps as any;
-        const center = { lat: latitude, lng: longitude };
+        const center = positionRef.current;
         const map = new googleMaps.Map(mapRef.current, {
           center,
           clickableIcons: false,
@@ -81,7 +84,7 @@ export default function LocationPickerMap({
           position: center,
         });
 
-        map.addListener("click", (event: any) => {
+        clickListenerRef.current = map.addListener("click", (event: any) => {
           const nextLatitude = event.latLng.lat();
           const nextLongitude = event.latLng.lng();
           marker.setPosition({ lat: nextLatitude, lng: nextLongitude });
@@ -94,21 +97,33 @@ export default function LocationPickerMap({
         mapInstanceRef.current = map;
         markerRef.current = marker;
       })
-      .catch(() => setLoadFailed(true));
+      .catch(() => {
+        if (!cancelled) setLoadFailed(true);
+      });
 
     return () => {
       cancelled = true;
+      if (clickListenerRef.current && window.google?.maps) {
+        (window.google.maps as any).event.removeListener(clickListenerRef.current);
+      }
+      markerRef.current?.setMap(null);
+      clickListenerRef.current = null;
+      markerRef.current = null;
+      mapInstanceRef.current = null;
     };
   }, []);
 
   useEffect(() => {
     const position = { lat: latitude, lng: longitude };
+    positionRef.current = position;
     mapInstanceRef.current?.setCenter(position);
     markerRef.current?.setPosition(position);
   }, [latitude, longitude]);
 
   useEffect(() => {
     const query = address?.trim();
+    const requestId = ++geocodeRequestRef.current;
+    let cancelled = false;
 
     if (!query || query.length < 6 || !window.google?.maps) {
       return;
@@ -123,7 +138,12 @@ export default function LocationPickerMap({
       const geocoder = new (window.google.maps as any).Geocoder();
 
       geocoder.geocode({ address: query }, (results: any[], status: string) => {
-        if (status !== "OK" || !results?.[0]?.geometry?.location) {
+        if (
+          cancelled ||
+          requestId !== geocodeRequestRef.current ||
+          status !== "OK" ||
+          !results?.[0]?.geometry?.location
+        ) {
           return;
         }
 
@@ -142,7 +162,10 @@ export default function LocationPickerMap({
       });
     }, 800);
 
-    return () => window.clearTimeout(timeoutId);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timeoutId);
+    };
   }, [address]);
 
   if (!googleMapsApiKey || loadFailed) {
