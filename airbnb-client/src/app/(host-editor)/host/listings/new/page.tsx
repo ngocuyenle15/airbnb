@@ -308,6 +308,7 @@ export default function NewListingPage() {
       return (
         basePrice > 0 &&
         !!form.checkInStartTime &&
+        !!form.checkInEndTime &&
         !!form.checkOutTime &&
         hasValidCheckInWindow(form)
       );

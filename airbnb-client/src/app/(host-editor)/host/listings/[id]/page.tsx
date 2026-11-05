@@ -451,12 +451,6 @@ export default function EditListingPage() {
     setError("");
     try {
       await listingAPI.saveHouseRules(token, listingId, rules);
-      if (form) {
-        const response = await listingAPI.updateListing(token, listingId, form);
-        const nextListing = unwrapApiData(response.data);
-        setListing(nextListing);
-        setForm(toListingForm(nextListing));
-      }
       flashSuccess("House rules saved.");
       void loadListing();
     } catch (error: any) {
