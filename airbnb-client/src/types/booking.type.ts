@@ -352,6 +352,14 @@ export interface HostReservationsPageResponse {
   nextReservations: HostReservationResponse[];
 }
 
+export interface AdminComplaintsPageResponse {
+  content: ComplaintResponse[];
+  number: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+}
+
 export interface HostReservationsQuery {
   listingId?: string;
   statuses?: BookingStatus[];

@@ -24,6 +24,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 
 import java.util.List;
 import java.util.Map;
@@ -124,6 +126,23 @@ class ComplaintAdminFlowV2RulesTest {
         assertThat(response.getStatus()).isEqualTo(ComplaintStatus.RESOLVED);
         assertThat(booking.getStatus()).isEqualTo(BookingStatus.CANCELLED_BY_ADMIN);
         assertThat(refundCaptor.getValue().getBusinessCause()).isEqualTo("COMPLAINT_DECISION");
+    }
+
+    @Test
+    void adminComplaintListUsesDatabaseStatusFilteringAndPagination() {
+        setJwt(UUID.fromString("00000000-0000-0000-0000-000000000099"), "ADMIN");
+        var pageable = PageRequest.of(2, 25);
+        when(complaintRepository.findByStatusOrderByCreatedAtDesc(
+                ComplaintStatus.ESCALATED_TO_ADMIN, pageable))
+                .thenReturn(new PageImpl<>(List.of(), pageable, 75));
+
+        var response = complaintService.getAdminComplaints(
+                ComplaintStatus.ESCALATED_TO_ADMIN, pageable);
+
+        assertThat(response.getTotalElements()).isEqualTo(75);
+        assertThat(response.getNumber()).isEqualTo(2);
+        verify(complaintRepository).findByStatusOrderByCreatedAtDesc(
+                ComplaintStatus.ESCALATED_TO_ADMIN, pageable);
     }
 
     private Booking checkedInBooking() {

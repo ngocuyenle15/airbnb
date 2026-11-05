@@ -1,6 +1,7 @@
 import type { ApiResponse } from "@/types/api.type";
 import type {
   AdminComplaintDecision,
+  AdminComplaintsPageResponse,
   BookingAvailabilityCalendarResponse,
   BookingDetailResponse,
   BookingFilterType,
@@ -337,11 +338,13 @@ export async function respondToComplaint(
 export async function getAdminComplaints(
   token: string | null,
   status?: ComplaintStatus,
-): Promise<ApiResponse<ComplaintResponse[]>> {
-  const res = await apiClient.get<ApiResponse<ComplaintResponse[]>>(
+  page = 0,
+  size = 25,
+): Promise<ApiResponse<AdminComplaintsPageResponse>> {
+  const res = await apiClient.get<ApiResponse<AdminComplaintsPageResponse>>(
     `${prefix}/bookings/admin/complaints`,
     {
-      params: status ? { status } : undefined,
+      params: { ...(status ? { status } : {}), page, size },
       headers: { Authorization: `Bearer ${token}` },
     },
   );
