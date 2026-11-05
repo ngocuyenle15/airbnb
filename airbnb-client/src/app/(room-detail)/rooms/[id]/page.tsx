@@ -572,7 +572,7 @@ export default function RoomDetail() {
     const token = localStorage.getItem("access_token");
     if (!token) return;
 
-    void activityAPI.recordActivity(token, listing.listingId, {
+    void activityAPI.recordActivity(listing.listingId, {
       eventType: "VIEW",
     });
   }, [listing?.listingId]);
