@@ -50,6 +50,19 @@ class ActivityControllerSecurityTest {
   }
 
   @Test
+  void rejectsUserSuppliedBookingActivity() {
+    ActivityController controller = new ActivityController(activityIngestionService);
+
+    assertThatThrownBy(() -> controller.createActivity(
+        jwt("user-1"),
+        new ActivityRequest("user-1", "listing-1", ActivityEventType.BOOKING)))
+        .isInstanceOf(ResponseStatusException.class)
+        .hasMessageContaining("403");
+
+    verify(activityIngestionService, never()).save(org.mockito.ArgumentMatchers.any());
+  }
+
+  @Test
   void rejectsRecommendationAndHistoryAccessForAnotherUser() {
     Jwt jwt = jwt("current-user");
     RecommendationController recommendationController =

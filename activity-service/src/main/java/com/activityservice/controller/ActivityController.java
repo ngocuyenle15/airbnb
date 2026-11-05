@@ -2,6 +2,7 @@ package com.activityservice.controller;
 
 import com.activityservice.dto.ActivityBatchRequest;
 import com.activityservice.dto.ActivityRequest;
+import com.activityservice.model.ActivityEventType;
 import com.activityservice.service.ActivityIngestionService;
 import jakarta.validation.Valid;
 import java.util.Map;
@@ -13,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/activities")
@@ -29,7 +31,7 @@ public class ActivityController {
   public Map<String, Object> createActivity(
       @AuthenticationPrincipal Jwt jwt,
       @Valid @RequestBody ActivityRequest request) {
-    var saved = activityIngestionService.save(forAuthenticatedUser(request, jwt.getSubject()));
+    var saved = activityIngestionService.save(forAuthenticatedUser(request, jwt));
     return Map.of("id", saved.getId(), "message", "activity stored");
   }
 
@@ -39,14 +41,22 @@ public class ActivityController {
       @AuthenticationPrincipal Jwt jwt,
       @Valid @RequestBody ActivityBatchRequest request) {
     var authenticatedActivities = request.activities().stream()
-        .map(activity -> forAuthenticatedUser(activity, jwt.getSubject()))
+        .map(activity -> forAuthenticatedUser(activity, jwt))
         .toList();
     int savedCount = activityIngestionService.saveAll(authenticatedActivities).size();
     return Map.of("saved", savedCount, "message", "activities stored");
   }
 
-  private ActivityRequest forAuthenticatedUser(ActivityRequest request, String keycloakUserId) {
-    return new ActivityRequest(keycloakUserId, request.listingId(), request.eventType());
+  private ActivityRequest forAuthenticatedUser(ActivityRequest request, Jwt jwt) {
+    if (request.eventType() == ActivityEventType.BOOKING && !isBookingService(jwt)) {
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "BOOKING activities are service-managed");
+    }
+    return new ActivityRequest(jwt.getSubject(), request.listingId(), request.eventType());
+  }
+
+  private boolean isBookingService(Jwt jwt) {
+    return "booking-service".equals(jwt.getClaimAsString("azp"))
+        || "booking-service".equals(jwt.getClaimAsString("client_id"));
   }
 }
 
