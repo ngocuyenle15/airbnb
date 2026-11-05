@@ -10,11 +10,12 @@ import Image from "next/image";
 import Link from "next/link";
 import { useDispatch, useSelector } from "react-redux";
 import { selectIsAuthenticated } from "@/features/auth/authSelectors";
-import { logout } from "@/features/auth/authSlice";
+import { logoutThunk } from "@/features/auth/authSlice";
+import type { AppDispatch } from "@/store";
 import { Separator } from "../ui/separator";
 
 function Dropdown() {
-  const dispatch = useDispatch();
+  const dispatch = useDispatch<AppDispatch>();
 
   const isAuthenticated = useSelector(selectIsAuthenticated);
   return (
@@ -98,7 +99,7 @@ function Dropdown() {
       {isAuthenticated ? (
         <button
           type="button"
-          onClick={() => dispatch(logout())}
+          onClick={() => dispatch(logoutThunk())}
           className="my-2 cursor-pointer px-4 py-1 text-left hover:bg-gray-100"
         >
           Log out

@@ -410,6 +410,18 @@ public class UserService {
     return identityClient.refreshToken(formData);
   }
 
+  public void logout(String refreshToken) {
+    if (refreshToken == null || refreshToken.isBlank()) {
+      return;
+    }
+
+    MultiValueMap<String, String> formData = new LinkedMultiValueMap<>();
+    formData.add("client_id", clientId);
+    formData.add("client_secret", clientSecret);
+    formData.add("refresh_token", refreshToken);
+    identityClient.logout(formData);
+  }
+
   public String getStripeAccountId(String userId) {
     Optional<User> optionalUser = userRepository.findByKeycloakUserId(userId);
 

@@ -9,6 +9,7 @@ import com.userservice.dto.response.UserProfileResponseDTO;
 import com.userservice.service.PublicProfileService;
 import com.userservice.service.UserService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -22,6 +23,7 @@ import org.springframework.web.multipart.MultipartFile;
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/auth")
+@Slf4j
 public class UserController {
     private final UserService userService;
     private final PublicProfileService publicProfileService;
@@ -31,6 +33,9 @@ public class UserController {
 
     @Value("${APP_COOKIE_SAME_SITE:Lax}")
     private String refreshCookieSameSite;
+
+    @Value("${APP_COOKIE_PATH:/api/v1/users/auth}")
+    private String refreshCookiePath;
 
     @PostMapping("/register")
     public ResponseEntity<ApiResponse<UserProfileResponseDTO>> register(@RequestBody RegistrationRequest request) {
@@ -74,6 +79,23 @@ public class UserController {
                 .build());
     }
 
+    @PostMapping("/logout")
+    public ResponseEntity<ApiResponse<Void>> logout(
+            @CookieValue(value = "refresh_token", required = false) String refreshToken) {
+        try {
+            userService.logout(refreshToken);
+        } catch (RuntimeException exception) {
+            log.warn("Failed to revoke refresh token during logout", exception);
+        }
+
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, refreshTokenCookie("", 0).toString())
+                .body(ApiResponse.<Void>builder()
+                        .success(true)
+                        .message("Logout successful")
+                        .build());
+    }
+
     @GetMapping("/me")
     public ResponseEntity<ApiResponse<UserProfileResponseDTO>> getMe(
             @AuthenticationPrincipal Jwt jwt) {
@@ -113,7 +135,7 @@ public class UserController {
         return ResponseCookie.from("refresh_token", value)
                 .httpOnly(true)
                 .secure(refreshCookieSecure)
-                .path("/")
+                .path(refreshCookiePath)
                 .maxAge(maxAgeSeconds)
                 .sameSite(refreshCookieSameSite)
                 .build();
