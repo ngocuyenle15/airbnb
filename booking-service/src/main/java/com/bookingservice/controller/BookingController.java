@@ -126,7 +126,7 @@ public class BookingController {
 
     @GetMapping("/{id}")
     public ResponseEntity<BookingResponse> getBooking(@PathVariable UUID id) {
-        return ResponseEntity.ok(bookingService.getBooking(id));
+        return ResponseEntity.ok(bookingService.getBookingForCurrentCaller(id));
     }
 
     @GetMapping("/{id}/detail")
@@ -447,9 +447,9 @@ public class BookingController {
     @PostMapping("/{id}/status")
     public ResponseEntity<BookingResponse> updateBookingStatus(
             @PathVariable UUID id,
-            @RequestBody UpdateBookingStatusRequest request) {
+            @Valid @RequestBody UpdateBookingStatusRequest request) {
         log.info("Updating booking {} status to {}", id, request.getStatus());
-        BookingResponse response = bookingService.updateBookingStatus(id, request);
+        BookingResponse response = bookingService.updateBookingStatusForCurrentCaller(id, request);
         return ResponseEntity.ok(response);
     }
 

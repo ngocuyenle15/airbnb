@@ -599,11 +599,38 @@ public class BookingService {
         return mapToResponse(saved);
     }
 
+    public BookingResponse updateBookingStatusForCurrentCaller(
+            UUID bookingId,
+            UpdateBookingStatusRequest request
+    ) {
+        Jwt jwt = currentJwt();
+        if (!isAdmin(jwt) && !isTrustedPaymentClient(jwt)) {
+            throw BusinessException.forbidden("Only a trusted service or administrator can update booking status");
+        }
+        return updateBookingStatus(bookingId, request);
+    }
+
     @Transactional(readOnly = true)
     public BookingResponse getBooking(UUID bookingId) {
         return bookingRepository.findById(bookingId)
                 .map(this::mapToResponse)
                 .orElseThrow(() -> BusinessException.notFound("Booking not found"));
+    }
+
+    @Transactional(readOnly = true)
+    public BookingResponse getBookingForCurrentCaller(UUID bookingId) {
+        Jwt jwt = currentJwt();
+        Booking booking = bookingRepository.findById(bookingId)
+                .orElseThrow(() -> BusinessException.notFound("Booking not found"));
+
+        if (!isAdmin(jwt)
+                && !isTrustedPaymentClient(jwt)
+                && !isBookingParticipant(jwt, booking)) {
+            // Hide whether a booking UUID exists from unrelated authenticated users.
+            throw BusinessException.notFound("Booking not found");
+        }
+
+        return mapToResponse(booking);
     }
 
     public BookingDetailResponse getMyBookingDetail(UUID bookingId) {
@@ -2639,6 +2666,24 @@ public class BookingService {
                 .map(String.class::cast)
                 .map(String::toUpperCase)
                 .anyMatch(role -> role.equals("ADMIN") || role.equals("ROLE_ADMIN"));
+    }
+
+    private boolean isTrustedPaymentClient(Jwt jwt) {
+        String authorizedParty = jwt.getClaimAsString("azp");
+        String clientId = jwt.getClaimAsString("client_id");
+        return "payment_service".equals(authorizedParty) || "payment_service".equals(clientId);
+    }
+
+    private boolean isBookingParticipant(Jwt jwt, Booking booking) {
+        if (jwt.getSubject() == null || jwt.getSubject().isBlank()) {
+            return false;
+        }
+        try {
+            UUID callerId = UUID.fromString(jwt.getSubject());
+            return callerId.equals(booking.getGuestId()) || callerId.equals(booking.getHostId());
+        } catch (IllegalArgumentException exception) {
+            return false;
+        }
     }
 
     private String buildReservationCode(UUID bookingId) {
