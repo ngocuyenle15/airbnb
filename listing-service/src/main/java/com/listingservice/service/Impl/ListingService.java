@@ -354,6 +354,15 @@ public class ListingService implements IListingService {
         Listing listing = listingRepository.findById(listingId)
                 .orElseThrow(() -> new AppException(ErrorCode.LISTING_NOT_FOUND));
 
+        boolean hasValidPricing = listing.getPricing() != null
+                && listing.getPricing().getBasePrice() != null
+                && listing.getPricing().getBasePrice().signum() > 0;
+        boolean hasPhoto = listing.getPhotos() != null && !listing.getPhotos().isEmpty();
+        boolean hasHouseRules = listing.getHouseRules() != null;
+        if (!hasValidPricing || !hasPhoto || !hasHouseRules) {
+            throw new AppException(ErrorCode.LISTING_INCOMPLETE);
+        }
+
         listing.setStatus(ListingStatus.ACTIVE);
         listingRepository.save(listing);
 
