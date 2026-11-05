@@ -160,7 +160,7 @@ class BookingFlowV2RulesTest {
     void expirationChangesPendingPaymentToExpired() {
         Booking booking = booking(BookingStatus.PENDING_PAYMENT);
         booking.setExpiresAt(LocalDateTime.now().minusMinutes(1));
-        when(bookingRepository.findExpiredPendingForUpdate(any())).thenReturn(List.of(booking));
+        when(bookingRepository.findExpiredPendingForUpdate(any(), any())).thenReturn(List.of(booking));
 
         int expired = bookingService.expirePendingBookings();
 

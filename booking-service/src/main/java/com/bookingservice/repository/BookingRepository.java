@@ -60,7 +60,10 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
             WHERE b.status = com.bookingservice.entity.BookingStatus.PENDING_PAYMENT
             AND b.expiresAt <= :now
             """)
-    List<Booking> findExpiredPendingForUpdate(@Param("now") LocalDateTime now);
+    List<Booking> findExpiredPendingForUpdate(
+            @Param("now") LocalDateTime now,
+            Pageable pageable
+    );
 
     List<Booking> findByGuestIdAndStatusIn(UUID guestId, List<BookingStatus> statuses);
 

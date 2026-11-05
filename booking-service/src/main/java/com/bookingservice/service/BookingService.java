@@ -74,6 +74,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 @Slf4j
 public class BookingService {
+    private static final int EXPIRATION_BATCH_SIZE = 100;
     private static final String DEFAULT_CANCELLATION_POLICY_CODE = "FLEXIBLE";
     private static final int GUEST_CANCELLATION_QUOTE_TTL_MINUTES = 10;
     private static final int HOST_CANCELLATION_QUOTE_TTL_MINUTES = 10;
@@ -897,7 +898,10 @@ public class BookingService {
 
     @Transactional
     public int expirePendingBookings() {
-        List<Booking> expired = bookingRepository.findExpiredPendingForUpdate(LocalDateTime.now());
+        List<Booking> expired = bookingRepository.findExpiredPendingForUpdate(
+                LocalDateTime.now(),
+                PageRequest.of(0, EXPIRATION_BATCH_SIZE)
+        );
         expired.forEach(booking -> booking.setStatus(BookingStatus.EXPIRED));
         bookingRepository.saveAll(expired);
         expired.forEach(booking -> publishBookingEvent("BOOKING_EXPIRED", booking, true, false, false));
