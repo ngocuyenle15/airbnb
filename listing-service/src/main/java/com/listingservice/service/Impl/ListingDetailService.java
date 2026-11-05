@@ -52,7 +52,9 @@ public class ListingDetailService implements IListingDetailService {
       throw new AppException(ErrorCode.LISTING_UNAVAILABLE);
     }
 
-    int nights = (int) Math.max(ChronoUnit.DAYS.between(checkIn, checkOut), 0);
+    validateStayRequest(listing, checkIn, checkOut, adults, children, infants, pets);
+
+    int nights = (int) ChronoUnit.DAYS.between(checkIn, checkOut);
     boolean available = availabilityClient.isAvailable(listingId, checkIn, checkOut);
 
     ListingPricing pricing = listing.getPricing();
@@ -107,6 +109,37 @@ public class ListingDetailService implements IListingDetailService {
     res.setRequest(requestData);
 
     return res;
+  }
+
+  private void validateStayRequest(
+      Listing listing,
+      LocalDate checkIn,
+      LocalDate checkOut,
+      Integer adults,
+      Integer children,
+      Integer infants,
+      Integer pets) {
+    if (checkIn == null || checkOut == null || !checkOut.isAfter(checkIn) || checkIn.isBefore(LocalDate.now())) {
+      throw new AppException(ErrorCode.INVALID_DATE_RANGE);
+    }
+    if (safeInt(adults) < 1 || safeInt(children) < 0 || safeInt(infants) < 0 || safeInt(pets) < 0) {
+      throw new AppException(ErrorCode.MAX_GUESTS_INVALID);
+    }
+
+    int countedGuests = safeInt(adults) + safeInt(children);
+    if (listing.getMaxGuests() == null || countedGuests > listing.getMaxGuests()) {
+      throw new AppException(ErrorCode.GUEST_COUNT_EXCEEDS_CAPACITY);
+    }
+
+    if (safeInt(pets) > 0
+        && (listing.getHouseRules() == null || !Boolean.TRUE.equals(listing.getHouseRules().getPetsAllowed()))) {
+      throw new AppException(ErrorCode.PETS_NOT_ALLOWED);
+    }
+    if (safeInt(children) > 0
+        && listing.getHouseRules() != null
+        && !Boolean.TRUE.equals(listing.getHouseRules().getChildrenAllowed())) {
+      throw new AppException(ErrorCode.CHILDREN_NOT_ALLOWED);
+    }
   }
 
   private List<String> toPhotoUrls(Listing listing) {

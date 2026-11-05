@@ -2,6 +2,9 @@ package com.listingservice.service.Impl;
 
 import com.listingservice.dto.response.CompositeListingResponse;
 import com.listingservice.dto.response.PublicHostResponseDTO;
+import com.listingservice.constant.ListingStatus;
+import com.listingservice.entity.HouseRules;
+import com.listingservice.exception.AppException;
 import com.listingservice.entity.Listing;
 import com.listingservice.entity.ListingPricing;
 import com.listingservice.repository.ListingRepository;
@@ -22,6 +25,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -45,8 +49,8 @@ class ListingDetailServiceTest {
   @Test
   void getDetail_shouldIncludeAverageRating() {
     UUID listingId = UUID.randomUUID();
-    LocalDate checkIn = LocalDate.of(2026, 4, 20);
-    LocalDate checkOut = LocalDate.of(2026, 4, 22);
+    LocalDate checkIn = LocalDate.now().plusDays(20);
+    LocalDate checkOut = checkIn.plusDays(2);
 
     ListingPricing pricing = ListingPricing.builder()
         .basePrice(new BigDecimal("100"))
@@ -59,6 +63,8 @@ class ListingDetailServiceTest {
         .hostId("kc-host-1")
         .title("Room with view")
         .description("Quiet and central")
+        .status(ListingStatus.ACTIVE)
+        .maxGuests(4)
         .address("1 Main Street")
         .city("Da Lat")
         .country("Vietnam")
@@ -85,6 +91,27 @@ class ListingDetailServiceTest {
     assertNotNull(response.getHost());
     assertEquals("Nguyen Van A", response.getHost().getFullName());
     assertEquals("https://img.example/avatar.png", response.getHost().getAvatarUrl());
+  }
+
+  @Test
+  void getDetailRejectsCapacityAndPetRuleViolations() {
+    UUID listingId = UUID.randomUUID();
+    LocalDate checkIn = LocalDate.now().plusDays(10);
+    Listing listing = Listing.builder()
+        .listingId(listingId)
+        .hostId("host-1")
+        .status(ListingStatus.ACTIVE)
+        .maxGuests(2)
+        .houseRules(HouseRules.builder().petsAllowed(false).childrenAllowed(true).build())
+        .build();
+    when(listingRepository.findById(listingId)).thenReturn(Optional.of(listing));
+
+    assertThatThrownBy(() -> listingDetailService.getDetail(
+        listingId, checkIn, checkIn.plusDays(2), 3, 0, 0, 0))
+        .isInstanceOf(AppException.class);
+    assertThatThrownBy(() -> listingDetailService.getDetail(
+        listingId, checkIn, checkIn.plusDays(2), 2, 0, 0, 1))
+        .isInstanceOf(AppException.class);
   }
 
   private CompositeListingResponse.HostProfileData hostProfile(String keycloakUserId, String fullName, String avatarUrl) {
