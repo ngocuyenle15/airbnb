@@ -6,6 +6,7 @@ import com.notificationservice.model.NotificationDocument;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -71,6 +72,20 @@ class NotificationKafkaListenerTest {
                 """).getBytes());
 
         verify(notificationService, never()).saveEvent(argThat(event -> true));
+        verifyNoInteractions(notificationStreamService);
+    }
+
+    @Test
+    void propagatesProcessingFailuresSoKafkaCanRetry() {
+        when(notificationService.saveEvent(argThat(event -> true)))
+                .thenThrow(new IllegalStateException("database unavailable"));
+
+        assertThatThrownBy(() -> listener.handle(("""
+                {"eventType":"BOOKING_CONFIRMED","recipientId":"user-1"}
+                """).getBytes()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Failed to process notification event");
+
         verifyNoInteractions(notificationStreamService);
     }
 }
