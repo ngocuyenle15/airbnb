@@ -5,7 +5,7 @@ import com.userservice.entity.User;
 import com.userservice.repository.ListingServiceClient;
 import com.userservice.repository.RatingServiceClient;
 import com.userservice.repository.UserRepository;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -20,14 +20,26 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 
 @Service
-@RequiredArgsConstructor
 public class PublicProfileService {
 
   private final UserRepository userRepository;
   private final ListingServiceClient listingServiceClient;
   private final RatingServiceClient ratingServiceClient;
+  private final Executor publicProfileExecutor;
+
+  public PublicProfileService(
+      UserRepository userRepository,
+      ListingServiceClient listingServiceClient,
+      RatingServiceClient ratingServiceClient,
+      @Qualifier("publicProfileExecutor") Executor publicProfileExecutor) {
+    this.userRepository = userRepository;
+    this.listingServiceClient = listingServiceClient;
+    this.ratingServiceClient = ratingServiceClient;
+    this.publicProfileExecutor = publicProfileExecutor;
+  }
 
   private static final int REVIEWS_PAGE_SIZE = 6;
   private static final int LISTINGS_PAGE_SIZE = 20;
@@ -86,11 +98,11 @@ public class PublicProfileService {
     hostPayload.put("responseTime", "N/A");
 
     CompletableFuture<Map<String, Object>> reviewsFuture =
-        CompletableFuture.supplyAsync(() -> fetchReviewsPage(hostId, reviewPage));
+        CompletableFuture.supplyAsync(() -> fetchReviewsPage(hostId, reviewPage), publicProfileExecutor);
     CompletableFuture<Map<String, Object>> listingsFuture =
-        CompletableFuture.supplyAsync(() -> fetchListingsPage(hostId, listingPage));
+        CompletableFuture.supplyAsync(() -> fetchListingsPage(hostId, listingPage), publicProfileExecutor);
     CompletableFuture<Map<String, Object>> ratingFuture =
-        CompletableFuture.supplyAsync(() -> fetchRatingSummary(hostId));
+        CompletableFuture.supplyAsync(() -> fetchRatingSummary(hostId), publicProfileExecutor);
 
     Map<String, Object> reviewsPagePayload = reviewsFuture.join();
     Map<String, Object> listingsPagePayload = listingsFuture.join();

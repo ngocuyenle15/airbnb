@@ -22,7 +22,8 @@ class PublicProfileServiceTest {
         PublicProfileService service = new PublicProfileService(
                 userRepository,
                 mock(ListingServiceClient.class),
-                mock(RatingServiceClient.class)
+                mock(RatingServiceClient.class),
+                Runnable::run
         );
         User user = new User();
         user.setKeycloakUserId("host-1");
