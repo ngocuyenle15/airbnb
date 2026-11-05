@@ -346,6 +346,9 @@ export default function RoomDetail() {
   const [averageRating, setAverageRating] = useState(0);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const availabilityThrough = endOfMonth(
+    addMonths(startOfMonth(new Date()), 11),
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -856,9 +859,14 @@ export default function RoomDetail() {
                     month={calendarMonth}
                     onMonthChange={setCalendarMonth}
                     numberOfMonths={2}
+                    endMonth={availabilityThrough}
                     disabled={
                       availabilityReady
-                        ? [{ before: startOfDay(new Date()) }, unavailableDates]
+                        ? [
+                            { before: startOfDay(new Date()) },
+                            { after: availabilityThrough },
+                            unavailableDates,
+                          ]
                         : true
                     }
                   />
@@ -942,6 +950,7 @@ export default function RoomDetail() {
                 petsAllowed={Boolean(listing.houseRules?.petsAllowed)}
                 unavailableDates={unavailableDates}
                 availabilityReady={availabilityReady}
+                availabilityThrough={availabilityThrough}
                 pricing={
                   listing.pricing ?? {
                     basePrice: 0,
