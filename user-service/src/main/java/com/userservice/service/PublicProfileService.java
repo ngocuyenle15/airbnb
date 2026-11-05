@@ -7,6 +7,7 @@ import com.userservice.repository.RatingServiceClient;
 import com.userservice.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
+import lombok.extern.slf4j.Slf4j;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -23,6 +24,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 
 @Service
+@Slf4j
 public class PublicProfileService {
 
   private final UserRepository userRepository;
@@ -107,6 +109,10 @@ public class PublicProfileService {
     Map<String, Object> reviewsPagePayload = reviewsFuture.join();
     Map<String, Object> listingsPagePayload = listingsFuture.join();
     Map<String, Object> ratingSummary = ratingFuture.join();
+    List<String> unavailableSections = new ArrayList<>();
+    recordAvailability(reviewsPagePayload, "reviews", unavailableSections);
+    recordAvailability(listingsPagePayload, "listings", unavailableSections);
+    recordAvailability(ratingSummary, "ratingSummary", unavailableSections);
 
     long reviewsCount = toLong(ratingSummary.get("reviewCount"));
     double overallRating = toDouble(ratingSummary.get("overallRating"));
@@ -153,6 +159,7 @@ public class PublicProfileService {
     payload.put("stats", statsPayload);
     payload.put("reviews", reviewsPayload);
     payload.put("listings", listingsPayload);
+    payload.put("unavailableSections", unavailableSections);
     return payload;
   }
 
@@ -165,7 +172,7 @@ public class PublicProfileService {
           hostId, reviewPage, REVIEWS_PAGE_SIZE, "createdAt", "DESC");
 
       if (response == null) {
-        return new LinkedHashMap<>();
+        return unavailablePayload();
       }
 
       List<Map<String, Object>> items = new ArrayList<>();
@@ -193,9 +200,11 @@ public class PublicProfileService {
       normalized.put("page", response.getOrDefault("number", reviewPage));
       normalized.put("size", response.getOrDefault("size", REVIEWS_PAGE_SIZE));
       normalized.put("totalElements", response.getOrDefault("totalElements", 0L));
+      normalized.put("_available", true);
       return normalized;
     } catch (Exception ex) {
-      return new LinkedHashMap<>();
+      log.warn("Rating service unavailable while loading reviews for host={}", hostId);
+      return unavailablePayload();
     }
   }
 
@@ -206,7 +215,7 @@ public class PublicProfileService {
           hostId, listingPage, LISTINGS_PAGE_SIZE, "ACTIVE", "createdAt", "DESC");
 
       if (response == null) {
-        return new LinkedHashMap<>();
+        return unavailablePayload();
       }
 
       Map<String, Object> normalized = new LinkedHashMap<>();
@@ -214,18 +223,41 @@ public class PublicProfileService {
       normalized.put("page", response.getOrDefault("number", listingPage));
       normalized.put("size", response.getOrDefault("size", LISTINGS_PAGE_SIZE));
       normalized.put("totalElements", response.getOrDefault("totalElements", 0L));
+      normalized.put("_available", true);
       return normalized;
     } catch (Exception ex) {
-      return new LinkedHashMap<>();
+      log.warn("Listing service unavailable while loading public profile host={}", hostId);
+      return unavailablePayload();
     }
   }
 
   private Map<String, Object> fetchRatingSummary(String hostId) {
     try {
       Map<String, Object> response = ratingServiceClient.getHostRatingSummary(hostId);
-      return response == null ? new LinkedHashMap<>() : response;
+      if (response == null) {
+        return unavailablePayload();
+      }
+      Map<String, Object> normalized = new LinkedHashMap<>(response);
+      normalized.put("_available", true);
+      return normalized;
     } catch (Exception ex) {
-      return new LinkedHashMap<>();
+      log.warn("Rating service unavailable while loading summary for host={}", hostId);
+      return unavailablePayload();
+    }
+  }
+
+  private Map<String, Object> unavailablePayload() {
+    Map<String, Object> payload = new LinkedHashMap<>();
+    payload.put("_available", false);
+    return payload;
+  }
+
+  private void recordAvailability(
+      Map<String, Object> payload,
+      String section,
+      List<String> unavailableSections) {
+    if (!Boolean.TRUE.equals(payload.remove("_available"))) {
+      unavailableSections.add(section);
     }
   }
 
