@@ -20,7 +20,7 @@ public interface RatingRepository extends JpaRepository<Rating, String> {
     Double getAvgRating();
   }
 
-  List<Rating> findByListingId(String listingId);
+  List<Rating> findTop100ByListingIdOrderByCreatedAtDesc(String listingId);
 
   Optional<Rating> findByBookingId(String bookingId);
 

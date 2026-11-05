@@ -124,7 +124,7 @@ public class RatingServiceImpl implements RatingService {
 
   @Override
   public List<RatingDTO> getRatingsByListing(String listingId) {
-    List<Rating> ratings = ratingRepository.findByListingId(listingId);
+    List<Rating> ratings = ratingRepository.findTop100ByListingIdOrderByCreatedAtDesc(listingId);
     Map<String, UserProfileDTO> userProfiles = userProfileClient.getByKeycloakUserIds(
         ratings.stream()
             .map(Rating::getUserId)

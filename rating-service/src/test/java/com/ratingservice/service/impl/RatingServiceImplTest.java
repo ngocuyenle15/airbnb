@@ -120,7 +120,8 @@ class RatingServiceImplTest {
     second.setUserId("kc-user-2");
     second.setReview("Second");
 
-    when(ratingRepository.findByListingId("listing-1")).thenReturn(List.of(first, second));
+    when(ratingRepository.findTop100ByListingIdOrderByCreatedAtDesc("listing-1"))
+        .thenReturn(List.of(first, second));
     when(userProfileClient.getByKeycloakUserIds(anyCollection())).thenReturn(Map.of(
         "kc-user-1", new UserProfileDTO(null, "kc-user-1", "User One", "avatar-1", false, null),
         "kc-user-2", new UserProfileDTO(null, "kc-user-2", "User Two", "avatar-2", false, null)
