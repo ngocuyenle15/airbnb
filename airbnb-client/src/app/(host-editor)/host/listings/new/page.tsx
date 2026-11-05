@@ -348,9 +348,11 @@ export default function NewListingPage() {
 
     setSaving(true);
     setError("");
+    let createdListingId: string | null = null;
     try {
       const response = await listingAPI.createListing(token, form);
       const created = unwrapApiData(response.data);
+      createdListingId = created.listingId;
 
       if (selectedAmenityNames.length > 0) {
         await listingAPI.updateListingAmenityNames(
@@ -390,6 +392,10 @@ export default function NewListingPage() {
 
       router.push(`/host/listings/${created.listingId}`);
     } catch (error: any) {
+      if (createdListingId) {
+        router.replace(`/host/listings/${createdListingId}?setup=incomplete`);
+        return;
+      }
       setError(error?.response?.data?.message ?? "Unable to create listing.");
     } finally {
       setSaving(false);
