@@ -12,6 +12,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -19,6 +20,11 @@ import java.util.UUID;
 public class CloudinaryService {
     private static final long MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024;
     private static final List<String> ALLOWED_IMAGE_TYPES = List.of("image/jpeg", "image/png", "image/webp");
+    private static final String DEFAULT_UPLOAD_FOLDER = "airbnb/listings/photos";
+    private static final Set<String> ALLOWED_UPLOAD_FOLDERS = Set.of(
+            DEFAULT_UPLOAD_FOLDER,
+            "airbnb/reviews/photos"
+    );
 
     private final Cloudinary cloudinary;
     private final Environment environment;
@@ -63,7 +69,7 @@ public class CloudinaryService {
             Map<?, ?> uploadResult = cloudinary.uploader().upload(
                     file.getBytes(),
                     ObjectUtils.asMap(
-                            "folder", folder == null || folder.isBlank() ? "airbnb/uploads" : folder,
+                            "folder", resolveUploadFolder(folder),
                             "public_id", UUID.randomUUID().toString(),
                             "resource_type", "image"
                     )
@@ -79,6 +85,16 @@ public class CloudinaryService {
         } catch (IOException exception) {
             throw new RuntimeException("Failed to upload image to Cloudinary", exception);
         }
+    }
+
+    static String resolveUploadFolder(String folder) {
+        String requestedFolder = folder == null || folder.isBlank()
+                ? DEFAULT_UPLOAD_FOLDER
+                : folder.trim();
+        if (!ALLOWED_UPLOAD_FOLDERS.contains(requestedFolder)) {
+            throw new IllegalArgumentException("Unsupported image upload folder");
+        }
+        return requestedFolder;
     }
 
     private void validateImageFile(MultipartFile file) {
