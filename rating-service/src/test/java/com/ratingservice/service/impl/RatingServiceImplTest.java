@@ -28,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -132,6 +133,7 @@ class RatingServiceImplTest {
     assertEquals("User Two", response.get(1).getReviewerFullName());
     assertEquals("avatar-2", response.get(1).getReviewerAvatarUrl());
     verify(userProfileClient).getByKeycloakUserIds(anyCollection());
+    verify(ratingRepository, never()).saveAll(org.mockito.ArgumentMatchers.any());
   }
 
   @Test
