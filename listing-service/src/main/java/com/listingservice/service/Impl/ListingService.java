@@ -44,6 +44,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.text.Normalizer;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -154,6 +155,9 @@ public class ListingService implements IListingService {
             throw new AppException(ErrorCode.LISTING_UNAVAILABLE);
         }
         ListingResponse response = listingMapper.toResponse(listing);
+        if (!owner && !administrator) {
+            sanitizePublicLocation(response);
+        }
         response.setHost(loadHostSummary(listing.getHostId()));
         return response;
     }
@@ -171,7 +175,7 @@ public class ListingService implements IListingService {
         List<Listing> listings = listingRepository.findByListingIdInAndStatus(listingIds, ListingStatus.ACTIVE);
 
         return listings.stream()
-                .map(listingMapper::toResponse)
+                .map(this::toPublicResponse)
                 .toList();
     }
 
@@ -180,7 +184,7 @@ public class ListingService implements IListingService {
         log.info("Getting all listings");
 
         return listingRepository.findByStatus(ListingStatus.ACTIVE).stream()
-                .map(listingMapper::toResponse)
+                .map(this::toPublicResponse)
                 .toList();
     }
 
@@ -224,7 +228,7 @@ public class ListingService implements IListingService {
         log.info("Getting listings by host ID: {}", hostId);
 
         return listingRepository.findByHostIdAndStatus(hostId, ListingStatus.ACTIVE).stream()
-                .map(listingMapper::toResponse)
+                .map(this::toPublicResponse)
                 .toList();
     }
 
@@ -262,7 +266,7 @@ public class ListingService implements IListingService {
             checkIn,
             checkOut)
             .stream()
-                .map(listingMapper::toResponse)
+                .map(this::toPublicResponse)
                 .toList();
     }
 
@@ -323,8 +327,30 @@ public class ListingService implements IListingService {
                 .stream()
                 .sorted(advancedSearchComparator(safeRequest.getSortBy()))
                 .limit(limit)
-                .map(listingMapper::toResponse)
+                .map(this::toPublicResponse)
                 .toList();
+    }
+
+    private ListingResponse toPublicResponse(Listing listing) {
+        ListingResponse response = listingMapper.toResponse(listing);
+        sanitizePublicLocation(response);
+        return response;
+    }
+
+    private void sanitizePublicLocation(ListingResponse response) {
+        String area = java.util.stream.Stream.of(response.getCity(), response.getState(), response.getCountry())
+                .filter(Objects::nonNull)
+                .map(String::trim)
+                .filter(value -> !value.isEmpty())
+                .collect(Collectors.joining(", "));
+        response.setAddress(area);
+        response.setPostalCode(null);
+        if (response.getLatitude() != null) {
+            response.setLatitude(response.getLatitude().setScale(2, RoundingMode.HALF_UP));
+        }
+        if (response.getLongitude() != null) {
+            response.setLongitude(response.getLongitude().setScale(2, RoundingMode.HALF_UP));
+        }
     }
 
     private List<Listing> findListingsByIdsPreservingOrder(List<UUID> listingIds) {

@@ -91,6 +91,7 @@ class ListingDetailServiceTest {
     assertNotNull(response.getHost());
     assertEquals("Nguyen Van A", response.getHost().getFullName());
     assertEquals("https://img.example/avatar.png", response.getHost().getAvatarUrl());
+    assertEquals("Da Lat, Vietnam", response.getLocation());
   }
 
   @Test

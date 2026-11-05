@@ -26,6 +26,8 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 @Service
 @RequiredArgsConstructor
@@ -77,7 +79,7 @@ public class ListingDetailService implements IListingDetailService {
     res.setTitle(listing.getTitle());
     res.setDescription(listing.getDescription());
     res.setPricePerNight(nightlyPrice);
-    res.setLocation(String.format("%s, %s, %s", listing.getAddress(), listing.getCity(), listing.getCountry()));
+    res.setLocation(publicLocation(listing));
     res.setPhotos(toPhotoUrls(listing));
     res.setCreatedAt(listing.getCreatedAt() == null ? null : listing.getCreatedAt().toInstant(ZoneOffset.UTC));
     res.setHost(hostProfileClient.getHostProfile(listing.getHostId()));
@@ -154,5 +156,13 @@ public class ListingDetailService implements IListingDetailService {
 
   private int safeInt(Integer value) {
     return value == null ? 0 : value;
+  }
+
+  private String publicLocation(Listing listing) {
+    return Stream.of(listing.getCity(), listing.getState(), listing.getCountry())
+        .filter(Objects::nonNull)
+        .map(String::trim)
+        .filter(value -> !value.isEmpty())
+        .collect(Collectors.joining(", "));
   }
 }
