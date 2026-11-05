@@ -29,8 +29,8 @@ public class AvailabilityClient {
       ApiResponse<Boolean> response = bookingAvailabilityFeignClient.isAvailable(listingId, checkIn, checkOut);
       return response != null && Boolean.TRUE.equals(response.getData());
     } catch (Exception ex) {
-      log.warn("Failed to check booking availability for listingId={}. Falling back to date validation only.", listingId, ex);
-      return true;
+      log.warn("Failed to check booking availability for listingId={}. Treating it as unavailable.", listingId, ex);
+      return false;
     }
   }
 
@@ -82,7 +82,7 @@ public class AvailabilityClient {
           new BatchAvailabilityRequest(listingIds, checkIn, checkOut));
       return response != null && response.getData() != null ? response.getData() : Map.of();
     } catch (Exception ex) {
-      log.warn("Failed to batch check booking availability. Falling back to available.", ex);
+      log.warn("Failed to batch check booking availability. Treating missing results as unavailable.", ex);
       return Map.of();
     }
   }
