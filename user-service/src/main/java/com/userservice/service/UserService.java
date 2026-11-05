@@ -54,6 +54,9 @@ public class UserService {
   @Value("${idp.client-secret}")
   String clientSecret;
 
+  @Value("${app.frontend-url}")
+  String frontendUrl;
+
   @Transactional(readOnly = true)
   public UserProfileResponseDTO getMe(String keycloakUserId) {
     User user = getUserByKeycloakUserId(keycloakUserId);
@@ -367,7 +370,8 @@ public class UserService {
             .locale("en")
             .payload(Map.of(
                     "firstName", request.getFirstName(),
-                    "lastName", request.getLastName()
+                    "lastName", request.getLastName(),
+                    "actionUrl", frontendUrl.replaceAll("/+$", "") + "/"
             ))
             .occurredAt(Instant.now())
             .build();
