@@ -118,7 +118,6 @@ public class RatingServiceImpl implements RatingService {
   }
 
   @Override
-  @Transactional
   public List<RatingDTO> getRatingsByListing(String listingId) {
     List<Rating> ratings = ratingRepository.findByListingId(listingId);
     Map<String, UserProfileDTO> userProfiles = userProfileClient.getByKeycloakUserIds(
@@ -127,22 +126,6 @@ public class RatingServiceImpl implements RatingService {
             .filter(userId -> userId != null && !userId.isBlank())
             .distinct()
             .toList());
-
-    List<Rating> snapshotUpdates = ratings.stream()
-      .filter(rating -> (rating.getReviewerFullName() == null || rating.getReviewerFullName().isBlank()
-          || rating.getReviewerAvatarUrl() == null || rating.getReviewerAvatarUrl().isBlank())
-          && userProfiles.containsKey(rating.getUserId()))
-      .peek(rating -> {
-        UserProfileDTO profile = userProfiles.get(rating.getUserId());
-        rating.setReviewerFullName(firstDefined(rating.getReviewerFullName(), profile.fullName()));
-        rating.setReviewerAvatarUrl(firstDefined(rating.getReviewerAvatarUrl(), profile.avatarUrl()));
-      })
-      .filter(rating -> rating.getReviewerFullName() != null || rating.getReviewerAvatarUrl() != null)
-      .toList();
-
-    if (!snapshotUpdates.isEmpty()) {
-      ratingRepository.saveAll(snapshotUpdates);
-    }
 
     return ratings.stream()
         .map(rating -> convertToDTO(rating, Optional.ofNullable(userProfiles.get(rating.getUserId()))))
@@ -193,7 +176,6 @@ public class RatingServiceImpl implements RatingService {
   }
 
   @Override
-  @Transactional
   public Page<RatingDTO> getReviewsByHost(String hostId, Pageable pageable) {
     Page<Rating> ratingsPage = ratingRepository.findByHostId(hostId, pageable);
 
@@ -204,22 +186,6 @@ public class RatingServiceImpl implements RatingService {
             .filter(userId -> userId != null && !userId.isBlank())
             .distinct()
             .toList());
-
-    // Update snapshot if needed
-    List<Rating> snapshotUpdates = ratingsPage.getContent().stream()
-        .filter(rating -> (rating.getReviewerFullName() == null || rating.getReviewerFullName().isBlank()
-            || rating.getReviewerAvatarUrl() == null || rating.getReviewerAvatarUrl().isBlank())
-            && userProfiles.containsKey(rating.getUserId()))
-        .peek(rating -> {
-          UserProfileDTO profile = userProfiles.get(rating.getUserId());
-          rating.setReviewerFullName(firstDefined(rating.getReviewerFullName(), profile.fullName()));
-          rating.setReviewerAvatarUrl(firstDefined(rating.getReviewerAvatarUrl(), profile.avatarUrl()));
-        })
-        .toList();
-
-    if (!snapshotUpdates.isEmpty()) {
-      ratingRepository.saveAll(snapshotUpdates);
-    }
 
     return ratingsPage.map(rating -> convertToDTO(rating, Optional.ofNullable(userProfiles.get(rating.getUserId()))));
   }
