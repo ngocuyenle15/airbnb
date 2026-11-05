@@ -41,18 +41,18 @@ public class WishlistCategoryServiceImpl implements IWishlistCategoryService {
   @Override
   @Transactional(readOnly = true)
   public List<WishlistCategoryResponse> getMyCategories(String userId) {
-    return categoryRepository.findByUserIdOrderByCreatedAtDesc(userId)
+    return categoryRepository.findSummariesByUserId(userId)
         .stream()
-        .map(c -> toResponse(c, (long) c.getItems().size()))
+        .map(summary -> toResponse(summary.getCategory(), summary.getItemCount()))
         .toList();
   }
 
   @Override
   @Transactional(readOnly = true)
   public WishlistCategoryResponse getCategoryById(String userId, UUID categoryId) {
-    WishlistCategory category = categoryRepository.findByCategoryIdAndUserId(categoryId, userId)
+    var summary = categoryRepository.findSummaryByCategoryIdAndUserId(categoryId, userId)
         .orElseThrow(() -> new AppException(ErrorCode.CATEGORY_NOT_FOUND));
-    return toResponse(category, (long) category.getItems().size());
+    return toResponse(summary.getCategory(), summary.getItemCount());
   }
 
   @Override

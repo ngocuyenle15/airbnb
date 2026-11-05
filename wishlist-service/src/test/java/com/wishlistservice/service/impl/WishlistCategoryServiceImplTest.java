@@ -11,6 +11,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -69,5 +70,22 @@ class WishlistCategoryServiceImplTest {
         .isInstanceOf(AppException.class);
 
     verify(repository, never()).delete(category);
+  }
+
+  @Test
+  void loadsCollectionCountsWithoutInitializingItemCollections() {
+    WishlistCategoryRepository repository = mock(WishlistCategoryRepository.class);
+    WishlistCategoryServiceImpl service = new WishlistCategoryServiceImpl(repository);
+    WishlistCategory category = WishlistCategory.builder().name("Favorites").build();
+    WishlistCategoryRepository.CategorySummary summary = mock(
+        WishlistCategoryRepository.CategorySummary.class);
+    when(summary.getCategory()).thenReturn(category);
+    when(summary.getItemCount()).thenReturn(42L);
+    when(repository.findSummariesByUserId("user-1")).thenReturn(java.util.List.of(summary));
+
+    assertThat(service.getMyCategories("user-1"))
+        .singleElement()
+        .extracting("itemCount")
+        .isEqualTo(42L);
   }
 }
