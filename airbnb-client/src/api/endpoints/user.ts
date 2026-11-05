@@ -90,6 +90,7 @@ export interface PublicProfilePageData {
   stats?: HostStatsDTO;
   reviews?: HostPageDTO<HostReviewItemDTO>;
   listings?: HostPageDTO<HostListingItemDTO>;
+  unavailableSections?: string[];
 }
 
 export interface PublicProfileResponse {

@@ -273,6 +273,7 @@ export default async function PublicProfilePage({ params }: PageProps) {
     const rating = getHostAverageRating(profile);
     const reviewsCount = getHostReviewCount(profile);
     const listingsCount = getHostListingsCount(profile);
+    const unavailableSections = profile.unavailableSections ?? [];
     return (
       <main className="min-h-screen bg-white">
         <div className="mx-auto w-full max-w-7xl px-4 py-8 md:px-8 lg:px-10">
@@ -326,6 +327,11 @@ export default async function PublicProfilePage({ params }: PageProps) {
           </section>
 
           <div className="mt-8 space-y-8">
+              {unavailableSections.length > 0 ? (
+                <output className="block rounded-[16px] border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900">
+                  Some profile activity is temporarily unavailable. Review and listing totals may be incomplete.
+                </output>
+              ) : null}
               <section className="border-b border-[#ebebeb] pb-8">
                 <div className="grid gap-4 sm:grid-cols-3">
                   <ProfileStat
