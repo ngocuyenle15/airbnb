@@ -83,12 +83,8 @@ public class RatingServiceImpl implements RatingService {
     rating.setLocation(ratingDTO.getLocation());
     rating.setValue(ratingDTO.getValue());
     rating.setReview(ratingDTO.getReview());
-    rating.setReviewerFullName(firstDefined(
-      ratingDTO.getReviewerFullName(),
-      profile.map(UserProfileDTO::fullName).orElse(null)));
-    rating.setReviewerAvatarUrl(firstDefined(
-      ratingDTO.getReviewerAvatarUrl(),
-      profile.map(UserProfileDTO::avatarUrl).orElse(null)));
+    rating.setReviewerFullName(profile.map(UserProfileDTO::fullName).orElse(null));
+    rating.setReviewerAvatarUrl(profile.map(UserProfileDTO::avatarUrl).orElse(null));
     rating.setCreatedAt(LocalDateTime.now());
     rating.setUpdatedAt(LocalDateTime.now());
     rating.replacePhotos(toPhotoEntities(ratingDTO.getPhotos()));
@@ -178,8 +174,6 @@ public class RatingServiceImpl implements RatingService {
     rating.setLocation(ratingDTO.getLocation());
     rating.setValue(ratingDTO.getValue());
     rating.setReview(ratingDTO.getReview());
-    rating.setReviewerFullName(firstDefined(ratingDTO.getReviewerFullName(), rating.getReviewerFullName()));
-    rating.setReviewerAvatarUrl(firstDefined(ratingDTO.getReviewerAvatarUrl(), rating.getReviewerAvatarUrl()));
     rating.setUpdatedAt(LocalDateTime.now());
     if (ratingDTO.getPhotos() != null) {
       rating.replacePhotos(toPhotoEntities(ratingDTO.getPhotos()));
