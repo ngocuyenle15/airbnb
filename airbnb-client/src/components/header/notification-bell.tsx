@@ -7,6 +7,7 @@ import { useSelector } from "react-redux";
 
 import { notificationAPI, type NotificationItem } from "@/api/endpoints/notification";
 import { selectIsAuthenticated } from "@/features/auth/authSelectors";
+import { parseJwt } from "@/lib/jwt";
 import { cn } from "@/lib/utils";
 import type { RootState } from "@/store";
 import { ScrollArea } from "../ui/scroll-area";
@@ -16,7 +17,7 @@ type CachedBellState = {
   unreadCount: number;
 };
 
-const NOTIFICATION_CACHE_KEY = "airbnb:notifications:bell-cache";
+const NOTIFICATION_CACHE_KEY_PREFIX = "airbnb:notifications:bell-cache";
 const SAFE_NOTIFICATION_PATH_PREFIXES = [
   "/admin",
   "/host",
@@ -176,7 +177,11 @@ export default function NotificationBell() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [loading, setLoading] = useState(false);
   const [pageSize, setPageSize] = useState(20);
-  const loadedCacheRef = useRef(false);
+  const loadedCacheKeyRef = useRef<string | null>(null);
+  const notificationCacheKey = useMemo(() => {
+    const subject = token ? parseJwt(token)?.sub : null;
+    return subject ? `${NOTIFICATION_CACHE_KEY_PREFIX}:${subject}` : null;
+  }, [token]);
 
   const sortedItems = useMemo(
     () =>
@@ -200,11 +205,11 @@ export default function NotificationBell() {
   );
 
   const readCache = useCallback((): CachedBellState | null => {
-    if (typeof window === "undefined") return null;
+    if (typeof window === "undefined" || !notificationCacheKey) return null;
     const sources = [window.sessionStorage, window.localStorage];
     for (const source of sources) {
       try {
-        const raw = source.getItem(NOTIFICATION_CACHE_KEY);
+        const raw = source.getItem(notificationCacheKey);
         if (!raw) continue;
         const parsed = JSON.parse(raw) as Partial<CachedBellState>;
         if (Array.isArray(parsed.items)) {
@@ -219,24 +224,24 @@ export default function NotificationBell() {
       }
     }
     return null;
-  }, []);
+  }, [notificationCacheKey]);
 
   const writeCache = useCallback(
     (nextItems: NotificationItem[], nextUnreadCount: number) => {
-      if (typeof window === "undefined") return;
+      if (typeof window === "undefined" || !notificationCacheKey) return;
       const payload = JSON.stringify({
         items: nextItems,
         unreadCount: nextUnreadCount,
         savedAt: Date.now(),
       });
       try {
-        window.sessionStorage.setItem(NOTIFICATION_CACHE_KEY, payload);
-        window.localStorage.setItem(NOTIFICATION_CACHE_KEY, payload);
+        window.sessionStorage.setItem(notificationCacheKey, payload);
+        window.localStorage.setItem(notificationCacheKey, payload);
       } catch {
         // ignore storage failures
       }
     },
-    [],
+    [notificationCacheKey],
   );
 
   const refreshNotifications = useCallback(
@@ -273,10 +278,10 @@ export default function NotificationBell() {
       return;
     }
 
-    if (!loadedCacheRef.current) {
+    if (loadedCacheKeyRef.current !== notificationCacheKey) {
       const cached = readCache();
+      loadedCacheKeyRef.current = notificationCacheKey;
       if (cached) {
-        loadedCacheRef.current = true;
         setItems(cached.items);
         setUnreadCount(cached.unreadCount);
       }
