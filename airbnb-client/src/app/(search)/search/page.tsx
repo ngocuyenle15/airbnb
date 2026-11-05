@@ -130,7 +130,8 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
 
   try {
     const response = await listingAPI.searchListingsWithFilters({
-      state: destination || undefined,
+      city: query.city ? destination || undefined : undefined,
+      keyword: query.city ? undefined : destination || undefined,
       country,
       guests: maxGuests,
       minPrice,
