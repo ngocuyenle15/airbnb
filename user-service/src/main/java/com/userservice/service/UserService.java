@@ -351,36 +351,46 @@ public class UserService {
 
     String userId = extractUserId(creationResponse);
     log.info("UserId {}", userId);
+    String bearerToken = "Bearer " + token.getAccessToken();
 
-    var profile = userMapper.toUser(request);
-    profile.setKeycloakUserId(userId);
-    profile.setAccountRole(UserRole.USER);
-    profile.setAccountEnabled(true);
-    if (request.getDateOfBirth() != null) {
-      profile.setDateOfBirth(request.getDateOfBirth().atStartOfDay());
+    try {
+      var profile = userMapper.toUser(request);
+      profile.setKeycloakUserId(userId);
+      profile.setAccountRole(UserRole.USER);
+      profile.setAccountEnabled(true);
+      if (request.getDateOfBirth() != null) {
+        profile.setDateOfBirth(request.getDateOfBirth().atStartOfDay());
+      }
+
+      profile = userRepository.save(profile);
+
+      NotificationEvent event = NotificationEvent.builder()
+              .eventType("USER_REGISTERED")
+              .channel("email")
+              .recipientId(profile.getKeycloakUserId())
+              .recipientEmail(request.getEmail())
+              .locale("en")
+              .payload(Map.of(
+                      "firstName", request.getFirstName(),
+                      "lastName", request.getLastName(),
+                      "actionUrl", frontendUrl.replaceAll("/+$", "") + "/"
+              ))
+              .occurredAt(Instant.now())
+              .build();
+
+      byte[] payload = objectMapper.writeValueAsBytes(event);
+      kafkaTemplate.send("user.notification.email", payload);
+
+      return toUserProfileResponse(profile);
+    } catch (RuntimeException registrationFailure) {
+      try {
+        identityClient.deleteUser(bearerToken, userId);
+      } catch (RuntimeException compensationFailure) {
+        registrationFailure.addSuppressed(compensationFailure);
+        log.error("Failed to remove orphaned Keycloak user {}", userId, compensationFailure);
+      }
+      throw registrationFailure;
     }
-
-    profile = userRepository.save(profile);
-
-    NotificationEvent event = NotificationEvent.builder()
-            .eventType("USER_REGISTERED")
-            .channel("email")
-            .recipientId(profile.getKeycloakUserId())
-            .recipientEmail(request.getEmail())
-            .locale("en")
-            .payload(Map.of(
-                    "firstName", request.getFirstName(),
-                    "lastName", request.getLastName(),
-                    "actionUrl", frontendUrl.replaceAll("/+$", "") + "/"
-            ))
-            .occurredAt(Instant.now())
-            .build();
-
-    byte[] payload = objectMapper.writeValueAsBytes(event);
-
-    kafkaTemplate.send("user.notification.email", payload);
-
-    return toUserProfileResponse(profile);
   }
 
   public TokenExchangeResponse refreshToken(
