@@ -452,6 +452,8 @@ export const { hydrateAuthFromStorage, clearAuthMessages, logout } =
 export const logoutThunk = createAsyncThunk("auth/logout", async (_, { dispatch }) => {
   // Clear first so a refresh response already in flight cannot restore the session.
   dispatch(authSlice.actions.logout());
+  const { useWishlistStore } = await import("@/hooks/useWishlistStore");
+  useWishlistStore.getState().reset();
   try {
     await authAPI.logout();
   } catch {
