@@ -586,7 +586,7 @@ export default function EditListingPage() {
     );
     setError("");
     try {
-      const uploadedPhotos = await Promise.all(
+      const uploadResults = await Promise.allSettled(
         selectedFiles.map(async (file, index) => {
           const uploadResponse = await uploadAPI.uploadImage(
             token,
@@ -619,13 +619,24 @@ export default function EditListingPage() {
           return unwrapApiData(addResponse.data);
         }),
       );
-
-      setPhotos((current) => [...current, ...uploadedPhotos]);
-      flashSuccess(
-        uploadedPhotos.length === 1
-          ? "Photo uploaded."
-          : `${uploadedPhotos.length} photos uploaded.`,
+      const uploadedPhotos = uploadResults.flatMap((result) =>
+        result.status === "fulfilled" ? [result.value] : [],
       );
+      const failedCount = uploadResults.length - uploadedPhotos.length;
+
+      if (uploadedPhotos.length > 0) {
+        setPhotos((current) => [...current, ...uploadedPhotos]);
+        flashSuccess(
+          uploadedPhotos.length === 1
+            ? "Photo uploaded."
+            : `${uploadedPhotos.length} photos uploaded.`,
+        );
+      }
+      if (failedCount > 0) {
+        setError(
+          `${failedCount} photo${failedCount === 1 ? "" : "s"} failed to upload. Successful uploads were kept.`,
+        );
+      }
     } catch (error: any) {
       setError(error?.response?.data?.message ?? "Unable to upload images.");
     } finally {

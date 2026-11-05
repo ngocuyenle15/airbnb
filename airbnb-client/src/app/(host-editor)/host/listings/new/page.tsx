@@ -412,7 +412,7 @@ export default function NewListingPage() {
     );
     setError("");
     try {
-      const uploadedUrls = await Promise.all(
+      const uploadResults = await Promise.allSettled(
         selectedFiles.map(async (file, index) => {
           const response = await uploadAPI.uploadImage(
             token,
@@ -440,8 +440,19 @@ export default function NewListingPage() {
           return response.data.data.url;
         }),
       );
+      const uploadedUrls = uploadResults.flatMap((result) =>
+        result.status === "fulfilled" ? [result.value] : [],
+      );
+      const failedCount = uploadResults.length - uploadedUrls.length;
 
-      setPhotoUrls((current) => [...current, ...uploadedUrls]);
+      if (uploadedUrls.length > 0) {
+        setPhotoUrls((current) => [...current, ...uploadedUrls]);
+      }
+      if (failedCount > 0) {
+        setError(
+          `${failedCount} photo${failedCount === 1 ? "" : "s"} failed to upload. Successful uploads were kept.`,
+        );
+      }
     } catch (error: any) {
       setError(error?.response?.data?.message ?? "Unable to upload images.");
     } finally {
