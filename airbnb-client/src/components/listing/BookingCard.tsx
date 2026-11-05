@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { format, differenceInDays } from "date-fns";
+import { differenceInDays, format, startOfDay } from "date-fns";
 import { CalendarDays, Star, Users2, ShieldCheck } from "lucide-react";
 import { DateRange } from "react-day-picker";
 
@@ -138,10 +138,15 @@ export function BookingCard({
             <Calendar
               initialFocus
               mode="range"
+              excludeDisabled
               defaultMonth={new Date()}
               selected={date}
               onSelect={setDate}
-              disabled={availabilityReady ? unavailableDates : true}
+              disabled={
+                availabilityReady
+                  ? [{ before: startOfDay(new Date()) }, unavailableDates]
+                  : true
+              }
               numberOfMonths={2}
             />
           </PopoverContent>
