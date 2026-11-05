@@ -62,7 +62,7 @@ export default function SearchListingCard({ listing }: SearchListingCardProps) {
 
     if (!token) return;
 
-    void activityAPI.recordActivity(token, listing.listingId, {
+    void activityAPI.recordActivity(listing.listingId, {
       eventType: "CLICK",
     });
   };

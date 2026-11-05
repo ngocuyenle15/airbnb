@@ -273,7 +273,7 @@ export const useWishlistStore = create<WishlistState>((set, get) => ({
       }
 
       await get().addItem(token, targetCollection.categoryId, { listingId });
-      void activityAPI.recordActivity(token, listingId, { eventType: "WISHLIST" });
+      void activityAPI.recordActivity(listingId, { eventType: "WISHLIST" });
       return true;
     } catch (error) {
       set({ error: toErrorMessage(error) });
