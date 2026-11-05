@@ -3,6 +3,7 @@ package com.bookingservice.dto.request;
 import com.bookingservice.entity.ComplaintType;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 
@@ -17,5 +18,7 @@ public class CreateComplaintRequest {
     @Size(max = 2000)
     private String description;
 
-    private List<@Size(max = 500) String> evidenceUrls;
+    @Size(max = 10)
+    private List<@NotBlank @Size(max = 500)
+            @Pattern(regexp = "https://[^\\s]+", message = "Evidence URLs must use HTTPS") String> evidenceUrls;
 }
