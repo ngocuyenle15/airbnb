@@ -927,7 +927,7 @@ export default function RoomDetail() {
               <BookingCard
                 roomId={listing.listingId}
                 maxGuests={listing.maxGuests}
-                petsAllowed={true}
+                petsAllowed={Boolean(listing.houseRules?.petsAllowed)}
                 unavailableDates={unavailableDates}
                 pricing={
                   listing.pricing ?? {
