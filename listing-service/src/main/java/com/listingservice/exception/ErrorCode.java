@@ -19,6 +19,7 @@ public enum ErrorCode {
     UNAUTHORIZED_LISTING_ACCESS(2006, "You do not have permission to access this listing", HttpStatus.FORBIDDEN),
     LISTING_HAS_ACTIVE_BOOKINGS(2007, "Cannot deactivate listing with active bookings", HttpStatus.CONFLICT),
     LISTING_UNAVAILABLE(2008, "This listing is currently unavailable", HttpStatus.NOT_FOUND),
+    LISTING_INCOMPLETE(2009, "Listing must have valid pricing, at least one photo, and house rules before activation", HttpStatus.CONFLICT),
     
     // Amenity errors (2100-2199)
     AMENITY_NOT_FOUND(2101, "Amenity not found", HttpStatus.NOT_FOUND),

@@ -2,7 +2,10 @@ package com.listingservice.service.Impl;
 
 import com.listingservice.constant.ListingStatus;
 import com.listingservice.dto.response.ListingResponse;
+import com.listingservice.entity.HouseRules;
 import com.listingservice.entity.Listing;
+import com.listingservice.entity.ListingPhoto;
+import com.listingservice.entity.ListingPricing;
 import com.listingservice.exception.AppException;
 import com.listingservice.mapper.IListingMapper;
 import com.listingservice.repository.ListingRepository;
@@ -14,6 +17,8 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.math.BigDecimal;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -88,5 +93,37 @@ class ListingServiceVisibilityTest {
         assertThatThrownBy(() -> listingService.deleteListing(listingId))
                 .isInstanceOf(AppException.class);
         verify(listingRepository, never()).deleteById(listingId);
+    }
+
+    @Test
+    void refusesToActivateAnIncompleteListing() {
+        UUID listingId = UUID.randomUUID();
+        Listing listing = Listing.builder()
+                .listingId(listingId)
+                .status(ListingStatus.DRAFT)
+                .build();
+        when(listingRepository.findById(listingId)).thenReturn(Optional.of(listing));
+
+        assertThatThrownBy(() -> listingService.activateListing(listingId))
+                .isInstanceOf(AppException.class);
+        verify(listingRepository, never()).save(listing);
+    }
+
+    @Test
+    void activatesACompleteListing() {
+        UUID listingId = UUID.randomUUID();
+        Listing listing = Listing.builder()
+                .listingId(listingId)
+                .status(ListingStatus.DRAFT)
+                .pricing(ListingPricing.builder().basePrice(BigDecimal.valueOf(150)).build())
+                .photos(new HashSet<>(List.of(ListingPhoto.builder().photoUrl("https://example.com/photo.jpg").build())))
+                .houseRules(HouseRules.builder().build())
+                .build();
+        when(listingRepository.findById(listingId)).thenReturn(Optional.of(listing));
+
+        listingService.activateListing(listingId);
+
+        assertThat(listing.getStatus()).isEqualTo(ListingStatus.ACTIVE);
+        verify(listingRepository).save(listing);
     }
 }
