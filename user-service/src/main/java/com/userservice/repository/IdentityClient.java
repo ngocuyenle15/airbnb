@@ -34,6 +34,11 @@ public interface IdentityClient {
             @RequestHeader("authorization") String token,
             @RequestBody UserCreationParam param);
 
+    @DeleteMapping("/admin/realms/airbnb/users/{userId}")
+    void deleteUser(
+            @RequestHeader("Authorization") String token,
+            @PathVariable("userId") String userId);
+
     @GetMapping(
             "/admin/realms/airbnb/roles/{roleName}"
     )
