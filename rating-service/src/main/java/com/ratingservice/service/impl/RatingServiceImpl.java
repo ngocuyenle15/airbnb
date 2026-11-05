@@ -24,6 +24,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -302,8 +304,8 @@ public class RatingServiceImpl implements RatingService {
       if (imageUrl.length() > 2048) {
         throw new IllegalArgumentException("Review photo URL is too long.");
       }
-      if (!isHttpUrl(imageUrl)) {
-        throw new IllegalArgumentException("Review photo URL must be an HTTP or HTTPS URL.");
+      if (!isTrustedReviewPhotoUrl(imageUrl)) {
+        throw new IllegalArgumentException("Review photo URL must be a trusted Cloudinary image URL.");
       }
       if (!seenUrls.add(imageUrl)) {
         continue;
@@ -312,8 +314,8 @@ public class RatingServiceImpl implements RatingService {
       RatingPhoto photo = new RatingPhoto();
       photo.setImageUrl(imageUrl);
       photo.setPublicId(validatePublicId(trimToNull(dto.getPublicId())));
-      photo.setSortOrder(dto.getSortOrder() != null ? dto.getSortOrder() : index);
-      photo.setCreatedAt(dto.getCreatedAt() != null ? dto.getCreatedAt() : LocalDateTime.now());
+      photo.setSortOrder(index);
+      photo.setCreatedAt(LocalDateTime.now());
       photos.add(photo);
     }
 
@@ -338,8 +340,16 @@ public class RatingServiceImpl implements RatingService {
         .toList();
   }
 
-  private boolean isHttpUrl(String value) {
-    return value.startsWith("https://") || value.startsWith("http://");
+  static boolean isTrustedReviewPhotoUrl(String value) {
+    try {
+      URI uri = new URI(value);
+      return "https".equalsIgnoreCase(uri.getScheme())
+          && "res.cloudinary.com".equalsIgnoreCase(uri.getHost())
+          && uri.getPath() != null
+          && uri.getPath().contains("/image/upload/");
+    } catch (URISyntaxException exception) {
+      return false;
+    }
   }
 
   private void validateRatingInput(RatingDTO ratingDTO) {
@@ -374,6 +384,9 @@ public class RatingServiceImpl implements RatingService {
   private String validatePublicId(String publicId) {
     if (publicId != null && publicId.length() > 512) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Review photo publicId is too long.");
+    }
+    if (publicId != null && !publicId.startsWith("airbnb/reviews/photos/")) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Review photo publicId is not owned by the review folder.");
     }
     return publicId;
   }
