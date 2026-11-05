@@ -253,6 +253,28 @@ class BookingFlowV2RulesTest {
         assertThat(bookingService.isListingAvailable(LISTING_ID, checkIn, checkOut)).isFalse();
     }
 
+    @Test
+    void calendarReturnsEveryOccupiedNightAndRejectsInvalidRanges() {
+        LocalDate requestedStart = LocalDate.of(2026, 8, 1);
+        LocalDate requestedEnd = LocalDate.of(2026, 8, 6);
+        Booking reservation = booking(BookingStatus.CONFIRMED);
+        reservation.setCheckInDate(LocalDate.of(2026, 8, 2));
+        reservation.setCheckOutDate(LocalDate.of(2026, 8, 5));
+        when(bookingRepository.findConflictingBookings(LISTING_ID, requestedStart, requestedEnd))
+                .thenReturn(List.of(reservation));
+
+        var calendar = bookingService.getListingUnavailableDates(LISTING_ID, requestedStart, requestedEnd);
+
+        assertThat(calendar.getUnavailableDates()).containsExactly(
+                LocalDate.of(2026, 8, 2),
+                LocalDate.of(2026, 8, 3),
+                LocalDate.of(2026, 8, 4)
+        );
+        assertThatThrownBy(() -> bookingService.getListingUnavailableDates(
+                LISTING_ID, requestedEnd, requestedStart))
+                .isInstanceOf(BusinessException.class);
+    }
+
     private void invokeTransition(BookingStatus from, BookingStatus to) {
         ReflectionTestUtils.invokeMethod(bookingService, "validateStatusTransition", from, to);
     }
