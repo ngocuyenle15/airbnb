@@ -16,6 +16,8 @@ public enum ErrorCode {
     UNAUTHORIZED_WISHLIST_ACCESS(2705, "You do not have permission to access this wishlist resource", HttpStatus.FORBIDDEN),
     DEFAULT_COLLECTION_IMMUTABLE(2706, "The default wishlist collection cannot be renamed or deleted", HttpStatus.CONFLICT),
     LISTING_NOT_AVAILABLE(2707, "Listing is not available to save", HttpStatus.NOT_FOUND),
+    COLLECTION_LIMIT_REACHED(2708, "A user can have at most 50 wishlist collections", HttpStatus.CONFLICT),
+    COLLECTION_ITEM_LIMIT_REACHED(2709, "A wishlist collection can contain at most 200 items", HttpStatus.CONFLICT),
 
     CATEGORY_NAME_REQUIRED(2710, "Collection name is required", HttpStatus.BAD_REQUEST),
     CATEGORY_NAME_TOO_LONG(2711, "Collection name is too long", HttpStatus.BAD_REQUEST),

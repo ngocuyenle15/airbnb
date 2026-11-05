@@ -19,10 +19,14 @@ import java.util.UUID;
 @RequiredArgsConstructor
 @Transactional
 public class WishlistCategoryServiceImpl implements IWishlistCategoryService {
+  private static final int MAX_COLLECTIONS_PER_USER = 50;
   private final WishlistCategoryRepository categoryRepository;
 
   @Override
   public WishlistCategoryResponse createCategory(String userId, CreateWishlistCategoryRequest request) {
+    if (categoryRepository.countByUserId(userId) >= MAX_COLLECTIONS_PER_USER) {
+      throw new AppException(ErrorCode.COLLECTION_LIMIT_REACHED);
+    }
     String normalizedName = request.getName().trim();
     if (categoryRepository.existsByUserIdAndNameIgnoreCase(userId, normalizedName)) {
       throw new AppException(ErrorCode.DUPLICATE_COLLECTION_NAME);

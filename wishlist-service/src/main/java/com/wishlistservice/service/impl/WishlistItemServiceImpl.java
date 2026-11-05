@@ -23,6 +23,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 @Transactional
 public class WishlistItemServiceImpl implements IWishlistItemService {
+  private static final int MAX_ITEMS_PER_COLLECTION = 200;
 
   private final WishlistItemRepository itemRepository;
   private final WishlistCategoryRepository categoryRepository;
@@ -32,6 +33,10 @@ public class WishlistItemServiceImpl implements IWishlistItemService {
   public WishlistItemResponse addItem(String userId, UUID categoryId, CreateWishlistItemRequest request) {
     WishlistCategory category = categoryRepository.findByCategoryIdAndUserId(categoryId, userId)
         .orElseThrow(() -> new AppException(ErrorCode.CATEGORY_NOT_FOUND));
+
+    if (itemRepository.countByCategoryCategoryId(categoryId) >= MAX_ITEMS_PER_COLLECTION) {
+      throw new AppException(ErrorCode.COLLECTION_ITEM_LIMIT_REACHED);
+    }
 
     ListingClient.ListingEnvelope listing = listingClient.getListing(request.getListingId());
     if (listing == null || listing.data() == null || !"ACTIVE".equals(listing.data().status())) {
