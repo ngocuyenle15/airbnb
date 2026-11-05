@@ -349,16 +349,6 @@ export default function NotificationBell() {
   }, [isAuthenticated, pageSize, refreshNotifications, token, writeCache]);
 
   useEffect(() => {
-    if (!isAuthenticated || !token) return;
-
-    const interval = window.setInterval(() => {
-      void refreshNotifications(pageSize);
-    }, 30000);
-
-    return () => window.clearInterval(interval);
-  }, [isAuthenticated, pageSize, refreshNotifications, token]);
-
-  useEffect(() => {
     const handleOutsideClick = (event: MouseEvent) => {
       if (!panelRef.current?.contains(event.target as Node)) {
         setOpen(false);
