@@ -5,6 +5,7 @@ import {
   endOfMonth,
   format,
   parseISO,
+  startOfDay,
   startOfMonth,
 } from "date-fns";
 import {
@@ -851,10 +852,15 @@ export default function RoomDetail() {
                 <div className="mt-5 overflow-hidden rounded-[20px] border border-[#ebebeb] bg-white p-3">
                   <Calendar
                     mode="range"
+                    excludeDisabled
                     month={calendarMonth}
                     onMonthChange={setCalendarMonth}
                     numberOfMonths={2}
-                    disabled={availabilityReady ? unavailableDates : true}
+                    disabled={
+                      availabilityReady
+                        ? [{ before: startOfDay(new Date()) }, unavailableDates]
+                        : true
+                    }
                   />
                 </div>
               </section>
