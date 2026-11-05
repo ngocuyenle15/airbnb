@@ -132,21 +132,22 @@ public class BookingService {
     @Transactional(readOnly = true)
     public BookingAvailabilityCalendarResponse getListingUnavailableDates(UUID listingId, LocalDate checkIn, LocalDate checkOut) {
         if (listingId == null || checkIn == null || checkOut == null || !checkOut.isAfter(checkIn)) {
-            return BookingAvailabilityCalendarResponse.builder()
-                    .listingId(listingId)
-                    .checkIn(checkIn)
-                    .checkOut(checkOut)
-                    .unavailableDates(List.of())
-                    .build();
+            throw BusinessException.badRequest("listingId and a valid check-in/check-out range are required");
         }
 
         Set<LocalDate> unavailableDates = new TreeSet<>();
         List<Booking> conflictingBookings = bookingRepository.findConflictingBookings(listingId, checkIn, checkOut);
 
         for (Booking booking : conflictingBookings) {
-            LocalDate blockedDate = booking.getCheckInDate();
-            if (!blockedDate.isBefore(checkIn) && blockedDate.isBefore(checkOut)) {
+            LocalDate blockedDate = booking.getCheckInDate().isAfter(checkIn)
+                    ? booking.getCheckInDate()
+                    : checkIn;
+            LocalDate blockedUntil = booking.getCheckOutDate().isBefore(checkOut)
+                    ? booking.getCheckOutDate()
+                    : checkOut;
+            while (blockedDate.isBefore(blockedUntil)) {
                 unavailableDates.add(blockedDate);
+                blockedDate = blockedDate.plusDays(1);
             }
         }
 
