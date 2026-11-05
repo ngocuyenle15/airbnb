@@ -77,6 +77,35 @@ class ListingServiceVisibilityTest {
     }
 
     @Test
+    void hidesExactLocationFromPublicRequesters() {
+        UUID listingId = UUID.randomUUID();
+        Listing listing = Listing.builder()
+                .listingId(listingId)
+                .hostId("host-1")
+                .status(ListingStatus.ACTIVE)
+                .build();
+        ListingResponse response = ListingResponse.builder()
+                .listingId(listingId)
+                .address("12 Private Street")
+                .city("Da Nang")
+                .state("Hai Chau")
+                .country("Vietnam")
+                .postalCode("550000")
+                .latitude(new BigDecimal("16.04707900"))
+                .longitude(new BigDecimal("108.20623000"))
+                .build();
+        when(listingRepository.findById(listingId)).thenReturn(Optional.of(listing));
+        when(listingMapper.toResponse(listing)).thenReturn(response);
+
+        ListingResponse result = listingService.getListingById(listingId, null, false);
+
+        assertThat(result.getAddress()).isEqualTo("Da Nang, Hai Chau, Vietnam");
+        assertThat(result.getPostalCode()).isNull();
+        assertThat(result.getLatitude()).isEqualByComparingTo("16.05");
+        assertThat(result.getLongitude()).isEqualByComparingTo("108.21");
+    }
+
+    @Test
     void publicListingCollectionLoadsOnlyActiveListings() {
         when(listingRepository.findByStatus(ListingStatus.ACTIVE)).thenReturn(List.of());
 
