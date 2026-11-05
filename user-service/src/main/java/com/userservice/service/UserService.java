@@ -326,7 +326,6 @@ public class UserService {
             .scope("openid")
             .build());
 
-    log.info("TokenInfo {}", token);
     // Create user with client Token and given info
 
     // Get userId of keyCloak account
