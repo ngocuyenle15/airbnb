@@ -206,6 +206,40 @@ class BookingFlowV2RulesTest {
     }
 
     @Test
+    void guestCanReadOnlyTheirOwnBooking() {
+        Booking ownBooking = booking(BookingStatus.CONFIRMED);
+        when(bookingRepository.findById(ownBooking.getBookingId())).thenReturn(Optional.of(ownBooking));
+
+        assertThat(bookingService.getBookingForCurrentCaller(ownBooking.getBookingId()).getId())
+                .isEqualTo(ownBooking.getBookingId());
+
+        ownBooking.setGuestId(UUID.randomUUID());
+        assertThatThrownBy(() -> bookingService.getBookingForCurrentCaller(ownBooking.getBookingId()))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("Booking not found");
+    }
+
+    @Test
+    void statusEndpointRejectsRegularUsersAndAllowsPaymentServiceToken() {
+        Booking pending = booking(BookingStatus.PENDING_PAYMENT);
+        UpdateBookingStatusRequest request = UpdateBookingStatusRequest.builder()
+                .status(BookingStatus.CONFIRMED)
+                .paymentIntentId("pi_123")
+                .build();
+
+        assertThatThrownBy(() -> bookingService.updateBookingStatusForCurrentCaller(pending.getBookingId(), request))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("trusted service");
+
+        setCurrentJwt("service-account", Map.of("roles", List.of()), "payment_service");
+        when(bookingRepository.findByIdForUpdate(pending.getBookingId())).thenReturn(Optional.of(pending));
+        when(bookingRepository.save(any(Booking.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        assertThat(bookingService.updateBookingStatusForCurrentCaller(pending.getBookingId(), request).getStatus())
+                .isEqualTo(BookingStatus.CONFIRMED);
+    }
+
+    @Test
     void availabilityUsesV2BlockingStatesRepositoryQuery() {
         LocalDate checkIn = LocalDate.of(2026, 8, 1);
         LocalDate checkOut = LocalDate.of(2026, 8, 3);
@@ -252,5 +286,15 @@ class BookingFlowV2RulesTest {
                 .houseRules(HouseRulesResponse.builder().petsAllowed(false).build())
                 .cancellationPolicyCode("FLEXIBLE")
                 .build();
+    }
+
+    private void setCurrentJwt(String subject, Map<String, Object> realmAccess, String authorizedParty) {
+        Jwt jwt = Jwt.withTokenValue("token")
+                .header("alg", "none")
+                .subject(subject)
+                .claim("realm_access", realmAccess)
+                .claim("azp", authorizedParty)
+                .build();
+        SecurityContextHolder.getContext().setAuthentication(new TestingAuthenticationToken(jwt, null));
     }
 }
