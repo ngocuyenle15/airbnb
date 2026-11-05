@@ -234,7 +234,10 @@ function getMonthCells(monthDate: Date) {
   const daysInMonth = new Date(year, month + 1, 0).getDate();
 
   return [
-    ...Array.from({ length: mondayOffset }, () => null),
+    ...Array.from({ length: mondayOffset }, (_, offset) => ({
+      day: null,
+      key: `${year}-${month}-leading-${offset}`,
+    })),
     ...Array.from({ length: daysInMonth }, (_, index) => {
       const date = new Date(year, month, index + 1);
       return {
@@ -695,11 +698,9 @@ export default function SearchBar({ className }: SearchBarProps) {
                       ))}
                     </div>
                     <div className="grid grid-cols-7 gap-y-1 text-center text-sm">
-                      {getMonthCells(month).map((cell, index) => {
-                        if (!cell) {
-                          return (
-                            <span key={`empty-${index}`} className="h-10" />
-                          );
+                      {getMonthCells(month).map((cell) => {
+                        if (cell.day === null) {
+                          return <span key={cell.key} className="h-10" />;
                         }
 
                         const isPast = cell.key < toDateKey(new Date());
