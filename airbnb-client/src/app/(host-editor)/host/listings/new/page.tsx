@@ -299,7 +299,11 @@ export default function NewListingPage() {
         !!form.address.trim() && !!form.city.trim() && !!form.country.trim()
       );
     if (currentStep.key === "photos")
-      return !!form.title.trim() && !!form.description.trim();
+      return (
+        !!form.title.trim() &&
+        !!form.description.trim() &&
+        photoUrls.some((url) => url.trim().length > 0)
+      );
     if (currentStep.key === "publish")
       return (
         basePrice > 0 &&
@@ -371,6 +375,18 @@ export default function NewListingPage() {
           });
         }
       }
+
+      await listingAPI.saveHouseRules(token, created.listingId, {
+        checkInFrom: form.checkInStartTime,
+        checkInTo: form.checkInEndTime,
+        checkOutTime: form.checkOutTime,
+        smokingAllowed: false,
+        petsAllowed: false,
+        partiesAllowed: false,
+        childrenAllowed: true,
+      });
+
+      await listingAPI.activateListing(token, created.listingId);
 
       router.push(`/host/listings/${created.listingId}`);
     } catch (error: any) {
@@ -993,9 +1009,9 @@ export default function NewListingPage() {
                     Ready to publish?
                   </p>
                   <p className="mt-1 text-sm leading-6 text-neutral-500">
-                    Your listing starts as a backend listing with pricing and
-                    uploaded photos. Add rules and availability from the edit
-                    page.
+                    Your listing will be published with pricing, photos, and
+                    safe default house rules. You can customize rules and
+                    availability from the edit page.
                   </p>
                 </div>
               </div>
