@@ -2,6 +2,7 @@ package com.notificationservice.service;
 
 import com.notificationservice.repository.NotificationRepository;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Optional;
@@ -16,7 +17,7 @@ class NotificationServiceTest {
     @Test
     void rejectsMissingOrForeignNotificationsWhenMarkingRead() {
         NotificationRepository repository = mock(NotificationRepository.class);
-        NotificationService service = new NotificationService(repository);
+        NotificationService service = new NotificationService(repository, mock(MongoTemplate.class));
         when(repository.findByIdAndUserId("notification-1", "user-1"))
                 .thenReturn(Optional.empty());
 

@@ -7,6 +7,10 @@ import com.notificationservice.repository.NotificationRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.http.HttpStatus;
@@ -26,6 +30,7 @@ public class NotificationService {
     private static final String RETIRED_MESSAGE_TYPE = "MESSAGE";
 
     private final NotificationRepository notificationRepository;
+    private final MongoTemplate mongoTemplate;
 
     @Transactional
     public NotificationDocument saveEvent(NotificationEvent event) {
@@ -74,15 +79,13 @@ public class NotificationService {
 
     @Transactional
     public void markAllAsRead(String userId) {
-        var unread = notificationRepository.findUnreadByUserIdExcludingType(
-                userId,
-                RETIRED_MESSAGE_TYPE
-        );
-        unread.forEach(item -> {
-            item.setRead(true);
-            item.setUpdatedAt(Instant.now());
-        });
-        notificationRepository.saveAll(unread);
+        Query query = Query.query(Criteria.where("userId").is(userId)
+                .and("read").is(false)
+                .and("type").ne(RETIRED_MESSAGE_TYPE));
+        Update update = new Update()
+                .set("read", true)
+                .set("updatedAt", Instant.now());
+        mongoTemplate.updateMulti(query, update, NotificationDocument.class);
     }
 
     @Transactional
