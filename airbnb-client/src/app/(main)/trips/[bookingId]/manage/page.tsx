@@ -31,6 +31,7 @@ import { ReservationStatusBadge } from "@/components/trips/ReservationStatusBadg
 import { TripDetailSkeleton } from "@/components/trips/SkeletonLoader";
 import { usePaymentCountdown } from "@/components/trips/usePaymentCountdown";
 import { formatCurrency, formatDate } from "@/lib/utils";
+import { parseJwt } from "@/lib/jwt";
 import type { RootState } from "@/store";
 import { extractApiErrorMessage } from "@/types/api.type";
 import type {
@@ -41,6 +42,11 @@ import type {
 } from "@/types/booking.type";
 
 const fallbackImage = "/header/home.png";
+
+function tripNotesStorageKey(token: string, bookingId: string) {
+  const subject = parseJwt(token)?.sub;
+  return subject ? `airbnb:trip-notes:${subject}:${bookingId}` : null;
+}
 
 function getApiErrorMessage(error: unknown) {
   if (!isAxiosError(error)) return null;
@@ -111,6 +117,7 @@ export default function ManageReservationPage() {
   const [cancelOpen, setCancelOpen] = useState(false);
   const [notes, setNotes] = useState("");
   const [notesSaved, setNotesSaved] = useState(false);
+  const [notesError, setNotesError] = useState("");
   const [adults, setAdults] = useState(1);
   const [children, setChildren] = useState(0);
   const [cancelRequestSent, setCancelRequestSent] = useState(false);
@@ -141,7 +148,8 @@ export default function ManageReservationPage() {
         const response = await getBookingDetail(token, params.bookingId);
         if (!cancelled) {
           setBooking(response.data);
-          setNotes(response.data.guestNotes ?? "");
+          const notesKey = tripNotesStorageKey(token, params.bookingId);
+          setNotes(notesKey ? (window.localStorage.getItem(notesKey) ?? "") : "");
           setAdults(response.data.numAdults ?? 1);
           setChildren(response.data.numChildren ?? 0);
         }
@@ -190,8 +198,18 @@ export default function ManageReservationPage() {
       24 * 60 * 60 * 1000;
 
   const saveNotes = () => {
-    setNotesSaved(true);
-    window.setTimeout(() => setNotesSaved(false), 2000);
+    if (!token) return;
+    const notesKey = tripNotesStorageKey(token, params.bookingId);
+    if (!notesKey) return;
+    try {
+      window.localStorage.setItem(notesKey, notes);
+      setNotesError("");
+      setNotesSaved(true);
+      window.setTimeout(() => setNotesSaved(false), 2000);
+    } catch {
+      setNotesSaved(false);
+      setNotesError("Unable to save notes in this browser.");
+    }
   };
 
   const loadCancellationQuote = async () => {
@@ -588,6 +606,9 @@ export default function ManageReservationPage() {
               placeholder="Add personal notes, packing lists, reminders..."
               className="mb-3 h-28 w-full resize-none rounded-xl border border-slate-200 p-3 text-sm text-slate-700 transition-all focus:border-rose-300 focus:outline-none focus:ring-2 focus:ring-rose-200"
             />
+            {notesError ? (
+              <p className="mb-3 text-sm text-red-600">{notesError}</p>
+            ) : null}
             <button
               type="button"
               onClick={saveNotes}
