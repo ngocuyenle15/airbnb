@@ -38,8 +38,20 @@ public interface UserActivityRepository extends JpaRepository<UserActivity, Long
       select ua.keycloakUserId as keycloakUserId, ua.listingId as listingId, sum(ua.eventWeight) as weight
       from UserActivity ua
       group by ua.keycloakUserId, ua.listingId
+      order by max(ua.createdAt) desc
       """)
-  List<UserListingWeightProjection> findAllUserListingWeights();
+  List<UserListingWeightProjection> findRecentUserListingWeights(Pageable pageable);
+
+  @Query("""
+      select ua.keycloakUserId as keycloakUserId, ua.listingId as listingId, sum(ua.eventWeight) as weight
+      from UserActivity ua
+      where ua.keycloakUserId = :keycloakUserId
+      group by ua.keycloakUserId, ua.listingId
+      order by sum(ua.eventWeight) desc
+      """)
+  List<UserListingWeightProjection> findUserListingWeights(
+      String keycloakUserId,
+      Pageable pageable);
 
   @Query("""
       select ua.listingId as listingId, sum(ua.eventWeight) as weight
@@ -47,6 +59,6 @@ public interface UserActivityRepository extends JpaRepository<UserActivity, Long
       group by ua.listingId
       order by sum(ua.eventWeight) desc
       """)
-  List<ListingPopularityProjection> findListingPopularity();
+  List<ListingPopularityProjection> findListingPopularity(Pageable pageable);
 }
 
