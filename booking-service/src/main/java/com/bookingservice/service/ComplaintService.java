@@ -27,6 +27,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -47,6 +48,7 @@ import java.util.UUID;
 public class ComplaintService {
     private static final int COMPLAINT_WINDOW_HOURS = 24;
     private static final int HOST_RESPONSE_DEADLINE_HOURS = 24;
+    private static final int COMPLAINT_SCHEDULER_BATCH_SIZE = 100;
 
     private static final List<ComplaintStatus> ACTIVE_COMPLAINT_STATUSES = List.of(
             ComplaintStatus.WAITING_HOST_RESPONSE,
@@ -383,9 +385,11 @@ public class ComplaintService {
     @Scheduled(fixedDelayString = "${booking.complaints.auto-escalate-delay-ms:60000}")
     @Transactional
     public void autoEscalateOverdueComplaints() {
-        List<BookingComplaint> overdue = complaintRepository.findByStatusAndHostResponseDeadlineBefore(
+        List<BookingComplaint> overdue = complaintRepository
+                .findByStatusAndHostResponseDeadlineBeforeOrderByHostResponseDeadlineAsc(
                 ComplaintStatus.WAITING_HOST_RESPONSE,
-                LocalDateTime.now()
+                LocalDateTime.now(),
+                PageRequest.of(0, COMPLAINT_SCHEDULER_BATCH_SIZE)
         );
         overdue.forEach(complaint -> {
             BookingComplaint escalated = escalateComplaint(complaint);
@@ -397,9 +401,11 @@ public class ComplaintService {
     @Transactional
     public void autoCloseFinalizedComplaints() {
         LocalDateTime closeBefore = LocalDateTime.now().minusHours(24);
-        List<BookingComplaint> finalized = complaintRepository.findByStatusInAndResolvedAtBefore(
+        List<BookingComplaint> finalized = complaintRepository
+                .findByStatusInAndResolvedAtBeforeOrderByResolvedAtAsc(
                 List.of(ComplaintStatus.RESOLVED, ComplaintStatus.REJECTED),
-                closeBefore
+                closeBefore,
+                PageRequest.of(0, COMPLAINT_SCHEDULER_BATCH_SIZE)
         );
         finalized.forEach(complaint -> {
             complaint.setStatus(ComplaintStatus.CLOSED);

@@ -6,6 +6,7 @@ import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
@@ -23,14 +24,18 @@ public interface BookingComplaintRepository extends JpaRepository<BookingComplai
 
     List<BookingComplaint> findByHostIdOrderByCreatedAtDesc(UUID hostId);
 
-    List<BookingComplaint> findByStatusAndHostResponseDeadlineBefore(
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    List<BookingComplaint> findByStatusAndHostResponseDeadlineBeforeOrderByHostResponseDeadlineAsc(
             ComplaintStatus status,
-            LocalDateTime deadline
+            LocalDateTime deadline,
+            Pageable pageable
     );
 
-    List<BookingComplaint> findByStatusInAndResolvedAtBefore(
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    List<BookingComplaint> findByStatusInAndResolvedAtBeforeOrderByResolvedAtAsc(
             Collection<ComplaintStatus> statuses,
-            LocalDateTime resolvedBefore
+            LocalDateTime resolvedBefore,
+            Pageable pageable
     );
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
