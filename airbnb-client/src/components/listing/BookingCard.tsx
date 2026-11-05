@@ -34,6 +34,7 @@ interface BookingFormProps {
   petsAllowed?: boolean;
   unavailableDates?: Date[];
   availabilityReady?: boolean;
+  availabilityThrough: Date;
   pricing: PricingProps;
   rating?: number;
   reviewCount?: number;
@@ -45,6 +46,7 @@ export function BookingCard({
     petsAllowed,
   unavailableDates = [],
   availabilityReady = false,
+  availabilityThrough,
   pricing,
   rating,
   reviewCount,
@@ -142,12 +144,17 @@ export function BookingCard({
               defaultMonth={new Date()}
               selected={date}
               onSelect={setDate}
+              numberOfMonths={2}
+              endMonth={availabilityThrough}
               disabled={
                 availabilityReady
-                  ? [{ before: startOfDay(new Date()) }, unavailableDates]
+                  ? [
+                      { before: startOfDay(new Date()) },
+                      { after: availabilityThrough },
+                      unavailableDates,
+                    ]
                   : true
               }
-              numberOfMonths={2}
             />
           </PopoverContent>
         </Popover>
