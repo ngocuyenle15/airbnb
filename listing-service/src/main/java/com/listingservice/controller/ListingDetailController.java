@@ -152,7 +152,7 @@ public class ListingDetailController {
      */
     @PostMapping("/batch")
     public ResponseEntity<ApiResponse<List<ListingResponse>>> getListingsByIds(
-            @RequestBody ListingBatchRequest request
+            @Valid @RequestBody ListingBatchRequest request
     ) {
         log.info("Internal batch listing request: {}", request.listingIds().size());
 
