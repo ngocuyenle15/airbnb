@@ -4,6 +4,8 @@ import com.listingservice.constant.PropertyType;
 import com.listingservice.constant.RoomType;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.AssertTrue;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Size;
 import lombok.AccessLevel;
@@ -55,15 +57,19 @@ public class ListingFilterRequest {
     @DecimalMin(value = "0.0", message = "MAX_PRICE_INVALID")
     BigDecimal maxPrice;
 
+    @Size(max = 20)
     List<PropertyType> propertyTypes;
 
+    @Size(max = 20)
     List<RoomType> roomTypes;
 
     Boolean instantBook;
 
+    @Size(max = 50)
     List<UUID> amenityIds;
 
-    List<String> amenityNames;
+    @Size(max = 50)
+    List<@Size(max = 100) String> amenityNames;
 
     @DecimalMin(value = "-90.0", message = "LATITUDE_INVALID")
     @DecimalMax(value = "90.0", message = "LATITUDE_INVALID")
@@ -84,5 +90,29 @@ public class ListingFilterRequest {
     String sortBy;
 
     @Min(value = 1, message = "LIMIT_INVALID")
+    @Max(value = 100, message = "LIMIT_INVALID")
     Integer limit;
+
+    @AssertTrue(message = "PRICE_RANGE_INVALID")
+    public boolean isPriceRangeValid() {
+        return minPrice == null || maxPrice == null || minPrice.compareTo(maxPrice) <= 0;
+    }
+
+    @AssertTrue(message = "DATE_RANGE_INVALID")
+    public boolean isDateRangeValid() {
+        if (checkIn == null && checkOut == null) {
+            return true;
+        }
+        return checkIn != null
+                && checkOut != null
+                && !checkIn.isBefore(LocalDate.now())
+                && checkOut.isAfter(checkIn);
+    }
+
+    @AssertTrue(message = "COORDINATES_INVALID")
+    public boolean isCoordinatesValid() {
+        boolean hasLatitude = latitude != null;
+        boolean hasLongitude = longitude != null;
+        return hasLatitude == hasLongitude && (radiusKm == null || hasLatitude);
+    }
 }
