@@ -97,14 +97,7 @@ const extractAccessToken = (response: AxiosResponse<AuthRefreshResponse>) => {
 };
 
 const refreshAccessToken = async () => {
-  const tokenBeforeRefresh = authStorage.getAccessToken();
-
-  // Nếu frontend không có access token thì đây không phải case recover token
-  // hết hạn. Ở góc nhìn client, user đang anonymous; gọi /refresh lúc này chỉ
-  // tạo thêm một request 401 không cần thiết khi vừa mở app.
-  if (!tokenBeforeRefresh) {
-    return null;
-  }
+  const revisionBeforeRefresh = authStorage.getRevision();
 
   // Dùng axios gốc, không dùng apiClient.
   // apiClient đang gắn response interceptor này. Nếu /refresh cũng dùng
@@ -134,7 +127,7 @@ const refreshAccessToken = async () => {
   // Nếu thiếu check này, response refresh cũ có thể ghi access token mới sau
   // khi logout và âm thầm đăng nhập user trở lại. Ý định mới nhất của user phải
   // thắng mọi network response đã cũ.
-  if (!authStorage.getAccessToken()) {
+  if (authStorage.getRevision() !== revisionBeforeRefresh) {
     throw new AuthRefreshCancelledError();
   }
 

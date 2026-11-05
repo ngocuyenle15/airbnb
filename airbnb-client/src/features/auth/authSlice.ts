@@ -223,6 +223,25 @@ export const refreshThunk = createAsyncThunk<
   }
 });
 
+export const restoreSessionThunk = createAsyncThunk(
+  "auth/restoreSession",
+  async (_, { dispatch }) => {
+    try {
+      const response = await authAPI.refresh();
+      const normalized = normalizeAuthResponse(response.data);
+
+      if (!normalized.token) {
+        return;
+      }
+
+      saveAuthToStorage(normalized);
+      dispatch(fetchMeThunk(normalized.token));
+    } catch {
+      // Missing or expired refresh cookies simply mean this visitor is anonymous.
+    }
+  },
+);
+
 const initialState: AuthState = {
   user: null,
   token: null,

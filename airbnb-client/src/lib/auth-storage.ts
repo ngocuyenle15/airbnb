@@ -3,6 +3,7 @@ export const REFRESH_TOKEN_KEY = "refresh_token";
 export const AUTH_USER_KEY = "auth_user";
 
 const isBrowser = () => typeof window !== "undefined";
+let authRevision = 0;
 
 type StoredAuthValue = string | number | boolean | null | undefined;
 
@@ -33,6 +34,8 @@ export type StoredAuthUser = {
  * token trong localStorage nữa, đây là file chính cần sửa.
  */
 export const authStorage = {
+  getRevision: () => authRevision,
+
   getAccessToken: () => {
     if (!isBrowser()) return null;
 
@@ -118,6 +121,8 @@ export const authStorage = {
 
   clearAuth: () => {
     if (!isBrowser()) return;
+
+    authRevision += 1;
 
     // Hàm này chỉ clear auth state do frontend sở hữu. Nó không thể xóa
     // httpOnly refresh cookie; muốn làm vậy cần backend logout endpoint để
