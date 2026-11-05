@@ -92,15 +92,8 @@ function AuthInitializer() {
   useEffect(() => {
     if (!hasValidToken) return;
 
-    if (hasAdminRole(effectiveToken)) {
-      if (!pathname.startsWith("/admin")) {
-        router.replace("/admin");
-      }
-      return;
-    }
-
     if (pathname === "/login" || pathname === "/register") {
-      router.replace("/");
+      router.replace(hasAdminRole(effectiveToken) ? "/admin" : "/");
     }
   }, [effectiveToken, hasValidToken, pathname, router]);
 
