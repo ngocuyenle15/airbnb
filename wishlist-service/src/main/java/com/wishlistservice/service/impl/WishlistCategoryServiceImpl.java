@@ -21,13 +21,14 @@ public class WishlistCategoryServiceImpl implements IWishlistCategoryService {
 
   @Override
   public WishlistCategoryResponse createCategory(String userId, CreateWishlistCategoryRequest request) {
-    if (categoryRepository.existsByUserIdAndNameIgnoreCase(userId, request.getName())) {
+    String normalizedName = request.getName().trim();
+    if (categoryRepository.existsByUserIdAndNameIgnoreCase(userId, normalizedName)) {
       throw new AppException(ErrorCode.DUPLICATE_COLLECTION_NAME);
     }
 
     WishlistCategory category = WishlistCategory.builder()
         .userId(userId)
-        .name(request.getName().trim())
+        .name(normalizedName)
         .description(request.getDescription())
         .build();
 
@@ -55,12 +56,13 @@ public class WishlistCategoryServiceImpl implements IWishlistCategoryService {
     WishlistCategory category = categoryRepository.findByCategoryIdAndUserId(categoryId, userId)
         .orElseThrow(() -> new AppException(ErrorCode.CATEGORY_NOT_FOUND));
 
-    if (!category.getName().equalsIgnoreCase(request.getName())
-        && categoryRepository.existsByUserIdAndNameIgnoreCase(userId, request.getName())) {
+    String normalizedName = request.getName().trim();
+    if (!category.getName().equalsIgnoreCase(normalizedName)
+        && categoryRepository.existsByUserIdAndNameIgnoreCase(userId, normalizedName)) {
       throw new AppException(ErrorCode.DUPLICATE_COLLECTION_NAME);
     }
 
-    category.setName(request.getName().trim());
+    category.setName(normalizedName);
     category.setDescription(request.getDescription());
 
     category = categoryRepository.save(category);
