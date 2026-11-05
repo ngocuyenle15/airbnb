@@ -19,6 +19,7 @@ public interface WishlistCategoryRepository extends JpaRepository<WishlistCatego
 
   Optional<WishlistCategory> findByCategoryIdAndUserId(UUID categoryId, String userId);
   boolean existsByUserIdAndNameIgnoreCase(String userId, String name);
+  long countByUserId(String userId);
 
   @Query("""
       select c as category, count(i) as itemCount

@@ -88,4 +88,17 @@ class WishlistCategoryServiceImplTest {
         .extracting("itemCount")
         .isEqualTo(42L);
   }
+
+  @Test
+  void refusesCollectionsBeyondThePerUserLimit() {
+    WishlistCategoryRepository repository = mock(WishlistCategoryRepository.class);
+    WishlistCategoryServiceImpl service = new WishlistCategoryServiceImpl(repository);
+    CreateWishlistCategoryRequest request = CreateWishlistCategoryRequest.builder().name("Overflow").build();
+    when(repository.countByUserId("user-1")).thenReturn(50L);
+
+    assertThatThrownBy(() -> service.createCategory("user-1", request))
+        .isInstanceOf(AppException.class);
+
+    verify(repository, never()).save(org.mockito.ArgumentMatchers.any());
+  }
 }
