@@ -79,6 +79,9 @@ export function ComplaintsManagementModule() {
     "ESCALATED_TO_ADMIN",
   );
   const [items, setItems] = useState<ComplaintResponse[]>([]);
+  const [page, setPage] = useState(0);
+  const [totalPages, setTotalPages] = useState(0);
+  const [totalElements, setTotalElements] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<ComplaintResponse | null>(null);
@@ -93,15 +96,21 @@ export function ComplaintsManagementModule() {
     let active = true;
     setLoading(true);
     setError(null);
+    setSelected(null);
+    setActionMessage(null);
 
-    listAdminComplaints(token, status === "ALL" ? undefined : status)
+    listAdminComplaints(token, status === "ALL" ? undefined : status, page)
       .then((response) => {
         if (!active) return;
-        setItems(response.data ?? []);
+        setItems(response.data?.content ?? []);
+        setTotalPages(response.data?.totalPages ?? 0);
+        setTotalElements(response.data?.totalElements ?? 0);
       })
       .catch((err) => {
         if (!active) return;
         setItems([]);
+        setTotalPages(0);
+        setTotalElements(0);
         setError(getAdminErrorMessage(err, "Unable to load complaints."));
       })
       .finally(() => {
@@ -111,16 +120,16 @@ export function ComplaintsManagementModule() {
     return () => {
       active = false;
     };
-  }, [token, status]);
+  }, [token, status, page]);
 
   const metrics = useMemo(
     () => ({
-      total: items.length,
+      total: totalElements,
       escalated: items.filter((item) => item.status === "ESCALATED_TO_ADMIN")
         .length,
       resolved: items.filter((item) => item.status === "RESOLVED").length,
     }),
-    [items],
+    [items, totalElements],
   );
 
   const allowedDecisions = selected ? decisionMatrix[selected.type] : [];
@@ -207,9 +216,10 @@ export function ComplaintsManagementModule() {
               action={
                 <Select
                   value={status}
-                  onValueChange={(value) =>
-                    setStatus(value as ComplaintStatus | "ALL")
-                  }
+                  onValueChange={(value) => {
+                    setStatus(value as ComplaintStatus | "ALL");
+                    setPage(0);
+                  }}
                 >
                   <SelectTrigger className="h-10 w-[230px] rounded-full bg-white">
                     <SelectValue placeholder="Complaint status" />
@@ -261,6 +271,29 @@ export function ComplaintsManagementModule() {
                       </p>
                     </button>
                   ))}
+                  {totalPages > 1 ? (
+                    <div className="flex items-center justify-between pt-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={page === 0 || loading}
+                        onClick={() => setPage((current) => Math.max(0, current - 1))}
+                      >
+                        Previous
+                      </Button>
+                      <span className="text-sm text-[#6a6a6a]">
+                        Page {page + 1} of {totalPages}
+                      </span>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={page + 1 >= totalPages || loading}
+                        onClick={() => setPage((current) => current + 1)}
+                      >
+                        Next
+                      </Button>
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
             </div>

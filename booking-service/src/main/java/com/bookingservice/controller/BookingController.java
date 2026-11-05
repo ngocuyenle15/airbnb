@@ -323,13 +323,19 @@ public class BookingController {
     }
 
     @GetMapping("/admin/complaints")
-    public ResponseEntity<ApiResponse<List<ComplaintResponse>>> getAdminComplaints(
-            @RequestParam(required = false) ComplaintStatus status
+    public ResponseEntity<ApiResponse<org.springframework.data.domain.Page<ComplaintResponse>>> getAdminComplaints(
+            @RequestParam(required = false) ComplaintStatus status,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "25") int size
     ) {
-        return ResponseEntity.ok(ApiResponse.<List<ComplaintResponse>>builder()
+        var pageable = org.springframework.data.domain.PageRequest.of(
+                Math.max(page, 0),
+                Math.min(Math.max(size, 1), 100)
+        );
+        return ResponseEntity.ok(ApiResponse.<org.springframework.data.domain.Page<ComplaintResponse>>builder()
                 .success(true)
                 .message("Get admin complaints success")
-                .data(complaintService.getAdminComplaints(status))
+                .data(complaintService.getAdminComplaints(status, pageable))
                 .build());
     }
 

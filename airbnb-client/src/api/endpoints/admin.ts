@@ -378,11 +378,13 @@ export async function listAdminTransactions(
 export async function listAdminComplaints(
   token: string | null,
   status?: ComplaintStatus,
-): Promise<ApiResponse<ComplaintResponse[]>> {
+  page = 0,
+  size = 25,
+): Promise<ApiResponse<PageResponse<ComplaintResponse>>> {
   return unwrap(
     await apiClient.get(`${prefix}/bookings/admin/complaints`, {
       ...authConfig(token),
-      params: status ? { status } : undefined,
+      params: { ...(status ? { status } : {}), page, size },
     }),
   );
 }

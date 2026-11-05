@@ -27,6 +27,8 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -143,13 +145,12 @@ public class ComplaintService {
     }
 
     @Transactional(readOnly = true)
-    public List<ComplaintResponse> getAdminComplaints(ComplaintStatus status) {
+    public Page<ComplaintResponse> getAdminComplaints(ComplaintStatus status, Pageable pageable) {
         requireAdmin(currentJwt());
-        return complaintRepository.findAll()
-                .stream()
-                .filter(complaint -> status == null || complaint.getStatus() == status)
-                .map(this::mapToResponse)
-                .toList();
+        Page<BookingComplaint> complaints = status == null
+                ? complaintRepository.findAllByOrderByCreatedAtDesc(pageable)
+                : complaintRepository.findByStatusOrderByCreatedAtDesc(status, pageable);
+        return complaints.map(this::mapToResponse);
     }
 
     @Transactional
