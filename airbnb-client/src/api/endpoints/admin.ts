@@ -20,7 +20,6 @@ export type RefundBusinessCause =
   | "ADMIN_FORCE_CANCELLATION"
   | "COMPLAINT_DECISION";
 export type HostPenaltyStatus = "ACTIVE" | "WAIVED";
-export type AuditEventSeverity = "INFO" | "WARNING" | "CRITICAL";
 
 export interface AdminReservationSummary {
   bookingId: string;
@@ -143,18 +142,6 @@ export interface HostPenaltyRecord {
   createdAt: string;
   waivedAt?: string | null;
   waiverReason?: string | null;
-}
-
-export interface AuditEventRecord {
-  eventId: string;
-  eventType: string;
-  actorId?: string | null;
-  actorRole?: "ADMIN" | "HOST" | "GUEST" | "SYSTEM" | string | null;
-  entityType?: string | null;
-  entityId?: string | null;
-  severity: AuditEventSeverity;
-  message: string;
-  occurredAt: string;
 }
 
 export interface AdminListingStatusRequest {
@@ -551,11 +538,3 @@ export async function unsuspendAdminListing(
   );
 }
 
-export async function listAdminAuditEvents(
-  token: string | null,
-): Promise<ApiResponse<AuditEventRecord[]>> {
-  // TODO backend: implement GET /activity/admin/events or /bookings/admin/events for admin audit trail.
-  return unwrap(
-    await apiClient.get(`${prefix}/activity/admin/events`, authConfig(token)),
-  );
-}
