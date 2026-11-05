@@ -205,7 +205,7 @@ export const useWishlistStore = create<WishlistState>((set, get) => ({
       const collectionsRes = await wishlistAPI.getCollections(token);
       const collections = collectionsRes.data.result;
 
-      const itemResults = await Promise.all(
+      const itemResults = await Promise.allSettled(
         collections.map(async (collection) => {
           const itemsRes = await wishlistAPI.getItems(
             token,
@@ -215,13 +215,27 @@ export const useWishlistStore = create<WishlistState>((set, get) => ({
         }),
       );
 
-      const nextItems: WishlistItemsByCategory =
-        Object.fromEntries(itemResults);
+      const successfulItems = itemResults.flatMap((result) =>
+        result.status === "fulfilled" ? [result.value] : [],
+      );
+      const failedCount = itemResults.length - successfulItems.length;
+      const nextItems: WishlistItemsByCategory = Object.fromEntries(
+        collections.map((collection) => [
+          collection.categoryId,
+          successfulItems.find(
+            ([categoryId]) => categoryId === collection.categoryId,
+          )?.[1] ?? get().items[collection.categoryId] ?? [],
+        ]),
+      );
 
       set({
         collections,
         items: nextItems,
         listingMap: buildListingMap(nextItems),
+        error:
+          failedCount > 0
+            ? `${failedCount} wishlist collection${failedCount === 1 ? "" : "s"} could not be refreshed.`
+            : null,
       });
     } catch (error) {
       set({ error: toErrorMessage(error) });
