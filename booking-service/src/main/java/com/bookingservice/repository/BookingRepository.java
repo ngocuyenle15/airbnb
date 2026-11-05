@@ -21,6 +21,7 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
      */
     @Query("SELECT b FROM Booking b WHERE b.listingId = :roomId " +
             "AND b.status IN ('PENDING_PAYMENT', 'CONFIRMED', 'CHECKED_IN', 'CHECKED_OUT') " +
+            "AND (b.status <> 'PENDING_PAYMENT' OR b.expiresAt > CURRENT_TIMESTAMP) " +
             "AND NOT (b.checkOutDate <= :checkIn OR b.checkInDate >= :checkOut)")
     List<Booking> findConflictingBookings(
             @Param("roomId") UUID roomId,
@@ -33,6 +34,7 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
             FROM Booking b
             WHERE b.listingId IN :listingIds
             AND b.status IN ('PENDING_PAYMENT', 'CONFIRMED', 'CHECKED_IN', 'CHECKED_OUT')
+            AND (b.status <> 'PENDING_PAYMENT' OR b.expiresAt > CURRENT_TIMESTAMP)
             AND NOT (b.checkOutDate <= :checkIn OR b.checkInDate >= :checkOut)
             """)
     List<UUID> findUnavailableListingIds(
@@ -64,7 +66,14 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
 
     List<Booking> findByGuestId(UUID guestId);
 
-    boolean existsByListingIdAndStatusIn(UUID listingId, List<BookingStatus> statuses);
+    @Query("""
+            SELECT CASE WHEN COUNT(b) > 0 THEN true ELSE false END
+            FROM Booking b
+            WHERE b.listingId = :listingId
+            AND b.status IN ('PENDING_PAYMENT', 'CONFIRMED', 'CHECKED_IN', 'CHECKED_OUT')
+            AND (b.status <> 'PENDING_PAYMENT' OR b.expiresAt > CURRENT_TIMESTAMP)
+            """)
+    boolean existsActiveBlockingBooking(@Param("listingId") UUID listingId);
 
     /**
      * Query list reservation theo một listing cho admin scope.
