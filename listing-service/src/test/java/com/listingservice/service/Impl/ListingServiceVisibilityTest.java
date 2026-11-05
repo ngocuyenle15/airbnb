@@ -7,6 +7,7 @@ import com.listingservice.exception.AppException;
 import com.listingservice.mapper.IListingMapper;
 import com.listingservice.repository.ListingRepository;
 import com.listingservice.service.HostProfileClient;
+import com.listingservice.service.AvailabilityClient;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -21,6 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.never;
 
 @ExtendWith(MockitoExtension.class)
 class ListingServiceVisibilityTest {
@@ -33,6 +35,9 @@ class ListingServiceVisibilityTest {
 
     @Mock
     private HostProfileClient hostProfileClient;
+
+    @Mock
+    private AvailabilityClient availabilityClient;
 
     @InjectMocks
     private ListingService listingService;
@@ -72,5 +77,16 @@ class ListingServiceVisibilityTest {
 
         assertThat(listingService.getAllListings()).isEmpty();
         verify(listingRepository).findByStatus(ListingStatus.ACTIVE);
+    }
+
+    @Test
+    void refusesToDeleteAListingWithActiveBookings() {
+        UUID listingId = UUID.randomUUID();
+        when(listingRepository.existsById(listingId)).thenReturn(true);
+        when(availabilityClient.hasActiveBookings(listingId)).thenReturn(true);
+
+        assertThatThrownBy(() -> listingService.deleteListing(listingId))
+                .isInstanceOf(AppException.class);
+        verify(listingRepository, never()).deleteById(listingId);
     }
 }
