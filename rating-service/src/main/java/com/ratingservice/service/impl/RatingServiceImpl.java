@@ -95,7 +95,10 @@ public class RatingServiceImpl implements RatingService {
       Rating savedRating = ratingRepository.save(rating);
       return convertToDTO(savedRating, profile);
     } catch (DataIntegrityViolationException exception) {
-      throw new ResponseStatusException(HttpStatus.CONFLICT, "This booking has already been reviewed.", exception);
+      if (ratingRepository.existsByBookingId(bookingContext.bookingId())) {
+        throw new ResponseStatusException(HttpStatus.CONFLICT, "This booking has already been reviewed.", exception);
+      }
+      throw exception;
     }
   }
 
