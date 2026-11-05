@@ -130,6 +130,9 @@ public class ListingService implements IListingService {
         if (!listingRepository.existsById(listingId)) {
             throw new AppException(ErrorCode.LISTING_NOT_FOUND);
         }
+        if (availabilityClient.hasActiveBookings(listingId)) {
+            throw new AppException(ErrorCode.LISTING_HAS_ACTIVE_BOOKINGS);
+        }
 
         listingRepository.deleteById(listingId);
         log.info("Listing deleted: {}", listingId);
