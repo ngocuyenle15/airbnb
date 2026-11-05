@@ -173,6 +173,7 @@ export const useWishlistStore = create<WishlistState>((set, get) => ({
       });
     } catch (error) {
       set({ error: toErrorMessage(error) });
+      throw error;
     }
   },
 
@@ -193,6 +194,7 @@ export const useWishlistStore = create<WishlistState>((set, get) => ({
       });
     } catch (error) {
       set({ error: toErrorMessage(error) });
+      throw error;
     }
   },
 
