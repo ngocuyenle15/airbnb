@@ -4,6 +4,7 @@ import com.ratingservice.dto.BatchListingRatingSummaryRequest;
 import com.ratingservice.dto.RatingDTO;
 import com.ratingservice.service.RatingService;
 import lombok.RequiredArgsConstructor;
+import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -59,7 +60,7 @@ public class RatingController {
 
   @PostMapping("/listings/summary")
   public ResponseEntity<Map<String, Map<String, Object>>> getListingRatingSummaries(
-      @RequestBody BatchListingRatingSummaryRequest request) {
+      @Valid @RequestBody BatchListingRatingSummaryRequest request) {
     return ResponseEntity.ok(ratingService.getListingRatingSummaries(request.listingIds()));
   }
 
