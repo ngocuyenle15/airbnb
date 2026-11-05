@@ -103,9 +103,54 @@ public class CloudinaryService {
         }
 
         String contentType = file.getContentType();
-        if (contentType == null || !ALLOWED_IMAGE_TYPES.contains(contentType.toLowerCase())) {
+        String normalizedContentType = contentType == null ? null : contentType.toLowerCase();
+        if (normalizedContentType == null || !ALLOWED_IMAGE_TYPES.contains(normalizedContentType)) {
             throw new RuntimeException("Only JPG, PNG, and WebP images are supported");
         }
+
+        try {
+            if (!hasMatchingImageSignature(file.getBytes(), normalizedContentType)) {
+                throw new RuntimeException("Image content does not match its declared type");
+            }
+        } catch (IOException exception) {
+            throw new RuntimeException("Failed to inspect uploaded image", exception);
+        }
+    }
+
+    static boolean hasMatchingImageSignature(byte[] bytes, String contentType) {
+        if (bytes == null || contentType == null) {
+            return false;
+        }
+
+        return switch (contentType) {
+            case "image/jpeg" -> bytes.length >= 3
+                    && unsigned(bytes[0]) == 0xFF
+                    && unsigned(bytes[1]) == 0xD8
+                    && unsigned(bytes[2]) == 0xFF;
+            case "image/png" -> bytes.length >= 8
+                    && unsigned(bytes[0]) == 0x89
+                    && bytes[1] == 0x50
+                    && bytes[2] == 0x4E
+                    && bytes[3] == 0x47
+                    && bytes[4] == 0x0D
+                    && bytes[5] == 0x0A
+                    && bytes[6] == 0x1A
+                    && bytes[7] == 0x0A;
+            case "image/webp" -> bytes.length >= 12
+                    && bytes[0] == 'R'
+                    && bytes[1] == 'I'
+                    && bytes[2] == 'F'
+                    && bytes[3] == 'F'
+                    && bytes[8] == 'W'
+                    && bytes[9] == 'E'
+                    && bytes[10] == 'B'
+                    && bytes[11] == 'P';
+            default -> false;
+        };
+    }
+
+    private static int unsigned(byte value) {
+        return value & 0xFF;
     }
 
     private void validateCloudinaryConfiguration() {
