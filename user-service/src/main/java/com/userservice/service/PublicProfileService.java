@@ -66,6 +66,7 @@ public class PublicProfileService {
         u.getFullName(),
         u.getAvatarUrl(),
         u.getHostProfile() != null ? u.getHostProfile().getIsSuperhost() : false,
+        u.getHostProfile() != null && Boolean.TRUE.equals(u.getHostProfile().getGovernmentIdVerified()),
         u.getCreatedAt().atZone(ZoneId.systemDefault()).toInstant()
     );
   }
@@ -78,7 +79,7 @@ public class PublicProfileService {
     hostPayload.put("fullName", host.fullName());
     hostPayload.put("avatarUrl", host.avatarUrl() == null ? "" : host.avatarUrl());
     hostPayload.put("isSuperhost", host.superHost() != null && host.superHost());
-    hostPayload.put("identityVerified", true);
+    hostPayload.put("identityVerified", Boolean.TRUE.equals(host.identityVerified()));
     hostPayload.put("location", "");
     hostPayload.put("hostSince", host.joinedAt() == null ? "" : host.joinedAt().toString());
     hostPayload.put("responseRate", "N/A");
