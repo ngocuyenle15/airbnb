@@ -19,6 +19,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(
                                 "/availability",
+                                "/availability/batch",
                                 "/availability/calendar",
                                 "/availability/active-bookings"
                         ).permitAll()

@@ -87,7 +87,7 @@ public class BookingController {
 
     @PostMapping("/availability/batch")
     public ResponseEntity<ApiResponse<Map<UUID, Boolean>>> getListingsAvailability(
-            @RequestBody BatchAvailabilityRequest request
+            @Valid @RequestBody BatchAvailabilityRequest request
     ) {
         return ResponseEntity.ok(ApiResponse.<Map<UUID, Boolean>>builder()
                 .success(true)
