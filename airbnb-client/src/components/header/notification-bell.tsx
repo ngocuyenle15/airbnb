@@ -460,10 +460,8 @@ export default function NotificationBell() {
     [handleNotificationClick],
   );
 
-  const handleLoadMore = async () => {
-    const nextSize = Math.min(pageSize + 20, 100);
-    setPageSize(nextSize);
-    await refreshNotifications(nextSize);
+  const handleLoadMore = () => {
+    setPageSize((current) => Math.min(current + 20, 100));
   };
 
   if (!isAuthenticated) return null;
@@ -544,7 +542,7 @@ export default function NotificationBell() {
               <div className="border-t border-zinc-100 px-4 py-3">
                 <button
                   type="button"
-                  onClick={() => void handleLoadMore()}
+                  onClick={handleLoadMore}
                   className="w-full rounded-full border border-zinc-200 px-3 py-2 text-xs font-semibold text-zinc-700 transition hover:border-zinc-900 hover:text-zinc-900"
                 >
                   Load more
