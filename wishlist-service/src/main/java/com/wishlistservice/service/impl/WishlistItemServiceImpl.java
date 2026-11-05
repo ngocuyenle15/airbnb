@@ -11,6 +11,7 @@ import com.wishlistservice.entity.WishlistItem;
 import com.wishlistservice.repository.WishlistCategoryRepository;
 import com.wishlistservice.repository.WishlistItemRepository;
 import com.wishlistservice.service.IWishlistItemService;
+import com.wishlistservice.service.ListingClient;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,11 +26,17 @@ public class WishlistItemServiceImpl implements IWishlistItemService {
 
   private final WishlistItemRepository itemRepository;
   private final WishlistCategoryRepository categoryRepository;
+  private final ListingClient listingClient;
 
   @Override
   public WishlistItemResponse addItem(String userId, UUID categoryId, CreateWishlistItemRequest request) {
     WishlistCategory category = categoryRepository.findByCategoryIdAndUserId(categoryId, userId)
         .orElseThrow(() -> new AppException(ErrorCode.CATEGORY_NOT_FOUND));
+
+    ListingClient.ListingEnvelope listing = listingClient.getListing(request.getListingId());
+    if (listing == null || listing.data() == null || !"ACTIVE".equals(listing.data().status())) {
+      throw new AppException(ErrorCode.LISTING_NOT_AVAILABLE);
+    }
 
     if (itemRepository.existsByCategoryCategoryIdAndListingId(categoryId, request.getListingId())) {
       throw new AppException(ErrorCode.ITEM_ALREADY_EXISTS_IN_COLLECTION);

@@ -15,6 +15,7 @@ public enum ErrorCode {
     ITEM_ALREADY_EXISTS_IN_COLLECTION(2704, "Item already exists in this collection", HttpStatus.BAD_REQUEST),
     UNAUTHORIZED_WISHLIST_ACCESS(2705, "You do not have permission to access this wishlist resource", HttpStatus.FORBIDDEN),
     DEFAULT_COLLECTION_IMMUTABLE(2706, "The default wishlist collection cannot be renamed or deleted", HttpStatus.CONFLICT),
+    LISTING_NOT_AVAILABLE(2707, "Listing is not available to save", HttpStatus.NOT_FOUND),
 
     CATEGORY_NAME_REQUIRED(2710, "Collection name is required", HttpStatus.BAD_REQUEST),
     CATEGORY_NAME_TOO_LONG(2711, "Collection name is too long", HttpStatus.BAD_REQUEST),
