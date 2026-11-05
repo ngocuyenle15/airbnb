@@ -11,6 +11,7 @@ import com.wishlistservice.service.IWishlistCategoryService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.dao.DataIntegrityViolationException;
 
 import java.util.List;
 import java.util.UUID;
@@ -20,6 +21,7 @@ import java.util.UUID;
 @Transactional
 public class WishlistCategoryServiceImpl implements IWishlistCategoryService {
   private static final int MAX_COLLECTIONS_PER_USER = 50;
+  private static final String USER_NAME_CONSTRAINT = "uq_wishlist_category_user_name";
   private final WishlistCategoryRepository categoryRepository;
 
   @Override
@@ -38,7 +40,7 @@ public class WishlistCategoryServiceImpl implements IWishlistCategoryService {
         .description(request.getDescription())
         .build();
 
-    category = categoryRepository.save(category);
+    category = saveCategory(category);
     return toResponse(category, 0L);
   }
 
@@ -76,7 +78,7 @@ public class WishlistCategoryServiceImpl implements IWishlistCategoryService {
     category.setName(normalizedName);
     category.setDescription(request.getDescription());
 
-    category = categoryRepository.save(category);
+    category = saveCategory(category);
     return toResponse(category, (long) category.getItems().size());
   }
 
@@ -99,5 +101,32 @@ public class WishlistCategoryServiceImpl implements IWishlistCategoryService {
         .itemCount(itemCount)
         .createdAt(category.getCreatedAt())
         .build();
+  }
+
+  private WishlistCategory saveCategory(WishlistCategory category) {
+    try {
+      return categoryRepository.saveAndFlush(category);
+    } catch (DataIntegrityViolationException exception) {
+      if (isCollectionNameConstraint(exception)) {
+        throw new AppException(ErrorCode.DUPLICATE_COLLECTION_NAME);
+      }
+      throw exception;
+    }
+  }
+
+  private boolean isCollectionNameConstraint(Throwable exception) {
+    Throwable current = exception;
+    while (current != null) {
+      if (current instanceof org.hibernate.exception.ConstraintViolationException constraintException
+          && USER_NAME_CONSTRAINT.equalsIgnoreCase(constraintException.getConstraintName())) {
+        return true;
+      }
+      if (current.getMessage() != null
+          && current.getMessage().toLowerCase(java.util.Locale.ROOT).contains(USER_NAME_CONSTRAINT)) {
+        return true;
+      }
+      current = current.getCause();
+    }
+    return false;
   }
 }
