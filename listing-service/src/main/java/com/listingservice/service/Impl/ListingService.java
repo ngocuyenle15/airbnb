@@ -1110,7 +1110,7 @@ public class ListingService implements IListingService {
                 checkOut);
 
         return listings.stream()
-                .filter(listing -> availabilityByListingId.getOrDefault(listing.getListingId().toString(), true))
+                .filter(listing -> availabilityByListingId.getOrDefault(listing.getListingId().toString(), false))
                 .toList();
     }
 
