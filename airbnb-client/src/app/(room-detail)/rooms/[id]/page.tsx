@@ -339,6 +339,7 @@ export default function RoomDetail() {
   const [listing, setListing] = useState<ListingResponse | null>(null);
   const [host, setHost] = useState<HostPreview | null>(null);
   const [unavailableDates, setUnavailableDates] = useState<Date[]>([]);
+  const [availabilityReady, setAvailabilityReady] = useState(false);
   const [calendarMonth, setCalendarMonth] = useState(new Date());
   const [ratings, setRatings] = useState<RatingRecord[]>([]);
   const [averageRating, setAverageRating] = useState(0);
@@ -435,6 +436,7 @@ export default function RoomDetail() {
     };
 
     const fetchAvailability = async (listingId: string) => {
+      setAvailabilityReady(false);
       try {
         const rangeStart = startOfMonth(new Date());
         const rangeEnd = endOfMonth(addMonths(rangeStart, 11));
@@ -460,6 +462,7 @@ export default function RoomDetail() {
           .sort((left, right) => left.getTime() - right.getTime());
 
         setUnavailableDates(parsedDates);
+        setAvailabilityReady(true);
         if (parsedDates.length > 0) {
           setCalendarMonth(startOfMonth(parsedDates[0]));
         }
@@ -468,7 +471,10 @@ export default function RoomDetail() {
           "Failed to fetch listing availability:",
           availabilityError,
         );
-        if (!cancelled) setUnavailableDates([]);
+        if (!cancelled) {
+          setUnavailableDates([]);
+          setAvailabilityReady(false);
+        }
       }
     };
 
@@ -848,7 +854,7 @@ export default function RoomDetail() {
                     month={calendarMonth}
                     onMonthChange={setCalendarMonth}
                     numberOfMonths={2}
-                    disabled={unavailableDates}
+                    disabled={availabilityReady ? unavailableDates : true}
                   />
                 </div>
               </section>
@@ -929,6 +935,7 @@ export default function RoomDetail() {
                 maxGuests={listing.maxGuests}
                 petsAllowed={Boolean(listing.houseRules?.petsAllowed)}
                 unavailableDates={unavailableDates}
+                availabilityReady={availabilityReady}
                 pricing={
                   listing.pricing ?? {
                     basePrice: 0,

@@ -33,6 +33,7 @@ interface BookingFormProps {
   maxGuests?: number;
   petsAllowed?: boolean;
   unavailableDates?: Date[];
+  availabilityReady?: boolean;
   pricing: PricingProps;
   rating?: number;
   reviewCount?: number;
@@ -43,6 +44,7 @@ export function BookingCard({
     maxGuests,
     petsAllowed,
   unavailableDates = [],
+  availabilityReady = false,
   pricing,
   rating,
   reviewCount,
@@ -139,7 +141,7 @@ export function BookingCard({
               defaultMonth={new Date()}
               selected={date}
               onSelect={setDate}
-              disabled={unavailableDates}
+              disabled={availabilityReady ? unavailableDates : true}
               numberOfMonths={2}
             />
           </PopoverContent>
@@ -154,9 +156,14 @@ export function BookingCard({
 
       <Button
         onClick={handleReserve}
+        disabled={!availabilityReady}
         className="mt-4 h-12 w-full rounded-full bg-[#ff385c] text-base font-semibold text-white hover:bg-[#e61e4d]"
       >
-        {date?.from && date?.to ? "Reserve" : "Check availability"}
+        {!availabilityReady
+          ? "Availability unavailable"
+          : date?.from && date?.to
+            ? "Reserve"
+            : "Check availability"}
       </Button>
 
       <div className="mt-3 space-y-2 rounded-[16px] bg-[#f7f7f7] p-4 text-sm text-zinc-600">
