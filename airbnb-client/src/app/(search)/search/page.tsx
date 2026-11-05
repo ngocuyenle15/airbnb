@@ -37,7 +37,7 @@ interface SearchPageProps {
 type SearchQuery = Awaited<SearchPageProps["searchParams"]>;
 
 const PAGE_SIZE = 12;
-const SEARCH_FETCH_LIMIT = 1000;
+const SEARCH_FETCH_LIMIT = 100;
 
 const destinationAliases: Record<string, string> = {
   "da lat": "Dalat",
