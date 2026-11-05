@@ -37,7 +37,8 @@ public class NotificationKafkaListener {
             );
             log.info("Notification stored for user={} type={} id={}", saved.getUserId(), saved.getType(), saved.getId());
         } catch (Exception ex) {
-            log.warn("Failed to process notification kafka event", ex);
+            log.error("Failed to process notification kafka event; leaving it unacknowledged for retry", ex);
+            throw new IllegalStateException("Failed to process notification event", ex);
         }
     }
 }
