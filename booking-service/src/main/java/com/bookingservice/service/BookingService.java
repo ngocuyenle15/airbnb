@@ -457,15 +457,7 @@ public class BookingService {
             return false;
         }
 
-        return bookingRepository.existsByListingIdAndStatusIn(
-                listingId,
-                List.of(
-                        BookingStatus.PENDING_PAYMENT,
-                        BookingStatus.CONFIRMED,
-                        BookingStatus.CHECKED_IN,
-                        BookingStatus.CHECKED_OUT
-                )
-        );
+        return bookingRepository.existsActiveBlockingBooking(listingId);
     }
 
     public CreateBookingResponse createBooking(CreateBookingRequest request) {
