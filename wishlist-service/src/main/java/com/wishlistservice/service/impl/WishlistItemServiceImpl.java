@@ -80,6 +80,10 @@ public class WishlistItemServiceImpl implements IWishlistItemService {
     WishlistItem item = itemRepository.findByItemIdAndCategoryUserId(itemId, userId)
         .orElseThrow(() -> new AppException(ErrorCode.ITEM_NOT_FOUND));
 
+    if (item.getCategory().getCategoryId().equals(request.getTargetCategoryId())) {
+      return toResponse(item);
+    }
+
     WishlistCategory target = categoryRepository.findByCategoryIdAndUserId(request.getTargetCategoryId(), userId)
         .orElseThrow(() -> new AppException(ErrorCode.CATEGORY_NOT_FOUND));
 
