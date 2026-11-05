@@ -485,7 +485,6 @@ export default function SearchBar({ className }: SearchBarProps) {
 
           {/* Tab: WHERE */}
           <div
-            onClick={() => setActiveTab("where")}
             className={cn(
               "relative flex-[1.2] px-8 flex flex-col justify-center cursor-pointer z-20 h-full rounded-full transition-colors duration-200",
               !activeTab && "hover:bg-gray-100",
@@ -494,8 +493,10 @@ export default function SearchBar({ className }: SearchBarProps) {
           >
             <p className="text-[10px] font-bold text-black uppercase">Where</p>
             <input
+              aria-label="Destination"
               placeholder="Search destinations"
               value={where}
+              onFocus={() => setActiveTab("where")}
               onChange={(event) => {
                 setWhere(event.target.value);
                 setLocationKeyword("");
@@ -508,8 +509,10 @@ export default function SearchBar({ className }: SearchBarProps) {
           </div>
 
           {/* Tab: WHEN */}
-          <div
+          <button
+            type="button"
             onClick={() => setActiveTab("when")}
+            aria-label="Choose dates"
             className={cn(
               "relative flex-1 px-8 flex flex-col justify-center cursor-pointer z-20 h-full rounded-full transition-colors duration-200",
               !activeTab && "hover:bg-gray-100",
@@ -524,23 +527,27 @@ export default function SearchBar({ className }: SearchBarProps) {
                 ? formatDateRange(checkIn, checkOut)
                 : "Add dates"}
             </p>
-          </div>
+          </button>
 
           {/* Tab: WHO */}
           <div
-            onClick={() => setActiveTab("who")}
             className={cn(
-              "relative flex-[1.5] pl-8 pr-2 flex items-center justify-between cursor-pointer z-20 h-full rounded-full transition-colors duration-200",
+              "relative flex-[1.5] pl-8 pr-2 flex items-center justify-between z-20 h-full rounded-full transition-colors duration-200",
               !activeTab && "hover:bg-gray-100",
               activeTab === "who" ? "text-black" : "text-gray-500",
               !activeTab &&
                 "before:absolute before:left-0 before:h-8 before:w-[1px] before:bg-gray-200",
             )}
           >
-            <div className="flex flex-col pl-5">
-              <p className="text-[10px] font-bold text-black uppercase">Who</p>
-              <p className="text-sm">{formatGuestLabel(guests)}</p>
-            </div>
+            <button
+              type="button"
+              aria-label="Choose guests"
+              onClick={() => setActiveTab("who")}
+              className="flex h-full min-w-0 flex-1 cursor-pointer flex-col justify-center pl-5 text-left"
+            >
+              <span className="text-[10px] font-bold text-black uppercase">Who</span>
+              <span className="truncate text-sm">{formatGuestLabel(guests)}</span>
+            </button>
 
             <Button
               type="button"

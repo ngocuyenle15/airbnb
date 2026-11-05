@@ -24,6 +24,7 @@ function useIsDetailPage() {
 function CompactSearchBar({ onClick }: { onClick: () => void }) {
     return (
         <button
+            type="button"
             onClick={onClick}
             className="flex h-12 items-center overflow-hidden rounded-full border border-gray-300 bg-white shadow-sm transition hover:shadow-md"
         >
@@ -179,7 +180,9 @@ function MainHeader() {
     return (
         <>
             {/* Overlay */}
-            <div
+            <button
+                type="button"
+                aria-label="Close search"
                 className={cn(
                     "fixed inset-0 z-30 bg-black transition-opacity duration-300",
                     searchExpanded
