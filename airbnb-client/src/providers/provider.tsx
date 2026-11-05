@@ -9,6 +9,7 @@ import { selectIsAuthenticated } from "@/features/auth/authSelectors";
 import {
   fetchMeThunk,
   hydrateAuthFromStorage,
+  restoreSessionThunk,
 } from "@/features/auth/authSlice";
 import { AUTH_SESSION_EXPIRED_EVENT } from "@/lib/auth-session";
 import { authStorage } from "@/lib/auth-storage";
@@ -38,7 +39,12 @@ function AuthInitializer() {
     // Lần render client đầu tiên: dựng lại Redux auth state từ localStorage.
     // Nếu thiếu hydrate này, sau khi reload trang localStorage vẫn có access
     // token hợp lệ nhưng UI sẽ tạm nghĩ user đang anonymous.
+    const storedToken = authStorage.getAccessToken();
     dispatch(hydrateAuthFromStorage());
+
+    if (!storedToken || isJwtExpired(storedToken)) {
+      dispatch(restoreSessionThunk());
+    }
   }, [dispatch]);
 
   useEffect(() => {
