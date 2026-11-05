@@ -61,8 +61,9 @@ export default function Home() {
         if (cancelled) return;
         setErrorMessage("Da co loi xay ra khi ket noi server.");
       } finally {
-        if (cancelled) return;
-        setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     };
 
