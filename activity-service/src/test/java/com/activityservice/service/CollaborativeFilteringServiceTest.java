@@ -13,6 +13,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -39,15 +42,17 @@ class CollaborativeFilteringServiceTest {
         org.mockito.ArgumentMatchers.anyString(),
         org.mockito.ArgumentMatchers.any()
     )).thenReturn(List.of());
-    when(userActivityRepository.findAllUserListingWeights()).thenReturn(List.of(
+    when(userActivityRepository.findUserListingWeights(eq("u1"), any())).thenReturn(List.of(
         userListingWeight("u1", "A", 8.0),
-        userListingWeight("u1", "B", 4.0),
+        userListingWeight("u1", "B", 4.0)
+    ));
+    when(userActivityRepository.findRecentUserListingWeights(any())).thenReturn(List.of(
         userListingWeight("u2", "A", 8.0),
         userListingWeight("u2", "C", 8.0),
         userListingWeight("u3", "B", 4.0),
         userListingWeight("u3", "D", 8.0)
     ));
-    when(userActivityRepository.findListingPopularity()).thenReturn(List.of(
+    when(userActivityRepository.findListingPopularity(any())).thenReturn(List.of(
         popularity("C", 8.0),
         popularity("D", 8.0)
     ));
@@ -65,10 +70,8 @@ class CollaborativeFilteringServiceTest {
         org.mockito.ArgumentMatchers.anyString(),
         org.mockito.ArgumentMatchers.any()
     )).thenReturn(List.of());
-    when(userActivityRepository.findAllUserListingWeights()).thenReturn(List.of(
-        userListingWeight("u2", "C", 8.0)
-    ));
-    when(userActivityRepository.findListingPopularity()).thenReturn(List.of(
+    when(userActivityRepository.findUserListingWeights(eq("new-user"), any())).thenReturn(List.of());
+    when(userActivityRepository.findListingPopularity(any())).thenReturn(List.of(
         popularity("C", 8.0),
         popularity("D", 7.0)
     ));
@@ -86,11 +89,13 @@ class CollaborativeFilteringServiceTest {
         org.mockito.ArgumentMatchers.anyString(),
         org.mockito.ArgumentMatchers.any()
     )).thenReturn(List.of());
-    when(userActivityRepository.findAllUserListingWeights()).thenReturn(List.of(
-        userListingWeight("u1", "A", 8.0),
+    when(userActivityRepository.findUserListingWeights(eq("u1"), any())).thenReturn(List.of(
+        userListingWeight("u1", "A", 8.0)
+    ));
+    when(userActivityRepository.findRecentUserListingWeights(any())).thenReturn(List.of(
         userListingWeight("u2", "B", 8.0)
     ));
-    when(userActivityRepository.findListingPopularity()).thenReturn(List.of(
+    when(userActivityRepository.findListingPopularity(any())).thenReturn(List.of(
         popularity("B", 8.0),
         popularity("C", 5.0)
     ));
@@ -115,6 +120,26 @@ class CollaborativeFilteringServiceTest {
     List<RecommendationItemResponse> result = collaborativeFilteringService.recommend("u1", 10);
 
     assertThat(result).extracting(RecommendationItemResponse::listingId).containsExactly("A", "B");
+  }
+
+  @Test
+  void recommendBoundsEveryAggregateQuery() {
+    when(recommendationCacheRepository.findByKeycloakUserIdAndCalculatedAtAfterOrderByRankPositionAsc(
+        eq("u1"), any())).thenReturn(List.of());
+    when(userActivityRepository.findListingPopularity(any())).thenReturn(List.of());
+    when(userActivityRepository.findRecentUserListingWeights(any())).thenReturn(List.of());
+    when(userActivityRepository.findUserListingWeights(eq("u1"), any())).thenReturn(List.of(
+        userListingWeight("u1", "A", 1.0)));
+
+    collaborativeFilteringService.recommend("u1", 10);
+
+    var pageableCaptor = org.mockito.ArgumentCaptor.forClass(org.springframework.data.domain.Pageable.class);
+    verify(userActivityRepository).findRecentUserListingWeights(pageableCaptor.capture());
+    assertThat(pageableCaptor.getValue().getPageSize()).isEqualTo(20_000);
+    verify(userActivityRepository).findUserListingWeights(eq("u1"), pageableCaptor.capture());
+    assertThat(pageableCaptor.getValue().getPageSize()).isEqualTo(500);
+    verify(userActivityRepository).findListingPopularity(pageableCaptor.capture());
+    assertThat(pageableCaptor.getValue().getPageSize()).isEqualTo(1_000);
   }
 
   private static UserActivityRepository.UserListingWeightProjection userListingWeight(

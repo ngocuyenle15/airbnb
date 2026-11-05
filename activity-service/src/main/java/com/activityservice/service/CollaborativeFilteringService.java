@@ -17,12 +17,16 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.data.domain.PageRequest;
 
 @Service
 public class CollaborativeFilteringService {
 
   private static final int DEFAULT_LIMIT = 10;
   private static final int CACHE_LIMIT = 50;
+  private static final int TARGET_LISTING_LIMIT = 500;
+  private static final int MATRIX_PAIR_LIMIT = 20_000;
+  private static final int POPULARITY_LIMIT = 1_000;
   private static final Duration CACHE_TTL = Duration.ofHours(12);
 
   private final UserActivityRepository userActivityRepository;
@@ -56,10 +60,9 @@ public class CollaborativeFilteringService {
     }
 
     int computationLimit = Math.max(safeLimit, CACHE_LIMIT);
-    List<UserActivityRepository.ListingPopularityProjection> popularity = userActivityRepository.findListingPopularity();
-    Map<String, Double> popularityScores = buildPopularityIndex(popularity);
-    Map<String, Map<String, Double>> userItemMatrix = buildUserItemMatrix();
-    Map<String, Double> targetVector = userItemMatrix.getOrDefault(keycloakUserId, Map.of());
+    List<UserActivityRepository.ListingPopularityProjection> popularity = userActivityRepository
+        .findListingPopularity(PageRequest.of(0, POPULARITY_LIMIT));
+    Map<String, Double> targetVector = buildTargetVector(keycloakUserId);
     Set<String> seenListings = targetVector.keySet();
 
     if (targetVector.isEmpty()) {
@@ -69,6 +72,8 @@ public class CollaborativeFilteringService {
       ).stream().limit(safeLimit).toList();
     }
 
+    Map<String, Double> popularityScores = buildPopularityIndex(popularity);
+    Map<String, Map<String, Double>> userItemMatrix = buildUserItemMatrix();
     Map<String, Double> candidateScores = new HashMap<>();
 
     for (Map.Entry<String, Map<String, Double>> entry : userItemMatrix.entrySet()) {
@@ -127,12 +132,22 @@ public class CollaborativeFilteringService {
 
   private Map<String, Map<String, Double>> buildUserItemMatrix() {
     Map<String, Map<String, Double>> matrix = new LinkedHashMap<>();
-    for (UserActivityRepository.UserListingWeightProjection projection : userActivityRepository.findAllUserListingWeights()) {
+    for (UserActivityRepository.UserListingWeightProjection projection : userActivityRepository
+        .findRecentUserListingWeights(PageRequest.of(0, MATRIX_PAIR_LIMIT))) {
       matrix
           .computeIfAbsent(projection.getKeycloakUserId(), ignored -> new HashMap<>())
           .put(projection.getListingId(), projection.getWeight());
     }
     return matrix;
+  }
+
+  private Map<String, Double> buildTargetVector(String keycloakUserId) {
+    Map<String, Double> target = new LinkedHashMap<>();
+    for (UserActivityRepository.UserListingWeightProjection projection : userActivityRepository
+        .findUserListingWeights(keycloakUserId, PageRequest.of(0, TARGET_LISTING_LIMIT))) {
+      target.put(projection.getListingId(), projection.getWeight());
+    }
+    return target;
   }
 
   private Map<String, Double> buildPopularityIndex(List<UserActivityRepository.ListingPopularityProjection> popularity) {
