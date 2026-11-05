@@ -6,6 +6,7 @@ import com.wishlistservice.entity.WishlistCategory;
 import com.wishlistservice.exception.AppException;
 import com.wishlistservice.repository.WishlistCategoryRepository;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -100,5 +101,29 @@ class WishlistCategoryServiceImplTest {
         .isInstanceOf(AppException.class);
 
     verify(repository, never()).save(org.mockito.ArgumentMatchers.any());
+  }
+
+  @Test
+  void convertsConcurrentDuplicateNameConstraintToBusinessError() {
+    WishlistCategoryRepository repository = mock(WishlistCategoryRepository.class);
+    WishlistCategoryServiceImpl service = new WishlistCategoryServiceImpl(repository);
+    CreateWishlistCategoryRequest request = CreateWishlistCategoryRequest.builder().name("Summer").build();
+    when(repository.saveAndFlush(org.mockito.ArgumentMatchers.any()))
+        .thenThrow(new DataIntegrityViolationException("uq_wishlist_category_user_name"));
+
+    assertThatThrownBy(() -> service.createCategory("user-1", request))
+        .isInstanceOf(AppException.class);
+  }
+
+  @Test
+  void preservesUnrelatedDatabaseIntegrityFailures() {
+    WishlistCategoryRepository repository = mock(WishlistCategoryRepository.class);
+    WishlistCategoryServiceImpl service = new WishlistCategoryServiceImpl(repository);
+    CreateWishlistCategoryRequest request = CreateWishlistCategoryRequest.builder().name("Summer").build();
+    DataIntegrityViolationException failure = new DataIntegrityViolationException("different_constraint");
+    when(repository.saveAndFlush(org.mockito.ArgumentMatchers.any())).thenThrow(failure);
+
+    assertThatThrownBy(() -> service.createCategory("user-1", request))
+        .isSameAs(failure);
   }
 }
