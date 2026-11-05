@@ -113,14 +113,14 @@ export default function Footer() {
 
                 {/* Right */}
                 <div className="flex items-center gap-5 text-sm">
-                    <button className="flex items-center gap-2 font-medium hover:underline">
+                    <span className="flex items-center gap-2 font-medium">
                         <Globe className="h-4 w-4" />
                         English (GB)
-                    </button>
+                    </span>
 
-                    <button className="font-medium hover:underline">
+                    <span className="font-medium">
                         ₫ VND
-                    </button>
+                    </span>
 
                     <div className="flex items-center gap-4">
                         <Link href="/" className="hover:opacity-70">
@@ -133,6 +133,7 @@ export default function Footer() {
                                 viewBox="0 0 1200 1227"
                                 className="h-4 w-4 fill-current"
                             >
+                                <title>X</title>
                                 <path d="M714.163 519.284 1160.89 0h-105.86L667.137 450.887 357.328 0H0l468.492 681.821L0 1226.37h105.866l409.612-476.152 327.194 476.152H1200L714.137 519.284h.026ZM569.165 687.828l-47.468-67.894L144.011 79.694h162.604l304.797 436.066 47.468 67.894 396.2 566.721H892.476L569.165 687.854v-.026Z" />
                             </svg>
                         </Link>
