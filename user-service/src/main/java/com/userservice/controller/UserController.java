@@ -19,6 +19,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+import jakarta.validation.Valid;
 
 @RestController
 @RequiredArgsConstructor
@@ -38,7 +39,7 @@ public class UserController {
     private String refreshCookiePath;
 
     @PostMapping("/register")
-    public ResponseEntity<ApiResponse<UserProfileResponseDTO>> register(@RequestBody RegistrationRequest request) {
+    public ResponseEntity<ApiResponse<UserProfileResponseDTO>> register(@Valid @RequestBody RegistrationRequest request) {
         var response = userService.register(request);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.<UserProfileResponseDTO>builder()
@@ -49,7 +50,7 @@ public class UserController {
     }
 
     @PostMapping("/login")
-    public ResponseEntity<ApiResponse<TokenExchangeResponse>> login(@RequestBody LoginRequest request) {
+    public ResponseEntity<ApiResponse<TokenExchangeResponse>> login(@Valid @RequestBody LoginRequest request) {
         var response = userService.login(request);
         ResponseCookie cookie = refreshTokenCookie(response.getRefreshToken(), response.getRefreshExpiresIn());
 
@@ -110,7 +111,7 @@ public class UserController {
     @PutMapping("/me")
     public ResponseEntity<ApiResponse<UserProfileResponseDTO>> updateMe(
             @AuthenticationPrincipal Jwt jwt,
-            @RequestBody UserUpdateRequestDTO request) {
+            @Valid @RequestBody UserUpdateRequestDTO request) {
         var response = userService.updateMe(jwt.getSubject(), request);
         return ResponseEntity.ok(ApiResponse.<UserProfileResponseDTO>builder()
                 .success(true)
