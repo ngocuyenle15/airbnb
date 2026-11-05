@@ -17,6 +17,14 @@ type CachedBellState = {
 };
 
 const NOTIFICATION_CACHE_KEY = "airbnb:notifications:bell-cache";
+const SAFE_NOTIFICATION_PATH_PREFIXES = [
+  "/admin",
+  "/host",
+  "/rooms",
+  "/trips",
+  "/users/profile",
+  "/wishlists",
+];
 
 function formatRelativeTime(value?: string) {
   if (!value) return "";
@@ -116,7 +124,22 @@ function resolveNotificationHref(notification: NotificationItem) {
   const meta = notification.meta ?? {};
   const explicitHref = normalizeStringValue(meta.href) || null;
 
-  if (explicitHref) return explicitHref;
+  if (explicitHref) {
+    try {
+      if (!explicitHref.startsWith("/") || explicitHref.startsWith("//") || explicitHref.includes("\\")) {
+        return null;
+      }
+      const base = "https://notification.local";
+      const parsed = new URL(explicitHref, base);
+      const allowed = SAFE_NOTIFICATION_PATH_PREFIXES.some(
+        (prefix) => parsed.pathname === prefix || parsed.pathname.startsWith(`${prefix}/`),
+      );
+      if (parsed.origin !== base || !allowed) return null;
+      return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+    } catch {
+      return null;
+    }
+  }
 
   if (notification.type === "LISTING_SUSPENDED" || notification.type === "LISTING_UNSUSPENDED") {
     return "/host/listings";
