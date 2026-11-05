@@ -1,5 +1,6 @@
 package com.userservice.dto.identity;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.*;
 import lombok.experimental.FieldDefaults;
 import tools.jackson.databind.PropertyNamingStrategies;
@@ -15,6 +16,7 @@ public class TokenExchangeResponse {
     String accessToken;
     String expiresIn;
     Integer refreshExpiresIn;
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     String refreshToken;
     String tokenType;
     String idToken;
