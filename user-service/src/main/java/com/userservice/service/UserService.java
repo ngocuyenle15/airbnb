@@ -199,6 +199,7 @@ public class UserService {
   @Transactional
   public UserProfileResponseDTO updateMe(String keycloakUserId, UserUpdateRequestDTO request) {
     User user = getUserByKeycloakUserId(keycloakUserId);
+    boolean nameChanged = request.firstName() != null || request.lastName() != null;
 
     if (request.firstName() != null) {
       user.setFirstName(request.firstName().trim());
@@ -214,6 +215,17 @@ public class UserService {
     }
     if (request.bio() != null) {
       user.setBio(request.bio().trim());
+    }
+
+    if (nameChanged) {
+      identityClient.updateUser(
+          getClientBearerToken(),
+          keycloakUserId,
+          KeycloakUserUpdateRequest.builder()
+              .firstName(user.getFirstName())
+              .lastName(user.getLastName())
+              .build()
+      );
     }
 
     User updatedUser = userRepository.save(user);

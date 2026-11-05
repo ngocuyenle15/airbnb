@@ -7,4 +7,6 @@ import lombok.Data;
 @Builder
 public class KeycloakUserUpdateRequest {
     private Boolean enabled;
+    private String firstName;
+    private String lastName;
 }
