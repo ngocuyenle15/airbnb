@@ -71,6 +71,18 @@ const navItems = [
     description: "Booking lifecycle",
     icon: ClipboardList,
   },
+  {
+    href: "/admin/complaints",
+    label: "Complaints",
+    description: "Guest and host disputes",
+    icon: AlertTriangle,
+  },
+  {
+    href: "/admin/host-penalties",
+    label: "Host penalties",
+    description: "Host policy enforcement",
+    icon: ShieldCheck,
+  },
 ];
 
 function useEffectiveToken() {
