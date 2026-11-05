@@ -103,10 +103,6 @@ export function ListingInfo({
         <MapPin className="h-4 w-4 text-[#ff385c]" />
         <span>Guests love this location for the balance of access and privacy.</span>
       </div>
-
-      <button className="inline-flex items-center gap-1 text-sm font-semibold text-[#222222] underline underline-offset-4 transition hover:text-[#ff385c]">
-        Show more
-      </button>
     </div>
   )
 }
