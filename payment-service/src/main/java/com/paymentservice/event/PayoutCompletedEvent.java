@@ -7,7 +7,7 @@ public record PayoutCompletedEvent(
         UUID payoutId,
         UUID bookingId,
         UUID hostId,
-        String stripeTransferId,
+        String providerTransferId,
         Long amount,
         String currency,
         LocalDateTime occurredAt

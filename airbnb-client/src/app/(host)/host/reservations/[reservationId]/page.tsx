@@ -389,7 +389,7 @@ function paymentStatusMeta(reservation: HostReservationDetailResponse) {
   ) {
     return {
       label:
-        reservation.payment?.stripePaymentStatus?.replaceAll("_", " ") ||
+        reservation.payment?.paymentStatus?.replaceAll("_", " ") ||
         "Paid",
       className: "border-[#dddddd] bg-white text-[#222222]",
     };
@@ -1101,14 +1101,14 @@ export default function HostReservationDetailPage() {
 
               <div className="mt-6 rounded-[14px] bg-[#f7f7f7] p-5 text-sm leading-[1.43] text-[#3f3f3f]">
                 <p>
-                  Stripe status:{" "}
+                  Payment status:{" "}
                   <span className="font-medium text-[#222222]">
-                    {payment?.stripePaymentStatus ?? "Not available"}
+                    {payment?.paymentStatus ?? "Not available"}
                   </span>
                 </p>
                 <p className="mt-1 break-all">
-                  Payment intent:{" "}
-                  {payment?.stripePaymentIntentId ??
+                  Provider reference:{" "}
+                  {payment?.providerTransactionReference ??
                     reservation.paymentIntentId ??
                     "Not available"}
                 </p>

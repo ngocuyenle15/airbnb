@@ -141,16 +141,16 @@ function getAddress(booking: BookingDetailResponse) {
 }
 
 function mapPaymentStatus(booking: BookingDetailResponse) {
-  const stripeStatus = booking.payment?.stripePaymentStatus;
-  if (stripeStatus === "PAID") return "paid";
-  if (stripeStatus === "PAYMENT_FAILED" || stripeStatus === "REFUND_FAILED") {
+  const paymentStatus = booking.payment?.paymentStatus;
+  if (paymentStatus === "PAID") return "paid";
+  if (paymentStatus === "PAYMENT_FAILED" || paymentStatus === "REFUND_FAILED") {
     return "failed";
   }
-  if (stripeStatus === "PAYMENT_CANCELLED") return "cancelled";
+  if (paymentStatus === "PAYMENT_CANCELLED") return "cancelled";
   if (
-    stripeStatus === "REFUND_PENDING" ||
-    stripeStatus === "PARTIALLY_REFUNDED" ||
-    stripeStatus === "REFUNDED"
+    paymentStatus === "REFUND_PENDING" ||
+    paymentStatus === "PARTIALLY_REFUNDED" ||
+    paymentStatus === "REFUNDED"
   ) {
     return "refunded";
   }

@@ -10,6 +10,7 @@ import feign.codec.ErrorDecoder;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 
 import java.io.IOException;
@@ -38,8 +39,16 @@ public class FeignConfig {
     }
 
     @Bean
-    public Request.Options feignRequestOptions() {
-        return new Request.Options(1, TimeUnit.SECONDS, 3, TimeUnit.SECONDS, true);
+    public Request.Options feignRequestOptions(
+            @Value("${booking.feign.connect-timeout-ms:3000}") long connectTimeoutMs,
+            @Value("${booking.feign.read-timeout-ms:15000}") long readTimeoutMs
+    ) {
+        return new Request.Options(
+                connectTimeoutMs,
+                TimeUnit.MILLISECONDS,
+                readTimeoutMs,
+                TimeUnit.MILLISECONDS,
+                true);
     }
 
     @Bean

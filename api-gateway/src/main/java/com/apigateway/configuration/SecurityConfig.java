@@ -87,7 +87,8 @@ public class SecurityConfig {
                         // Ensure literal API prefix route is also allowed in case
                         // the `prefix` value isn't available at runtime for any reason.
                         "/api/v1/profile/**",
-                        prefix + "/payments/webhook"
+                        prefix + "/payments/vnpay/ipn",
+                        prefix + "/payments/vnpay/return"
                 ))
                 .csrf(ServerHttpSecurity.CsrfSpec::disable)
                 .cors(Customizer.withDefaults())

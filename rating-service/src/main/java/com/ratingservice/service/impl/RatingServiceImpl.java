@@ -139,11 +139,11 @@ public class RatingServiceImpl implements RatingService {
 
   @Override
   public Double getAverageRating(String listingId) {
-    Object[] summary = ratingRepository.getListingRatingSummary(listingId);
-    if (summary != null && summary.length > 1 && summary[1] != null) {
-      return ((Number) summary[1]).doubleValue();
-    }
-    return 0.0;
+    RatingRepository.RatingSummaryProjection summary =
+        ratingRepository.getListingRatingSummary(listingId);
+    return summary != null && summary.getAvgRating() != null
+        ? summary.getAvgRating()
+        : 0.0;
   }
 
   @Override
@@ -197,32 +197,31 @@ public class RatingServiceImpl implements RatingService {
 
   @Override
   public Map<String, Object> getHostRatingSummary(String hostId) {
-    Object[] summary = ratingRepository.getHostRatingSummary(hostId);
+    RatingRepository.RatingSummaryProjection summary = ratingRepository.getHostRatingSummary(hostId);
     Map<String, Object> result = new HashMap<>();
 
-    if (summary != null && summary.length > 0) {
-      result.put("reviewCount", summary[0] != null ? ((Number) summary[0]).longValue() : 0L);
-      result.put("overallRating", summary[1] != null ? ((Number) summary[1]).doubleValue() : 0.0);
-    } else {
-      result.put("reviewCount", 0L);
-      result.put("overallRating", 0.0);
-    }
+    result.put("reviewCount", summary != null && summary.getReviewCount() != null
+        ? summary.getReviewCount()
+        : 0L);
+    result.put("overallRating", summary != null && summary.getAvgRating() != null
+        ? summary.getAvgRating()
+        : 0.0);
 
     return result;
   }
 
   @Override
   public Map<String, Object> getListingRatingSummary(String listingId) {
-    Object[] summary = ratingRepository.getListingRatingSummary(listingId);
+    RatingRepository.RatingSummaryProjection summary =
+        ratingRepository.getListingRatingSummary(listingId);
     Map<String, Object> result = new HashMap<>();
 
-    if (summary != null && summary.length > 0) {
-      result.put("reviewCount", summary[0] != null ? ((Number) summary[0]).longValue() : 0L);
-      result.put("overallRating", summary[1] != null ? ((Number) summary[1]).doubleValue() : 0.0);
-    } else {
-      result.put("reviewCount", 0L);
-      result.put("overallRating", 0.0);
-    }
+    result.put("reviewCount", summary != null && summary.getReviewCount() != null
+        ? summary.getReviewCount()
+        : 0L);
+    result.put("overallRating", summary != null && summary.getAvgRating() != null
+        ? summary.getAvgRating()
+        : 0.0);
 
     return result;
   }

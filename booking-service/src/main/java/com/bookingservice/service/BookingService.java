@@ -593,6 +593,7 @@ public class BookingService {
         return mapToResponse(saved);
     }
 
+    @Transactional
     public BookingResponse updateBookingStatusForCurrentCaller(
             UUID bookingId,
             UpdateBookingStatusRequest request
@@ -2352,8 +2353,8 @@ public class BookingService {
                 .serviceFee(snapshotAmount(booking.getServiceFee()))
                 .taxes(snapshotAmount(booking.getTaxes()))
                 .currency(booking.getCurrency())
-                .stripePaymentIntentId(booking.getPaymentIntentId())
-                .stripePaymentStatus(resolveStripeStatus(booking))
+                .providerTransactionReference(booking.getPaymentIntentId())
+                .paymentStatus(resolvePaymentStatus(booking))
                 .build();
     }
 
@@ -2581,8 +2582,8 @@ public class BookingService {
                 .taxes(snapshotAmount(booking.getTaxes()))
                 .currency(booking.getCurrency())
                 .refundPolicy(resolveRefundPolicy(booking))
-                .stripePaymentIntentId(booking.getPaymentIntentId())
-                .stripePaymentStatus(resolveStripeStatus(booking))
+                .providerTransactionReference(booking.getPaymentIntentId())
+                .paymentStatus(resolvePaymentStatus(booking))
                 .build();
     }
 
@@ -2643,7 +2644,7 @@ public class BookingService {
     }
 
     private void validateReservationManagementStatus(BookingStatus status) {
-        // CONFIRMED/EXPIRED thuộc payment/expiry flow, không cho host tự set từ dashboard để tránh lệch với Stripe/webhook.
+        // CONFIRMED/EXPIRED thuộc payment/expiry flow, không cho host tự set từ dashboard.
         if (status == BookingStatus.CONFIRMED || status == BookingStatus.EXPIRED || isStayLifecycleStatus(status)) {
             throw BusinessException.badRequest("Reservation management cannot set system-owned status: " + status);
         }
@@ -2710,7 +2711,7 @@ public class BookingService {
                 : "Refund eligibility depends on the host cancellation policy and trip timing.";
     }
 
-    private String resolveStripeStatus(Booking booking) {
+    private String resolvePaymentStatus(Booking booking) {
         if (booking.getPaymentIntentId() == null || booking.getPaymentIntentId().isBlank()) {
             return booking.getStatus() == BookingStatus.PENDING_PAYMENT ? "PAYMENT_PENDING" : null;
         }

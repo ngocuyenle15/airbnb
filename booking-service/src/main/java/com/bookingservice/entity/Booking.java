@@ -82,7 +82,7 @@ public class Booking {
     private Long version;
 
     /**
-     * Stripe PaymentIntent ID - lưu để đối chiếu payment
+     * Payment provider transaction reference used for reconciliation.
      */
     @Column(name = "payment_intent_id")
     private String paymentIntentId;

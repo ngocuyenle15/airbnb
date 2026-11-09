@@ -46,7 +46,6 @@ public interface UserRepository extends JpaRepository<User, UUID> {
             u.accountEnabled as accountEnabled,
             u.accountRole as accountRole,
             h.verificationStatus as hostVerificationStatus,
-            u.stripeAccountStatus as stripeAccountStatus,
             u.createdAt as createdAt,
             u.updatedAt as updatedAt
           from User u
@@ -71,7 +70,6 @@ public interface UserRepository extends JpaRepository<User, UUID> {
             u.accountEnabled as accountEnabled,
             u.accountRole as accountRole,
             h.verificationStatus as hostVerificationStatus,
-            u.stripeAccountStatus as stripeAccountStatus,
             u.createdAt as createdAt,
             u.updatedAt as updatedAt
           from User u
@@ -97,7 +95,6 @@ public interface UserRepository extends JpaRepository<User, UUID> {
             u.accountEnabled as accountEnabled,
             u.accountRole as accountRole,
             h.verificationStatus as hostVerificationStatus,
-            u.stripeAccountStatus as stripeAccountStatus,
             u.createdAt as createdAt,
             u.updatedAt as updatedAt
           from User u

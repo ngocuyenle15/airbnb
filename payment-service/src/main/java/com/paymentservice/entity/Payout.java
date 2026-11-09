@@ -30,6 +30,10 @@ public class Payout {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID payoutId;
 
+    @Version
+    @Column
+    private Long version;
+
     @Column(nullable = false)
     private UUID hostId;
 
@@ -39,8 +43,17 @@ public class Payout {
     @Column(name = "payment_id")
     private UUID paymentId;
 
-    @Column(name = "host_stripe_account_id")
-    private String hostStripeAccountId;
+    @Column(name = "payout_account_id")
+    private UUID payoutAccountId;
+
+    @Column(name = "settled_by")
+    private UUID settledBy;
+
+    @Column(name = "bank_transaction_reference", unique = true)
+    private String bankTransactionReference;
+
+    @Column(name = "settlement_note", columnDefinition = "TEXT")
+    private String settlementNote;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "transaction_id")
@@ -60,12 +73,6 @@ public class Payout {
 
     @Column(nullable = false, length = 50)
     private String payoutMethod; // BANK_TRANSFER, PAYPAL
-
-    @Column(name = "stripe_transfer_id", unique = true)
-    private String stripeTransferId;
-
-    @Column(name = "stripe_transfer_reversal_id")
-    private String stripeTransferReversalId;
 
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(columnDefinition = "jsonb")

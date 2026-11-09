@@ -1,7 +1,5 @@
 "use client";
 
-import { Elements } from "@stripe/react-stripe-js";
-import type { StripeElementsOptions } from "@stripe/stripe-js";
 import { differenceInDays, format, parseISO } from "date-fns";
 import { vi } from "date-fns/locale";
 import { ArrowLeft, ShieldCheck } from "lucide-react";
@@ -25,7 +23,6 @@ import {
 } from "@/components/ui/dialog";
 import { formatPrice } from "@/contants";
 import { getCancellationPolicyDetail } from "@/lib/cancellation-policy";
-import { stripePromise } from "@/lib/stripe";
 
 // ────────────────────────────────────────────────────────────
 // Types — khớp với response của listingAPI.getRoomById
@@ -385,18 +382,6 @@ export default function CheckoutContent({
     setGuestDialogOpen(false);
   };
 
-  console.log("total", total);
-
-  const options: StripeElementsOptions = {
-    mode: "payment",
-    amount: Math.round(total),
-    currency: "vnd",
-    // Fully customizable with appearance API.
-    appearance: {
-      /*...*/
-    },
-  };
-
   const coverPhoto = room.photos.find((p) => p.isCover) ?? room.photos[0];
 
   const [submitted] = useState(false);
@@ -542,19 +527,11 @@ export default function CheckoutContent({
               {/*    </div>*/}
               {/*)}*/}
 
-              <Elements
+              <CardForm
                 key={`${currentIntent.checkin}-${currentIntent.checkout}-${currentIntent.numberOfAdults}-${currentIntent.numberOfChildren}-${currentIntent.numberOfInfants}-${currentIntent.numberOfPets}`}
-                stripe={stripePromise}
-                // options={{
-                //     clientSecret,
-                // }}
-                options={options}
-              >
-                <CardForm
-                  roomId={room.listingId}
-                  bookingIntent={currentIntent}
-                />
-              </Elements>
+                roomId={room.listingId}
+                bookingIntent={currentIntent}
+              />
               {/*</div>*/}
             </div>
 

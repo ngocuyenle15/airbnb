@@ -21,7 +21,7 @@ public class SecurityConfig {
     @Order(1)
     public SecurityFilterChain publicChain(HttpSecurity http) throws Exception {
         http
-                .securityMatcher("/webhook")
+                .securityMatcher("/vnpay/ipn", "/vnpay/return")
                 .csrf(AbstractHttpConfigurer::disable)
                 .authorizeHttpRequests(auth -> auth
                         .anyRequest().permitAll()

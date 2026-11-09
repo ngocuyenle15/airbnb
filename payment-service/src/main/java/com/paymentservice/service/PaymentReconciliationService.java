@@ -7,8 +7,6 @@ import com.paymentservice.entity.Payment;
 import com.paymentservice.entity.PaymentStatus;
 import com.paymentservice.repository.PaymentRepository;
 import com.paymentservice.repository.client.BookingClient;
-import com.stripe.exception.StripeException;
-import com.stripe.model.PaymentIntent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -23,6 +21,7 @@ public class PaymentReconciliationService {
     private final PaymentRepository paymentRepository;
     private final BookingClient bookingClient;
     private final ServiceTokenProvider serviceTokenProvider;
+    private final VnpayService vnpayService;
 
     @Transactional
     public void reconcilePaymentIntents() {
@@ -34,38 +33,36 @@ public class PaymentReconciliationService {
             return;
         }
 
-        try {
-            PaymentIntent paymentIntent = PaymentIntent.retrieve(payment.getStripePaymentIntentId());
-            PaymentStatus stripeStatus = mapStripeStatus(paymentIntent.getStatus());
-
-            if (stripeStatus != null && payment.getStatus() != stripeStatus) {
-                log.warn("Payment reconciliation mismatch paymentId={} local={} stripe={}",
-                        payment.getId(), payment.getStatus(), stripeStatus);
-                payment.setStatus(stripeStatus);
-                if (stripeStatus == PaymentStatus.PAID && payment.getSucceededAt() == null) {
-                    payment.setSucceededAt(LocalDateTime.now());
-                }
-                paymentRepository.save(payment);
-            }
-
-            if (stripeStatus == PaymentStatus.PAID) {
-                confirmBookingIfPending(payment);
-            }
-        } catch (StripeException ex) {
-            log.error("Payment reconciliation failed paymentId={}", payment.getId(), ex);
-        } catch (RuntimeException ex) {
-            log.error("Payment reconciliation side-effect failed paymentId={}", payment.getId(), ex);
+        if (!"VNPAY".equalsIgnoreCase(payment.getProvider())) {
+            log.warn("Skipping unsupported payment provider paymentId={} provider={}",
+                    payment.getId(), payment.getProvider());
+            return;
         }
+        reconcileVnpayPayment(payment);
     }
 
-    private PaymentStatus mapStripeStatus(String status) {
-        return switch (status) {
-            case "succeeded" -> PaymentStatus.PAID;
-            case "canceled" -> PaymentStatus.PAYMENT_CANCELLED;
-            case "requires_payment_method" -> PaymentStatus.PAYMENT_FAILED;
-            case "requires_confirmation", "requires_action", "processing" -> PaymentStatus.PAYMENT_PENDING;
-            default -> null;
-        };
+    private void reconcileVnpayPayment(Payment payment) {
+        if (payment.getStatus() != PaymentStatus.PAYMENT_PENDING) return;
+        try {
+            String requestId = java.util.UUID.randomUUID().toString().replace("-", "");
+            java.util.Map<String, Object> response = vnpayService.queryTransaction(
+                    requestId, payment.getMerchantTransactionRef(),
+                    payment.getProviderCreatedAt() == null ? payment.getCreatedAt() : payment.getProviderCreatedAt(),
+                    "127.0.0.1");
+            String responseCode = String.valueOf(response.getOrDefault("vnp_ResponseCode", "99"));
+            String transactionStatus = String.valueOf(response.getOrDefault("vnp_TransactionStatus", ""));
+            if ("00".equals(responseCode) && "00".equals(transactionStatus)) {
+                payment.setStatus(PaymentStatus.PAID);
+                payment.setSucceededAt(LocalDateTime.now());
+                payment.setProviderResponseCode(responseCode);
+                payment.setProviderTransactionStatus(transactionStatus);
+                payment.setProviderTransactionId(String.valueOf(response.get("vnp_TransactionNo")));
+                paymentRepository.save(payment);
+                confirmBookingIfPending(payment);
+            }
+        } catch (RuntimeException exception) {
+            log.error("VNPAY reconciliation failed paymentId={}", payment.getId(), exception);
+        }
     }
 
     private boolean isRefundLifecycleStatus(PaymentStatus status) {
@@ -90,7 +87,7 @@ public class PaymentReconciliationService {
                 serviceTokenProvider.bearerToken(),
                 payment.getBookingId(),
                 UpdateBookingStatusRequest.builder()
-                        .paymentIntentId(payment.getStripePaymentIntentId())
+                        .paymentIntentId(payment.getMerchantTransactionRef())
                         .status(BookingStatus.CONFIRMED)
                         .build());
     }

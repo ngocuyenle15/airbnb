@@ -9,6 +9,7 @@ public enum ErrorCode {
     // General errors
     UNCATEGORIZED_EXCEPTION(9999, "Uncategorized error", HttpStatus.INTERNAL_SERVER_ERROR),
     INVALID_KEY(1001, "Invalid message key", HttpStatus.BAD_REQUEST),
+    INVALID_REQUEST(1002, "Invalid request", HttpStatus.BAD_REQUEST),
     
     // Listing errors (2000-2099)
     LISTING_NOT_FOUND(2001, "Listing not found", HttpStatus.NOT_FOUND),

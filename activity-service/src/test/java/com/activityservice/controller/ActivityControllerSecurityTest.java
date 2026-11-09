@@ -63,6 +63,27 @@ class ActivityControllerSecurityTest {
   }
 
   @Test
+  void trustedBookingServiceStoresTheRequestedUserId() {
+    ActivityController controller = new ActivityController(activityIngestionService);
+    UserActivity stored = mock(UserActivity.class);
+    when(stored.getId()).thenReturn(11L);
+    when(activityIngestionService.save(org.mockito.ArgumentMatchers.any())).thenReturn(stored);
+    Jwt bookingServiceJwt = Jwt.withTokenValue("token")
+        .header("alg", "none")
+        .subject("service-account-booking-service")
+        .claim("azp", "booking-service")
+        .build();
+
+    controller.createActivity(
+        bookingServiceJwt,
+        new ActivityRequest("guest-user", "listing-1", ActivityEventType.BOOKING));
+
+    ArgumentCaptor<ActivityRequest> request = ArgumentCaptor.forClass(ActivityRequest.class);
+    verify(activityIngestionService).save(request.capture());
+    assertThat(request.getValue().keycloakUserId()).isEqualTo("guest-user");
+  }
+
+  @Test
   void rejectsRecommendationAndHistoryAccessForAnotherUser() {
     Jwt jwt = jwt("current-user");
     RecommendationController recommendationController =

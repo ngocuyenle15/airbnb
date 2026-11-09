@@ -1,6 +1,5 @@
 package com.paymentservice.exception;
 
-import com.stripe.exception.StripeException;
 import feign.FeignException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
@@ -73,14 +72,6 @@ public class GlobalExceptionHandler {
                 currentUserId(), requestId(request), request.getRequestURI(), exception.status(), exception);
         return build(HttpStatus.INTERNAL_SERVER_ERROR, "DOWNSTREAM_SERVICE_FAILURE",
                 "A dependent service is currently unavailable. Please try again later.", request);
-    }
-
-    @ExceptionHandler(StripeException.class)
-    public ResponseEntity<ErrorResponse> handleStripe(StripeException exception, HttpServletRequest request) {
-        log.error("Stripe failure userId={} requestId={} path={} code={}",
-                currentUserId(), requestId(request), request.getRequestURI(), exception.getCode(), exception);
-        return build(HttpStatus.UNPROCESSABLE_ENTITY, "PAYMENT_PROVIDER_ERROR",
-                "Payment provider could not process the request. Please try again.", request);
     }
 
     @ExceptionHandler(Exception.class)

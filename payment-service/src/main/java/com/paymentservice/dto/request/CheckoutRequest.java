@@ -39,8 +39,7 @@ public class CheckoutRequest {
 //    private BigDecimal totalAmount;
 
     /**
-     * Currency code LOWERCASE cho Stripe: "usd", "vnd", ...
-     * Stripe yêu cầu lowercase.
+     * Currency code used by the configured payment provider.
      */
     @Builder.Default
     private String currency = "usd";

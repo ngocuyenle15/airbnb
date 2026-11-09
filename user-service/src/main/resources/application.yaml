@@ -71,5 +71,5 @@ cloudinary:
   api-key: ${CLOUDINARY_API_KEY}
   api-secret: ${CLOUDINARY_API_SECRET}
 
-stripe:
-  secret-key: ${STRIPE_SECRET_KEY:}
+host-payout:
+  encryption-key: ${HOST_PAYOUT_ENCRYPTION_KEY:local-sandbox-change-me}

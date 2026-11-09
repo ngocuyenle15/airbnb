@@ -67,16 +67,16 @@ const complaintTypes: Array<{ value: ComplaintType; label: string }> = [
 ];
 
 function mapPaymentStatus(booking: BookingDetailResponse) {
-  const stripeStatus = booking.payment?.stripePaymentStatus;
-  if (stripeStatus === "PAID") return "paid";
-  if (stripeStatus === "PAYMENT_FAILED" || stripeStatus === "REFUND_FAILED") {
+  const paymentStatus = booking.payment?.paymentStatus;
+  if (paymentStatus === "PAID") return "paid";
+  if (paymentStatus === "PAYMENT_FAILED" || paymentStatus === "REFUND_FAILED") {
     return "failed";
   }
-  if (stripeStatus === "PAYMENT_CANCELLED") return "cancelled";
+  if (paymentStatus === "PAYMENT_CANCELLED") return "cancelled";
   if (
-    stripeStatus === "REFUND_PENDING" ||
-    stripeStatus === "PARTIALLY_REFUNDED" ||
-    stripeStatus === "REFUNDED"
+    paymentStatus === "REFUND_PENDING" ||
+    paymentStatus === "PARTIALLY_REFUNDED" ||
+    paymentStatus === "REFUNDED"
   ) {
     return "refunded";
   }
@@ -144,6 +144,7 @@ export default function ManageReservationPage() {
 
       try {
         setLoading(true);
+        setError(false);
         setErrorMessage(null);
         const response = await getBookingDetail(token, params.bookingId);
         if (!cancelled) {
@@ -276,7 +277,6 @@ export default function ManageReservationPage() {
       setCancellationQuote(null);
     } catch (err) {
       console.error("Failed to cancel booking", err);
-      setQuoteError(extractApiErrorMessage(err, "Cancellation failed. Request a new quote and try again."));
       setQuoteError(
         getApiErrorMessage(err) ??
           "Cancellation failed. Request a new quote and try again.",
@@ -441,9 +441,21 @@ export default function ManageReservationPage() {
                 <div className="mt-4 flex flex-wrap gap-2">
                   <button
                     type="button"
-                    onClick={() =>
-                      router.push(`/checkout/${booking.listingId}`)
-                    }
+                    onClick={() => {
+                      const checkoutParams = new URLSearchParams({
+                        checkin: booking.checkInDate,
+                        checkout: booking.checkOutDate,
+                        numberOfAdults: String(booking.numAdults),
+                        numberOfChildren: String(booking.numChildren),
+                        numberOfInfants: String(booking.numInfants),
+                        numberOfPets: String(booking.numPets),
+                        guestCurrency: booking.currency,
+                        bookingId: booking.bookingId,
+                      });
+                      router.push(
+                        `/checkout/${booking.listingId}?${checkoutParams.toString()}`,
+                      );
+                    }}
                     className="inline-flex justify-center rounded-full bg-rose-500 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-rose-600"
                   >
                     Complete payment
@@ -576,10 +588,10 @@ export default function ManageReservationPage() {
               </div>
               <div>
                 <p className="text-sm font-semibold text-slate-900">
-                  Stripe payment
+                  VNPAY payment
                 </p>
                 <p className="text-xs text-slate-500">
-                  {booking.payment?.stripePaymentStatus ?? "Pending"}
+                  {booking.payment?.paymentStatus ?? "Pending"}
                 </p>
               </div>
             </div>

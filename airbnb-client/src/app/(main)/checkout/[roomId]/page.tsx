@@ -1,7 +1,9 @@
 // app/checkout/[roomId]/page.tsx
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
-import CheckoutContent from "@/components/checkout/CheckoutContent";
+import CheckoutContent, {
+    type RoomDetail,
+} from "@/components/checkout/CheckoutContent";
 import {listingAPI, unwrapApiData} from "@/api/endpoints/listing";
 
 interface CheckoutPageProps {
@@ -29,8 +31,8 @@ export default async function CheckoutPage({ params, searchParams }: CheckoutPag
     }
 
     // Gọi API lấy thông tin phòng từ server
-    let room;
-    // try {
+    let room: RoomDetail;
+    try {
         const response = await listingAPI.getRoomById(roomId);
         const listing = unwrapApiData(response.data);
         room = {
@@ -43,10 +45,9 @@ export default async function CheckoutPage({ params, searchParams }: CheckoutPag
                 serviceFeePercentage: 0,
             },
         };
-    // } catch {
-    //     // notFound();
-    //     console.log("asdkfljas;lgjals;jdf;lạdf")
-    // }
+    } catch {
+        notFound();
+    }
 
     // Parse booking intent từ URL
     const bookingIntent = {

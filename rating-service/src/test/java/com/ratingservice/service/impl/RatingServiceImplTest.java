@@ -29,6 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -152,5 +153,41 @@ class RatingServiceImplTest {
 
     assertNull(response.getReviewerFullName());
     assertNull(response.getReviewerAvatarUrl());
+  }
+
+  @Test
+  void getAverageRating_shouldReadAggregateProjection() {
+    RatingRepository.RatingSummaryProjection summary =
+        mock(RatingRepository.RatingSummaryProjection.class);
+    when(summary.getAvgRating()).thenReturn(4.5);
+    when(ratingRepository.getListingRatingSummary("listing-1")).thenReturn(summary);
+
+    assertEquals(4.5, ratingService.getAverageRating("listing-1"));
+  }
+
+  @Test
+  void getListingRatingSummary_shouldReadAggregateProjection() {
+    RatingRepository.RatingSummaryProjection summary =
+        mock(RatingRepository.RatingSummaryProjection.class);
+    when(summary.getReviewCount()).thenReturn(3L);
+    when(summary.getAvgRating()).thenReturn(4.25);
+    when(ratingRepository.getListingRatingSummary("listing-1")).thenReturn(summary);
+
+    Map<String, Object> result = ratingService.getListingRatingSummary("listing-1");
+
+    assertEquals(3L, result.get("reviewCount"));
+    assertEquals(4.25, result.get("overallRating"));
+  }
+
+  @Test
+  void getHostRatingSummary_shouldReturnZerosForEmptyAggregate() {
+    RatingRepository.RatingSummaryProjection summary =
+        mock(RatingRepository.RatingSummaryProjection.class);
+    when(ratingRepository.getHostRatingSummary("host-1")).thenReturn(summary);
+
+    Map<String, Object> result = ratingService.getHostRatingSummary("host-1");
+
+    assertEquals(0L, result.get("reviewCount"));
+    assertEquals(0.0, result.get("overallRating"));
   }
 }

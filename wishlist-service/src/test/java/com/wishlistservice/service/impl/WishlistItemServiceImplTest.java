@@ -9,6 +9,8 @@ import com.wishlistservice.repository.WishlistCategoryRepository;
 import com.wishlistservice.repository.WishlistItemRepository;
 import com.wishlistservice.service.ListingClient;
 import com.wishlistservice.exception.AppException;
+import com.wishlistservice.exception.ErrorCode;
+import feign.FeignException;
 import org.junit.jupiter.api.Test;
 
 import java.util.Optional;
@@ -65,6 +67,48 @@ class WishlistItemServiceImplTest {
 
     assertThatThrownBy(() -> service.addItem("user-1", categoryId, request))
         .isInstanceOf(AppException.class);
+
+    verify(itemRepository, never()).save(org.mockito.ArgumentMatchers.any());
+  }
+
+  @Test
+  void mapsMissingListingFromFeignToListingNotAvailable() {
+    WishlistItemRepository itemRepository = mock(WishlistItemRepository.class);
+    WishlistCategoryRepository categoryRepository = mock(WishlistCategoryRepository.class);
+    ListingClient listingClient = mock(ListingClient.class);
+    WishlistItemServiceImpl service = new WishlistItemServiceImpl(
+        itemRepository, categoryRepository, listingClient);
+    UUID categoryId = UUID.randomUUID();
+    UUID listingId = UUID.randomUUID();
+    WishlistCategory category = WishlistCategory.builder().categoryId(categoryId).userId("user-1").build();
+    CreateWishlistItemRequest request = CreateWishlistItemRequest.builder().listingId(listingId).build();
+    when(categoryRepository.findByCategoryIdAndUserId(categoryId, "user-1")).thenReturn(Optional.of(category));
+    when(listingClient.getListing(listingId)).thenThrow(mock(FeignException.NotFound.class));
+
+    assertThatThrownBy(() -> service.addItem("user-1", categoryId, request))
+        .isInstanceOfSatisfying(AppException.class, exception ->
+            assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.LISTING_NOT_AVAILABLE));
+
+    verify(itemRepository, never()).save(org.mockito.ArgumentMatchers.any());
+  }
+
+  @Test
+  void mapsListingServiceFailureToServiceUnavailable() {
+    WishlistItemRepository itemRepository = mock(WishlistItemRepository.class);
+    WishlistCategoryRepository categoryRepository = mock(WishlistCategoryRepository.class);
+    ListingClient listingClient = mock(ListingClient.class);
+    WishlistItemServiceImpl service = new WishlistItemServiceImpl(
+        itemRepository, categoryRepository, listingClient);
+    UUID categoryId = UUID.randomUUID();
+    UUID listingId = UUID.randomUUID();
+    WishlistCategory category = WishlistCategory.builder().categoryId(categoryId).userId("user-1").build();
+    CreateWishlistItemRequest request = CreateWishlistItemRequest.builder().listingId(listingId).build();
+    when(categoryRepository.findByCategoryIdAndUserId(categoryId, "user-1")).thenReturn(Optional.of(category));
+    when(listingClient.getListing(listingId)).thenThrow(mock(FeignException.class));
+
+    assertThatThrownBy(() -> service.addItem("user-1", categoryId, request))
+        .isInstanceOfSatisfying(AppException.class, exception ->
+            assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.LISTING_SERVICE_UNAVAILABLE));
 
     verify(itemRepository, never()).save(org.mockito.ArgumentMatchers.any());
   }

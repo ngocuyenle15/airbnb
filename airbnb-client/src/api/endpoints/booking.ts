@@ -19,6 +19,7 @@ import type {
   HostReservationResponse,
   HostReservationsPageResponse,
   HostReservationsQuery,
+  PaymentLifecycleStatus,
   UpdateReservationStatusRequest,
 } from "@/types/booking.type";
 import apiClient from "../client";
@@ -31,18 +32,45 @@ const publicRequest = {
 
 /**
  * 1 call -> tạo Booking + PaymentIntent.
- * Backend tạo booking PENDING_PAYMENT, tạo Stripe PaymentIntent và trả clientSecret cho client xác nhận thanh toán.
+ * Backend tạo booking PENDING_PAYMENT và trả URL VNPAY để client tiếp tục thanh toán.
  */
 export async function checkout(
   token: string | null,
   data: CheckoutRequest,
+  idempotencyKey?: string,
 ): Promise<CheckoutResponse> {
   const res = await apiClient.post<CheckoutResponse>(
     `${prefix}/payments/checkout`,
     data,
     {
-      headers: { Authorization: `Bearer ${token}` },
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
+      },
     },
+  );
+  return res.data;
+}
+
+export interface VnpayPaymentStatusResponse {
+  paymentId: string;
+  bookingId: string;
+  provider: string;
+  merchantTransactionRef: string;
+  providerTransactionId?: string | null;
+  status: PaymentLifecycleStatus;
+  amount: number;
+  currency: string;
+  paidAt?: string | null;
+}
+
+export async function getPaymentStatus(
+  token: string | null,
+  paymentId: string,
+): Promise<VnpayPaymentStatusResponse> {
+  const res = await apiClient.get<VnpayPaymentStatusResponse>(
+    `${prefix}/payments/${paymentId}/status`,
+    { headers: { Authorization: `Bearer ${token}` } },
   );
   return res.data;
 }

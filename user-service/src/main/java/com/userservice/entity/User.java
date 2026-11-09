@@ -34,13 +34,6 @@ public class User {
     private String avatarUrl;
     private String bio;
 
-    @Column(name = "stripe_account_id", unique = true)
-    private String stripeAccountId;
-
-    @Enumerated(EnumType.STRING)
-    @Column(name = "stripe_account_status")
-    private StripeAccountStatus stripeAccountStatus = StripeAccountStatus.NONE;
-
     @Enumerated(EnumType.STRING)
     @Column(name = "account_role", length = 20)
     private UserRole accountRole = UserRole.USER;
