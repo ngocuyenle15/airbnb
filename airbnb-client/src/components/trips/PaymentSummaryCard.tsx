@@ -35,17 +35,6 @@ export function PaymentSummaryCard({
           : paymentStatus === "cancelled"
             ? "Payment was cancelled"
             : "Updated on original payment method";
-  const paymentRows = [
-    {
-      label: "Stripe status",
-      value: payment.stripePaymentStatus ?? "Not available",
-    },
-    {
-      label: "Payment intent",
-      value: payment.stripePaymentIntentId ?? "Not available",
-    },
-  ];
-
   return (
     <div className="rounded-2xl border border-slate-100 bg-white p-6 shadow-sm">
       <div className="mb-5 flex items-center justify-between">
@@ -104,7 +93,7 @@ export function PaymentSummaryCard({
           <CreditCard className="h-4 w-4 text-slate-700" />
         </div>
         <div>
-          <p className="text-sm font-medium text-slate-900">Stripe payment</p>
+          <p className="text-sm font-medium text-slate-900">VNPAY payment</p>
           <p className="text-xs text-slate-500">{paymentMeta}</p>
         </div>
       </div>

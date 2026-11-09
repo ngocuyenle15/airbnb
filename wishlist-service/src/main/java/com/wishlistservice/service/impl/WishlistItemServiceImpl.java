@@ -12,6 +12,7 @@ import com.wishlistservice.repository.WishlistCategoryRepository;
 import com.wishlistservice.repository.WishlistItemRepository;
 import com.wishlistservice.service.IWishlistItemService;
 import com.wishlistservice.service.ListingClient;
+import feign.FeignException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,7 +39,7 @@ public class WishlistItemServiceImpl implements IWishlistItemService {
       throw new AppException(ErrorCode.COLLECTION_ITEM_LIMIT_REACHED);
     }
 
-    ListingClient.ListingEnvelope listing = listingClient.getListing(request.getListingId());
+    ListingClient.ListingEnvelope listing = fetchListing(request.getListingId());
     if (listing == null || listing.data() == null || !"ACTIVE".equals(listing.data().status())) {
       throw new AppException(ErrorCode.LISTING_NOT_AVAILABLE);
     }
@@ -123,5 +124,15 @@ public class WishlistItemServiceImpl implements IWishlistItemService {
         .note(item.getNote())
         .createdAt(item.getCreatedAt())
         .build();
+  }
+
+  private ListingClient.ListingEnvelope fetchListing(UUID listingId) {
+    try {
+      return listingClient.getListing(listingId);
+    } catch (FeignException.NotFound exception) {
+      throw new AppException(ErrorCode.LISTING_NOT_AVAILABLE);
+    } catch (FeignException exception) {
+      throw new AppException(ErrorCode.LISTING_SERVICE_UNAVAILABLE);
+    }
   }
 }

@@ -1,18 +1,11 @@
 package com.paymentservice.controller;
 
-import com.paymentservice.config.StripeConfig;
+import com.paymentservice.config.VnpayConfig;
 import com.paymentservice.dto.request.CheckoutRequest;
 import com.paymentservice.dto.response.CheckoutResponse;
-import com.paymentservice.exception.BusinessException;
 import com.paymentservice.service.PaymentService;
-import com.stripe.exception.EventDataObjectDeserializationException;
-import com.stripe.exception.SignatureVerificationException;
-import com.stripe.exception.StripeException;
-import com.stripe.model.Event;
-import com.stripe.model.PaymentIntent;
-import com.stripe.model.StripeObject;
-import com.stripe.net.Webhook;
 import jakarta.validation.Valid;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -24,108 +17,54 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestParam;
 
 import java.util.UUID;
+import java.util.Map;
+import java.net.URI;
+import com.paymentservice.dto.response.PaymentStatusResponse;
 
 @RestController
 @Slf4j
 @RequiredArgsConstructor
 public class PaymentController {
     private final PaymentService paymentService;
-    private final StripeConfig stripeConfig;
+    private final VnpayConfig vnpayConfig;
 
     @PostMapping("/checkout")
     public ResponseEntity<CheckoutResponse> checkout(
             @Valid @RequestBody CheckoutRequest request,
-            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey
-    ) throws StripeException {
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            HttpServletRequest servletRequest
+    ) {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         Jwt jwt = (Jwt) authentication.getPrincipal();
 
         log.info("[API] POST /checkout roomId={} userId={} currency={}",
                 request.getRoomId(), jwt.getSubject(), request.getCurrency());
 
-        CheckoutResponse response = paymentService.checkout(request, idempotencyKey);
+        CheckoutResponse response = paymentService.checkout(request, idempotencyKey, servletRequest.getRemoteAddr());
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
-    /**
-     * stripe listen --forward-to localhost:8888/api/v1/payments/webhook
-     */
-    @PostMapping("/webhook")
-    public ResponseEntity<String> handleStripeWebhook(
-            @RequestBody String payload,
-            @RequestHeader("Stripe-Signature") String sigHeader
-    ) {
-        log.info("[WEBHOOK] Received Stripe webhook");
-
-        Event event = verifyStripeEvent(payload, sigHeader);
-        log.info("[WEBHOOK] Verified type={} id={}", event.getType(), event.getId());
-
-        String eventType = event.getType();
-        if (!eventType.startsWith("payment_intent.")) {
-            log.debug("[WEBHOOK] Ignoring event type={}", eventType);
-            return ResponseEntity.ok("Ignored");
-        }
-
-        PaymentIntent paymentIntent = deserializePaymentIntent(event);
-        UUID bookingId = readBookingId(paymentIntent);
-
-        paymentService.handleWebhookEvent(
-                eventType,
-                paymentIntent,
-                bookingId,
-                event.getId(),
-                payload
-        );
-
-        return ResponseEntity.ok("OK");
+    @GetMapping("/vnpay/ipn")
+    public ResponseEntity<Map<String, String>> handleVnpayIpn(@RequestParam Map<String, String> params) {
+        return ResponseEntity.ok(paymentService.handleVnpayIpn(params));
     }
 
-    private Event verifyStripeEvent(String payload, String sigHeader) {
-        try {
-            return Webhook.constructEvent(payload, sigHeader, stripeConfig.getWebhookSecret());
-        } catch (SignatureVerificationException exception) {
-            log.warn("[WEBHOOK] Invalid signature: {}", exception.getMessage());
-            throw BusinessException.badRequest("Invalid Stripe webhook signature");
-        } catch (RuntimeException exception) {
-            log.warn("[WEBHOOK] Invalid payload: {}", exception.getMessage());
-            throw BusinessException.badRequest("Invalid Stripe webhook payload");
-        }
+    @GetMapping("/vnpay/return")
+    public ResponseEntity<Void> handleVnpayReturn(@RequestParam Map<String, String> params) {
+        UUID paymentId = paymentService.resolvePaymentIdFromVnpayReturn(params);
+        return ResponseEntity.status(HttpStatus.FOUND)
+                .location(URI.create(vnpayConfig.getFrontendResultUrl() + "?paymentId=" + paymentId))
+                .build();
     }
 
-    private PaymentIntent deserializePaymentIntent(Event event) {
-        try {
-            StripeObject stripeObject = event.getDataObjectDeserializer().deserializeUnsafe();
-            if (stripeObject instanceof PaymentIntent paymentIntent) {
-                return paymentIntent;
-            }
-            throw BusinessException.badRequest("Stripe webhook event does not contain a PaymentIntent");
-        } catch (EventDataObjectDeserializationException exception) {
-            log.warn("[WEBHOOK] PaymentIntent deserialize failed: {}", exception.getMessage());
-            throw BusinessException.badRequest("Invalid Stripe webhook payload");
-        } catch (RuntimeException exception) {
-            if (exception instanceof BusinessException businessException) {
-                throw businessException;
-            }
-            log.warn("[WEBHOOK] PaymentIntent deserialize failed: {}", exception.getMessage());
-            throw BusinessException.badRequest("Invalid Stripe webhook payload");
-        }
+    @GetMapping("/{paymentId}/status")
+    public ResponseEntity<PaymentStatusResponse> status(@PathVariable UUID paymentId) {
+        return ResponseEntity.ok(paymentService.getPaymentStatus(paymentId));
     }
 
-    private UUID readBookingId(PaymentIntent paymentIntent) {
-        String bookingId = paymentIntent.getMetadata().get("bookingId");
-        if (bookingId == null || bookingId.isBlank()) {
-            log.warn("[WEBHOOK] Missing bookingId metadata paymentIntentId={}", paymentIntent.getId());
-            throw BusinessException.badRequest("Missing bookingId metadata");
-        }
-
-        try {
-            return UUID.fromString(bookingId);
-        } catch (IllegalArgumentException exception) {
-            log.warn("[WEBHOOK] Invalid bookingId metadata bookingId={} paymentIntentId={}",
-                    bookingId, paymentIntent.getId());
-            throw BusinessException.badRequest("Invalid bookingId metadata");
-        }
-    }
 }

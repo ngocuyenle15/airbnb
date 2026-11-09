@@ -1,5 +1,21 @@
 # Payment Service
 
+## VNPAY Sandbox
+
+Checkout now creates a VNPAY Sandbox redirect URL. Configure these environment variables before starting the service:
+
+```text
+VNPAY_TMN_CODE=<sandbox merchant code>
+VNPAY_HASH_SECRET=<sandbox hash secret>
+VNPAY_RETURN_URL=https://<public-api-host>/api/v1/payments/vnpay/return
+VNPAY_FRONTEND_RESULT_URL=http://localhost:3000/payment/result
+PAYOUT_MANUAL_ONLY=true
+```
+
+VNPAY must be able to reach `GET /api/v1/payments/vnpay/ipn`; use a stable public HTTPS tunnel when testing locally. Host bank account numbers are encrypted by `user-service`, so set a stable `HOST_PAYOUT_ENCRYPTION_KEY` and do not rotate it without a data re-encryption procedure.
+
+VNPAY collects guest payments only. The payout scheduler moves eligible records to `READY_FOR_SETTLEMENT`; it never transfers money to hosts while `PAYOUT_MANUAL_ONLY=true`. Administrators use `/payments/admin/host-payables` and `/payments/admin/host-payables/{id}/mark-settled`.
+
 Payment Service xử lý toàn bộ các giao dịch thanh toán, hoàn tiền và quản lý thông tin thanh toán của người dùng.
 
 ## 📦 Cấu trúc Project
@@ -220,7 +236,7 @@ Cấu hình phí nền tảng
 - API Gateway routing
 
 ⏳ **TODO:**
-- Payment gateway integration (Stripe, Momo, VNPay)
+- Payment gateway integration (VNPAY)
 - Webhook handlers for payment confirmation
 - Transaction reconciliation logic
 - Email notifications
@@ -253,7 +269,7 @@ curl -X POST http://localhost:8888/api/v1/payment-methods?userId=user123 \
   -d '{
     "methodType": "CREDIT_CARD",
     "provider": "VISA",
-    "token": "stripe_token_xxx",
+    "token": "payment_token_xxx",
     "lastFourDigits": "4242",
     "isDefault": true
   }'

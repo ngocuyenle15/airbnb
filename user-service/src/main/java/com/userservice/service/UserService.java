@@ -278,7 +278,6 @@ public class UserService {
         enabled,
         roles,
         hostProfile != null ? hostProfile.getVerificationStatus() : null,
-        user.getStripeAccountStatus(),
         user.getCreatedAt(),
         user.getUpdatedAt()
     );
@@ -302,7 +301,6 @@ public class UserService {
         user.getAccountEnabled(),
         getRolesFromCachedRole(user.getAccountRole()),
         user.getHostVerificationStatus(),
-        user.getStripeAccountStatus(),
         user.getCreatedAt(),
         user.getUpdatedAt()
     );
@@ -445,14 +443,6 @@ public class UserService {
     formData.add("client_secret", clientSecret);
     formData.add("refresh_token", refreshToken);
     identityClient.logout(formData);
-  }
-
-  public String getStripeAccountId(String userId) {
-    Optional<User> optionalUser = userRepository.findByKeycloakUserId(userId);
-
-    if(optionalUser.isEmpty()) throw new RuntimeException("User not found");
-
-    return optionalUser.get().getStripeAccountId();
   }
 
   private String extractUserId(ResponseEntity<?> response){

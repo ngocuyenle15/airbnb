@@ -86,17 +86,43 @@ public class ListingAmenityService implements IListingAmenityService {
     @Transactional
     public void updateListingAmenities(UUID listingId, List<UUID> amenityIds) {
         log.info("Updating amenities for listing: {}", listingId);
-        
-        if (!listingRepository.existsById(listingId)) {
-            throw new AppException(ErrorCode.LISTING_NOT_FOUND);
-        }
-        
-        // Remove all existing amenities
-        listingAmenityRepository.deleteByListingListingId(listingId);
-        
-        // Add new amenities
-        amenityIds.forEach(amenityId -> addAmenityToListing(listingId, amenityId));
-        
+
+        Listing listing = listingRepository.findById(listingId)
+                .orElseThrow(() -> new AppException(ErrorCode.LISTING_NOT_FOUND));
+
+        List<Amenity> desiredAmenities = amenityIds == null
+                ? List.of()
+                : amenityIds.stream()
+                        .filter(java.util.Objects::nonNull)
+                        .distinct()
+                        .map(amenityId -> amenityRepository.findById(amenityId)
+                                .orElseThrow(() -> new AppException(ErrorCode.AMENITY_NOT_FOUND)))
+                        .toList();
+
+        Set<UUID> desiredAmenityIds = desiredAmenities.stream()
+                .map(Amenity::getAmenityId)
+                .collect(java.util.stream.Collectors.toSet());
+        List<ListingAmenity> existingAmenities =
+                listingAmenityRepository.findByListingListingId(listingId);
+        Set<UUID> existingAmenityIds = existingAmenities.stream()
+                .map(link -> link.getAmenity().getAmenityId())
+                .collect(java.util.stream.Collectors.toSet());
+
+        existingAmenities.stream()
+                .filter(link -> !desiredAmenityIds.contains(link.getAmenity().getAmenityId()))
+                .forEach(link -> listingAmenityRepository
+                        .deleteByListingListingIdAndAmenityAmenityId(
+                                listingId,
+                                link.getAmenity().getAmenityId()));
+
+        desiredAmenities.stream()
+                .filter(amenity -> !existingAmenityIds.contains(amenity.getAmenityId()))
+                .map(amenity -> ListingAmenity.builder()
+                        .listing(listing)
+                        .amenity(amenity)
+                        .build())
+                .forEach(listingAmenityRepository::save);
+
         log.info("Listing amenities updated");
     }
 

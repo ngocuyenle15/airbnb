@@ -9,11 +9,7 @@ import { authStorage } from "@/lib/auth-storage";
 import { hasRealmRole, isJwtExpired } from "@/lib/jwt";
 import type { RootState } from "@/store";
 
-const ONBOARDING_PATHS = new Set([
-  "/host/become",
-  "/host/reauth",
-  "/host/success",
-]);
+const ONBOARDING_PATHS = new Set(["/host/become"]);
 
 export function HostRouteGuard({
   children,
@@ -32,10 +28,6 @@ export function HostRouteGuard({
     setCheckedStorage(true);
   }, []);
 
-  if (allowOnboarding && ONBOARDING_PATHS.has(pathname)) {
-    return children;
-  }
-
   const token = reduxToken ?? storageToken;
   if (!checkedStorage && !reduxToken) {
     return <div className="min-h-[50vh] animate-pulse bg-neutral-50" />;
@@ -50,6 +42,12 @@ export function HostRouteGuard({
         </Link>
       </div>
     );
+  }
+
+  // Onboarding pages do not require the HOST role yet, but they still require
+  // an authenticated user because the payout account is tied to that user.
+  if (allowOnboarding && ONBOARDING_PATHS.has(pathname)) {
+    return children;
   }
 
   if (!hasRealmRole(token, "HOST")) {

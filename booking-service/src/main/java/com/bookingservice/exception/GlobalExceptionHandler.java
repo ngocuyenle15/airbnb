@@ -70,7 +70,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleFeign(FeignException exception, HttpServletRequest request) {
         log.error("Downstream service failure userId={} requestId={} path={} status={}",
                 currentUserId(), requestId(request), request.getRequestURI(), exception.status(), exception);
-        return build(HttpStatus.INTERNAL_SERVER_ERROR, "DOWNSTREAM_SERVICE_FAILURE",
+        return build(HttpStatus.SERVICE_UNAVAILABLE, "DOWNSTREAM_SERVICE_FAILURE",
                 "A dependent service is currently unavailable. Please try again later.", request);
     }
 

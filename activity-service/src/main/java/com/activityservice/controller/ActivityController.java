@@ -48,8 +48,11 @@ public class ActivityController {
   }
 
   private ActivityRequest forAuthenticatedUser(ActivityRequest request, Jwt jwt) {
-    if (request.eventType() == ActivityEventType.BOOKING && !isBookingService(jwt)) {
-      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "BOOKING activities are service-managed");
+    if (request.eventType() == ActivityEventType.BOOKING) {
+      if (!isBookingService(jwt)) {
+        throw new ResponseStatusException(HttpStatus.FORBIDDEN, "BOOKING activities are service-managed");
+      }
+      return request;
     }
     return new ActivityRequest(jwt.getSubject(), request.listingId(), request.eventType());
   }

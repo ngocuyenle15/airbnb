@@ -268,6 +268,7 @@ export function TripsCard({ trip }: TripsCardProps) {
 
                 {showPayNow && (
                     <button
+                        type="button"
                         onClick={handlePayNow}
                         className="mt-4 w-full inline-flex items-center justify-center gap-2 rounded-xl border border-amber-200 bg-white text-amber-700 text-sm font-medium py-2.5 hover:bg-amber-50 transition-colors"
                     >

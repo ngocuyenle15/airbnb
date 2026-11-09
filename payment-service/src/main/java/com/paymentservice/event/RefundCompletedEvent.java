@@ -9,7 +9,7 @@ public record RefundCompletedEvent(
         UUID paymentId,
         Long amount,
         String currency,
-        String refundIdOnStripe,
+        String providerRefundId,
         LocalDateTime occurredAt
 ) {
 }

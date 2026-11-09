@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  BadgeCheck,
   Ban,
   ChevronLeft,
   ChevronRight,
@@ -68,13 +67,6 @@ function roleLabel(user: AdminUserRecord) {
   if (roles.includes("HOST")) return "HOST";
 
   return "USER";
-}
-
-function stripeTone(status?: string | null) {
-  if (status === "ACTIVE") return "success";
-  if (status === "PENDING") return "warning";
-  if (status === "RESTRICTED") return "danger";
-  return "neutral";
 }
 
 type RoleFilter = "ALL" | "HOST" | "ADMIN" | "USER";
@@ -147,9 +139,6 @@ export function UsersManagementModule() {
   const metrics = useMemo(
     () => ({
       total: pageData?.totalElements ?? items.length,
-      stripeActive: items.filter(
-        (item) => item.stripeAccountStatus === "ACTIVE",
-      ).length,
     }),
     [items, pageData?.totalElements],
   );
@@ -223,10 +212,10 @@ export function UsersManagementModule() {
       <AdminPageHeader
         eyebrow="User operations"
         title="User management"
-        description="Review registered users, host accounts and payment onboarding status from user-service."
+        description="Review registered users, host accounts and account access from user-service."
       />
       <div className="mx-auto max-w-[1280px] space-y-6 p-5 sm:p-8">
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid gap-4">
           <AdminMetricCard
             label="Users"
             value={metrics.total}
@@ -234,19 +223,12 @@ export function UsersManagementModule() {
             accent="brand"
             icon={UsersRound}
           />
-          <AdminMetricCard
-            label="Stripe active on page"
-            value={metrics.stripeActive}
-            note="Current page only."
-            accent="warning"
-            icon={BadgeCheck}
-          />
         </div>
 
         <AdminCard className="p-0">
           <AdminSectionHeader
             title="User directory"
-            description="Review accounts, roles, payment onboarding and Keycloak account access."
+            description="Review accounts, roles and Keycloak account access."
           />
           <div className="overflow-x-auto p-5">
             <div className="mb-4 flex flex-wrap gap-2">
@@ -302,7 +284,6 @@ export function UsersManagementModule() {
                     <TableHead>User</TableHead>
                     <TableHead>Role</TableHead>
                     <TableHead>Account</TableHead>
-                    <TableHead>Stripe</TableHead>
                     <TableHead>Joined</TableHead>
                     <TableHead className="text-right">Actions</TableHead>
                   </TableRow>
@@ -348,13 +329,6 @@ export function UsersManagementModule() {
                             tone={item.enabled === false ? "danger" : "success"}
                           >
                             {item.enabled === false ? "BLOCKED" : "ACTIVE"}
-                          </TextStatusPill>
-                        </TableCell>
-                        <TableCell>
-                          <TextStatusPill
-                            tone={stripeTone(item.stripeAccountStatus)}
-                          >
-                            {item.stripeAccountStatus || "NONE"}
                           </TextStatusPill>
                         </TableCell>
                         <TableCell>{formatAdminDate(item.createdAt)}</TableCell>

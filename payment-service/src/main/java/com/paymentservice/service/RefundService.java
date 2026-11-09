@@ -18,12 +18,6 @@ import com.paymentservice.repository.PaymentRepository;
 import com.paymentservice.repository.PayoutRepository;
 import com.paymentservice.repository.RefundRepository;
 import com.paymentservice.repository.TransactionRepository;
-import com.stripe.exception.StripeException;
-import com.stripe.model.Transfer;
-import com.stripe.model.TransferReversal;
-import com.stripe.net.RequestOptions;
-import com.stripe.param.RefundCreateParams;
-import com.stripe.param.TransferReversalCollectionCreateParams;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -48,6 +42,72 @@ public class RefundService {
     private final RefundMapper refundMapper;
     private final PaymentEventPublisher eventPublisher;
     private final NotificationEventPublisher notificationEventPublisher;
+    private final VnpayService vnpayService;
+
+    @Transactional
+    public void reconcileVnpayRefunds() {
+        refundRepository.findByStatus(RefundStatus.PROCESSING).forEach(refund -> {
+            Transaction original = refund.getOriginalTransaction();
+            if (original == null) return;
+            Payment payment = paymentRepository.findByBookingId(original.getBookingId()).orElse(null);
+            if (payment == null || !"VNPAY".equalsIgnoreCase(payment.getProvider())) return;
+            try {
+                java.util.Map<String, Object> response = vnpayService.queryTransaction(
+                        UUID.randomUUID().toString().replace("-", ""),
+                        payment.getMerchantTransactionRef(),
+                        payment.getProviderCreatedAt() == null ? payment.getCreatedAt() : payment.getProviderCreatedAt(),
+                        "127.0.0.1");
+                String responseCode = String.valueOf(response.getOrDefault("vnp_ResponseCode", "99"));
+                String transactionType = String.valueOf(response.getOrDefault("vnp_TransactionType", "01"));
+                String transactionStatus = String.valueOf(response.getOrDefault("vnp_TransactionStatus", ""));
+                if ("00".equals(responseCode)
+                        && ("02".equals(transactionType) || "03".equals(transactionType))
+                        && "00".equals(transactionStatus)) {
+                    completeReconciledRefund(refund, payment);
+                } else if ("09".equals(transactionStatus)) {
+                    failReconciledRefund(refund, payment, "VNPAY refund was rejected");
+                }
+            } catch (RuntimeException exception) {
+                log.error("VNPAY refund reconciliation failed refundId={}", refund.getRefundId(), exception);
+            }
+        });
+    }
+
+    private void completeReconciledRefund(Refund refund, Payment payment) {
+        long refundAmount = refund.getRefundAmount().longValue();
+        refund.setStatus(RefundStatus.COMPLETED);
+        refund.setCompletedAt(LocalDateTime.now());
+        if (refund.getRefundTransaction() != null) {
+            refund.getRefundTransaction().setStatus(RefundStatus.COMPLETED.name());
+            refund.getRefundTransaction().setCompletedAt(LocalDateTime.now());
+            transactionRepository.save(refund.getRefundTransaction());
+        }
+        payment.setRefundedAmount(payment.getRefundedAmount() + refundAmount);
+        payment.setStatus(payment.getRefundedAmount().equals(payment.getAmount())
+                ? PaymentStatus.REFUNDED : PaymentStatus.PARTIALLY_REFUNDED);
+        paymentRepository.save(payment);
+        adjustManualPayableAfterRefund(payment, refundAmount, true);
+        refundRepository.save(refund);
+        eventPublisher.refundCompleted(payment.getBookingId().toString(), new RefundCompletedEvent(
+                refund.getRefundId(), payment.getBookingId(), payment.getId(), refundAmount,
+                payment.getCurrency(), refund.getGatewayRefundId(), LocalDateTime.now()));
+        publishRefundNotification("REFUND_COMPLETED", payment, refund, refundAmount, null);
+    }
+
+    private void failReconciledRefund(Refund refund, Payment payment, String reason) {
+        refund.setStatus(RefundStatus.FAILED);
+        refund.setFailureReason(reason);
+        refund.setCompletedAt(LocalDateTime.now());
+        if (refund.getRefundTransaction() != null) {
+            refund.getRefundTransaction().setStatus(RefundStatus.FAILED.name());
+            refund.getRefundTransaction().setFailureReason(reason);
+            transactionRepository.save(refund.getRefundTransaction());
+        }
+        payment.setStatus(PaymentStatus.REFUND_FAILED);
+        paymentRepository.save(payment);
+        refundRepository.save(refund);
+        publishRefundNotification("REFUND_FAILED", payment, refund, refund.getRefundAmount().longValue(), reason);
+    }
 
     @Transactional
     public RefundResponse processBookingRefund(UUID bookingId, BookingRefundRequest request) {
@@ -118,78 +178,108 @@ public class RefundService {
         payment.setStatus(PaymentStatus.REFUND_PENDING);
         paymentRepository.save(payment);
 
+        if (!"VNPAY".equalsIgnoreCase(payment.getProvider())) {
+            throw BusinessException.unprocessable("Refund provider is no longer supported");
+        }
+        return processVnpayRefund(payment, originalTransaction, refundTransaction, refund,
+                refundAmount, alreadyRefunded);
+    }
+
+    private RefundResponse processVnpayRefund(
+            Payment payment,
+            Transaction originalTransaction,
+            Transaction refundTransaction,
+            Refund refund,
+            long refundAmount,
+            long alreadyRefunded
+    ) {
         try {
             refund.setStatus(RefundStatus.PROCESSING);
             refundTransaction.setStatus(RefundStatus.PROCESSING.name());
             transactionRepository.save(refundTransaction);
             refundRepository.save(refund);
 
-            handleTransferReversalIfNeeded(originalTransaction.getBookingId(), refundAmount, refund);
+            String requestId = refund.getRefundId().toString().replace("-", "");
+            String transactionType = refundAmount == payment.getAmount() ? "02" : "03";
+            java.util.Map<String, Object> response = vnpayService.requestRefund(
+                    requestId, transactionType, payment.getMerchantTransactionRef(), refundAmount,
+                    payment.getProviderTransactionId(),
+                    payment.getProviderCreatedAt() == null ? payment.getCreatedAt() : payment.getProviderCreatedAt(),
+                    "payment-service",
+                    "127.0.0.1", "Hoan tien booking " + payment.getBookingId());
 
-            com.stripe.model.Refund stripeRefund = com.stripe.model.Refund.create(
-                    RefundCreateParams.builder()
-                            .setPaymentIntent(payment.getStripePaymentIntentId())
-                            .setAmount(refundAmount)
-                            .putMetadata("bookingId", originalTransaction.getBookingId().toString())
-                            .putMetadata("refundId", refund.getRefundId().toString())
-                            .putMetadata("businessCause", businessCause.name())
-                            .putMetadata("businessCauseId", businessCauseId.toString())
-                            .build(),
-                    RequestOptions.builder()
-                            .setIdempotencyKey("refund_" + refund.getRefundId())
-                            .build());
+            String responseCode = String.valueOf(response.getOrDefault("vnp_ResponseCode", "99"));
+            String providerRefundId = String.valueOf(response.getOrDefault("vnp_TransactionNo", requestId));
+            refund.setGatewayRefundId(providerRefundId);
+            refundTransaction.setGatewayTransactionId(providerRefundId);
 
-            refund.setGatewayRefundId(stripeRefund.getId());
-            refund.setStatus(RefundStatus.COMPLETED);
-            refund.setCompletedAt(LocalDateTime.now());
-            refundTransaction.setGatewayTransactionId(stripeRefund.getId());
-            refundTransaction.setStatus(RefundStatus.COMPLETED.name());
-            refundTransaction.setCompletedAt(LocalDateTime.now());
-
-            payment.setRefundedAmount(alreadyRefunded + refundAmount);
-            payment.setStatus(payment.getRefundedAmount().equals(payment.getAmount())
-                    ? PaymentStatus.REFUNDED
-                    : PaymentStatus.PARTIALLY_REFUNDED);
-
+            if (!"00".equals(responseCode) && !"94".equals(responseCode)) {
+                String reason = "VNPAY refund rejected: " + responseCode + " "
+                        + response.getOrDefault("vnp_Message", "Unknown error");
+                refund.setStatus(RefundStatus.FAILED);
+                refund.setFailureReason(reason);
+                refund.setCompletedAt(LocalDateTime.now());
+                refundTransaction.setStatus(RefundStatus.FAILED.name());
+                refundTransaction.setFailureReason(reason);
+                payment.setStatus(PaymentStatus.REFUND_FAILED);
+                publishRefundNotification("REFUND_FAILED", payment, refund, refundAmount, reason);
+            } else {
+                String transactionStatus = String.valueOf(
+                        response.getOrDefault("vnp_TransactionStatus", "05"));
+                if ("00".equals(transactionStatus)) {
+                    refund.setStatus(RefundStatus.COMPLETED);
+                    refund.setCompletedAt(LocalDateTime.now());
+                    refundTransaction.setStatus(RefundStatus.COMPLETED.name());
+                    refundTransaction.setCompletedAt(LocalDateTime.now());
+                    payment.setRefundedAmount(alreadyRefunded + refundAmount);
+                    payment.setStatus(payment.getRefundedAmount().equals(payment.getAmount())
+                            ? PaymentStatus.REFUNDED : PaymentStatus.PARTIALLY_REFUNDED);
+                    adjustManualPayableAfterRefund(payment, refundAmount, true);
+                    eventPublisher.refundCompleted(payment.getBookingId().toString(), new RefundCompletedEvent(
+                            refund.getRefundId(), payment.getBookingId(), payment.getId(), refundAmount,
+                            payment.getCurrency(), providerRefundId, LocalDateTime.now()));
+                    publishRefundNotification("REFUND_COMPLETED", payment, refund, refundAmount, null);
+                } else {
+                    // VNPAY accepted the request. Reconciliation keeps tracking it.
+                    refund.setStatus(RefundStatus.PROCESSING);
+                    refundTransaction.setStatus(RefundStatus.PROCESSING.name());
+                    adjustManualPayableAfterRefund(payment, refundAmount, false);
+                }
+            }
             paymentRepository.save(payment);
             transactionRepository.save(refundTransaction);
-            Refund saved = refundRepository.save(refund);
-
-            eventPublisher.refundCompleted(originalTransaction.getBookingId().toString(), new RefundCompletedEvent(
-                    saved.getRefundId(),
-                    originalTransaction.getBookingId(),
-                    payment.getId(),
-                    refundAmount,
-                    payment.getCurrency(),
-                    stripeRefund.getId(),
-                    LocalDateTime.now()
-            ));
-            publishRefundNotification("REFUND_COMPLETED", payment, saved, refundAmount, null);
-
-            return refundMapper.toResponse(saved);
-        } catch (StripeException ex) {
+            return refundMapper.toResponse(refundRepository.save(refund));
+        } catch (RuntimeException exception) {
             refund.setStatus(RefundStatus.FAILED);
-            refund.setRefundDetails(appendDetail(refund.getRefundDetails(), ex.getMessage()));
-            refund.setFailureReason(ex.getMessage());
+            refund.setFailureReason(exception.getMessage());
             refund.setCompletedAt(LocalDateTime.now());
             refundTransaction.setStatus(RefundStatus.FAILED.name());
-            refundTransaction.setFailureReason(ex.getMessage());
+            refundTransaction.setFailureReason(exception.getMessage());
             payment.setStatus(PaymentStatus.REFUND_FAILED);
             paymentRepository.save(payment);
             transactionRepository.save(refundTransaction);
-            Refund saved = refundRepository.save(refund);
-            eventPublisher.refundFailed(originalTransaction.getBookingId().toString(), new RefundFailedEvent(
-                    saved.getRefundId(),
-                    originalTransaction.getBookingId(),
-                    payment.getId(),
-                    refundAmount,
-                    payment.getCurrency(),
-                    ex.getMessage(),
-                    LocalDateTime.now()
-            ));
-            publishRefundNotification("REFUND_FAILED", payment, saved, refundAmount, ex.getMessage());
-            return refundMapper.toResponse(saved);
+            return refundMapper.toResponse(refundRepository.save(refund));
         }
+    }
+
+    private void adjustManualPayableAfterRefund(Payment payment, long refundAmount, boolean completed) {
+        payoutRepository.findByBookingId(payment.getBookingId()).forEach(payout -> {
+            if (payout.getStatus() == PayoutStatus.SETTLED_EXTERNALLY) {
+                payout.setStatus(PayoutStatus.ADJUSTMENT_REQUIRED);
+            } else if (!completed) {
+                payout.setStatus(PayoutStatus.ON_HOLD);
+            } else if (payment.getRefundedAmount().equals(payment.getAmount())) {
+                payout.setStatus(PayoutStatus.CANCELLED);
+                payout.setFailureReason("Payment was fully refunded");
+            } else {
+                BigDecimal remaining = payout.getHostEarnings()
+                        .subtract(BigDecimal.valueOf(refundAmount)).max(BigDecimal.ZERO);
+                payout.setHostEarnings(remaining);
+                payout.setPayoutAmount(remaining);
+                payout.setStatus(PayoutStatus.PENDING_CHECKIN);
+            }
+            payoutRepository.save(payout);
+        });
     }
 
     private void publishRefundNotification(
@@ -214,28 +304,6 @@ public class RefundService {
         if ("REFUND_FAILED".equals(eventType)) {
             notificationEventPublisher.publishToRole(eventType, "ADMIN", payload);
         }
-    }
-
-    private void handleTransferReversalIfNeeded(UUID bookingId, long refundAmount, Refund refund) throws StripeException {
-        List<Payout> payouts = payoutRepository.findByBookingId(bookingId);
-        Payout completedPayout = payouts.stream()
-                .filter(payout -> payout.getStatus() == PayoutStatus.COMPLETED)
-                .findFirst()
-                .orElse(null);
-
-        if (completedPayout == null) {
-            return;
-        }
-
-        Transfer transfer = Transfer.retrieve(completedPayout.getStripeTransferId());
-        TransferReversal reversal = transfer.getReversals().create(TransferReversalCollectionCreateParams.builder()
-                .setAmount(Math.min(refundAmount, completedPayout.getHostEarnings().longValue()))
-                .putMetadata("bookingId", bookingId.toString())
-                .putMetadata("refundId", refund.getRefundId().toString())
-                .build());
-        completedPayout.setStripeTransferReversalId(reversal.getId());
-        completedPayout.setStatus(PayoutStatus.REVERSED);
-        payoutRepository.save(completedPayout);
     }
 
     public void updateRefundStatus(UUID refundId, String newStatus) {

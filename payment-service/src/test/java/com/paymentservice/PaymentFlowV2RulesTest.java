@@ -1,6 +1,5 @@
 package com.paymentservice;
 
-import com.paymentservice.config.StripeConfig;
 import com.paymentservice.dto.request.BookingStatus;
 import com.paymentservice.dto.request.UpdateBookingStatusRequest;
 import com.paymentservice.dto.response.BookingResponse;
@@ -11,13 +10,13 @@ import com.paymentservice.mapper.BookingMapper;
 import com.paymentservice.repository.PaymentAuditLogRepository;
 import com.paymentservice.repository.PaymentRepository;
 import com.paymentservice.repository.PayoutRepository;
-import com.paymentservice.repository.StripeWebhookEventRepository;
 import com.paymentservice.repository.TransactionRepository;
 import com.paymentservice.repository.client.BookingClient;
 import com.paymentservice.repository.client.UserClient;
 import com.paymentservice.service.PaymentEventPublisher;
 import com.paymentservice.service.PaymentService;
 import com.paymentservice.service.ServiceTokenProvider;
+import com.paymentservice.service.VnpayService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -35,32 +34,30 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class PaymentFlowV2RulesTest {
     @Mock PaymentRepository paymentRepository;
-    @Mock StripeConfig stripeConfig;
     @Mock BookingClient bookingClient;
     @Mock BookingMapper bookingMapper;
     @Mock UserClient userClient;
     @Mock ServiceTokenProvider serviceTokenProvider;
-    @Mock StripeWebhookEventRepository webhookEventRepository;
     @Mock TransactionRepository transactionRepository;
     @Mock PayoutRepository payoutRepository;
     @Mock PaymentAuditLogRepository auditLogRepository;
     @Mock PaymentEventPublisher eventPublisher;
+    @Mock VnpayService vnpayService;
 
     @Test
     void paymentSuccessConfirmsOnlyPendingPaymentBooking() {
         UUID bookingId = UUID.randomUUID();
         PaymentService service = new PaymentService(
                 paymentRepository,
-                stripeConfig,
                 bookingClient,
                 bookingMapper,
                 userClient,
                 serviceTokenProvider,
-                webhookEventRepository,
                 transactionRepository,
                 payoutRepository,
                 auditLogRepository,
-                eventPublisher
+                eventPublisher,
+                vnpayService
         );
         when(serviceTokenProvider.bearerToken()).thenReturn("Bearer service");
         when(bookingClient.getBooking("Bearer service", bookingId))
@@ -70,7 +67,7 @@ class PaymentFlowV2RulesTest {
                 org.mockito.ArgumentMatchers.any(UpdateBookingStatusRequest.class)))
                 .thenReturn(BookingResponse.builder().status(BookingStatus.CONFIRMED).build());
 
-        BookingResponse response = ReflectionTestUtils.invokeMethod(service, "confirmBookingIfPending", bookingId, "pi_123");
+        BookingResponse response = ReflectionTestUtils.invokeMethod(service, "confirmBookingIfPending", bookingId, "provider-ref-123");
 
         ArgumentCaptor<UpdateBookingStatusRequest> requestCaptor = ArgumentCaptor.forClass(UpdateBookingStatusRequest.class);
         verify(bookingClient).updateBookingStatus(org.mockito.ArgumentMatchers.eq("Bearer service"),
@@ -78,7 +75,7 @@ class PaymentFlowV2RulesTest {
                 requestCaptor.capture());
         assertThat(response.getStatus()).isEqualTo(BookingStatus.CONFIRMED);
         assertThat(requestCaptor.getValue().getStatus()).isEqualTo(BookingStatus.CONFIRMED);
-        assertThat(requestCaptor.getValue().getPaymentIntentId()).isEqualTo("pi_123");
+        assertThat(requestCaptor.getValue().getPaymentIntentId()).isEqualTo("provider-ref-123");
     }
 
     @Test

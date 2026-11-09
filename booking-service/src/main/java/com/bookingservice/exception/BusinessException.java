@@ -51,10 +51,10 @@ public class BusinessException extends RuntimeException {
     }
 
     public static BusinessException downstream(String message, Throwable cause) {
-        return new BusinessException(HttpStatus.INTERNAL_SERVER_ERROR, "DOWNSTREAM_SERVICE_FAILURE", message, cause);
+        return new BusinessException(HttpStatus.SERVICE_UNAVAILABLE, "DOWNSTREAM_SERVICE_FAILURE", message, cause);
     }
 
     public static BusinessException downstream(String message) {
-        return new BusinessException(HttpStatus.INTERNAL_SERVER_ERROR, "DOWNSTREAM_SERVICE_FAILURE", message);
+        return new BusinessException(HttpStatus.SERVICE_UNAVAILABLE, "DOWNSTREAM_SERVICE_FAILURE", message);
     }
 }

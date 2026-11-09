@@ -7,6 +7,7 @@ import {
   type AdminReservationSummary,
   type AdminTransactionRecord,
   getAdminPaymentOverview,
+  listAdminHostPayables,
   listAdminReservations,
   listAdminTransactions,
 } from "@/api/endpoints/admin";
@@ -216,13 +217,32 @@ export function TransactionsManagementModule() {
     Promise.all([
       getAdminPaymentOverview(token),
       listAdminTransactions(token),
+      listAdminHostPayables(token),
       listAdminReservations(token, { page: 0, size: 200 }),
     ])
       .then(
-        ([overviewResponse, transactionsResponse, reservationsResponse]) => {
+        ([overviewResponse, transactionsResponse, payablesResponse, reservationsResponse]) => {
           if (!active) return;
           setOverview(overviewResponse.data ?? emptyOverview);
-          setTransactions(transactionsResponse.data ?? []);
+          const nonPayouts = (transactionsResponse.data ?? []).filter(
+            (item) => !item.type.toUpperCase().includes("PAYOUT"),
+          );
+          const payableRows: AdminTransactionRecord[] = (payablesResponse.data ?? []).map(
+            (item) => ({
+              id: item.id,
+              type: "PAYOUT",
+              bookingId: item.bookingId,
+              customerId: item.hostId,
+              status: item.status,
+              amount: item.hostAmount,
+              currency: item.currency,
+              paymentMethod: `${item.bankCode ?? "BANK"} ${item.accountNumber ?? item.accountNumberMasked ?? ""}`.trim(),
+              description: `${item.accountHolderName ?? "Host"} · ${item.bankName ?? "Bank transfer"}`,
+              providerId: item.bankTransactionReference,
+              createdAt: item.settledAt ?? item.eligibleAt,
+            }),
+          );
+          setTransactions([...nonPayouts, ...payableRows]);
           setReservations(reservationsResponse.data ?? []);
         },
       )
@@ -415,10 +435,10 @@ export function TransactionsManagementModule() {
                         <TableCell>
                           <div className="flex items-center gap-2">
                             <span className="rounded-[4px] bg-[#1a32c8] px-1.5 py-1 text-[10px] font-bold uppercase text-white">
-                              Stripe
+                              {item.type.toUpperCase().includes("PAYOUT") ? "BANK" : (item.paymentMethod || "VNPAY")}
                             </span>
                             <span className="text-[#526680]">
-                              {item.paymentMethod || "Gateway"}
+                              {item.type.toUpperCase().includes("PAYOUT") ? item.paymentMethod : (item.paymentMethod || "Gateway")}
                             </span>
                           </div>
                         </TableCell>

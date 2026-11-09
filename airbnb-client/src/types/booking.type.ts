@@ -95,9 +95,10 @@ export interface CheckoutRequest {
 
 export interface CheckoutResponse {
   bookingId: string;
-  paymentIntentId: string;
-  clientSecret: string;
-  publishableKey: string;
+  paymentId: string;
+  provider: "VNPAY" | string;
+  merchantTransactionRef: string;
+  paymentUrl: string;
   totalAmount: number;
   currency: string;
   paymentStatus: PaymentLifecycleStatus;
@@ -214,8 +215,8 @@ export interface BookingPaymentSummary {
   taxes: number;
   currency: string;
   refundPolicy?: string | null;
-  stripePaymentIntentId?: string | null;
-  stripePaymentStatus?: PaymentLifecycleStatus | null;
+  providerTransactionReference?: string | null;
+  paymentStatus?: PaymentLifecycleStatus | null;
 }
 
 export interface BookingCancellationPolicy {

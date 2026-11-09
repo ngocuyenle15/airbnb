@@ -19,6 +19,7 @@ public interface PayoutRepository extends JpaRepository<Payout, UUID> {
     List<Payout> findByBookingId(UUID bookingId);
     List<Payout> findByStatus(PayoutStatus status);
     List<Payout> findByScheduledAtBefore(LocalDateTime dateTime);
+    boolean existsByBankTransactionReference(String bankTransactionReference);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""

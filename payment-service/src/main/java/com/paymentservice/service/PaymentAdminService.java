@@ -3,6 +3,9 @@ package com.paymentservice.service;
 import com.paymentservice.dto.response.AdminPaymentOverviewResponse;
 import com.paymentservice.dto.response.AdminRefundRecordResponse;
 import com.paymentservice.dto.response.AdminTransactionRecordResponse;
+import com.paymentservice.dto.response.AdminHostPayableResponse;
+import com.paymentservice.dto.response.HostPayoutAccountResponse;
+import com.paymentservice.dto.request.MarkPayoutSettledRequest;
 import com.paymentservice.entity.Payment;
 import com.paymentservice.entity.PaymentStatus;
 import com.paymentservice.entity.Payout;
@@ -14,6 +17,8 @@ import com.paymentservice.repository.PaymentRepository;
 import com.paymentservice.repository.PayoutRepository;
 import com.paymentservice.repository.RefundRepository;
 import com.paymentservice.repository.TransactionRepository;
+import com.paymentservice.repository.client.UserClient;
+import com.paymentservice.exception.BusinessException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,6 +32,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
@@ -35,13 +41,66 @@ public class PaymentAdminService {
             PayoutStatus.PENDING_CHECKIN,
             PayoutStatus.SCHEDULED,
             PayoutStatus.PROCESSING,
-            PayoutStatus.RETRY
+            PayoutStatus.RETRY,
+            PayoutStatus.READY_FOR_SETTLEMENT,
+            PayoutStatus.ON_HOLD
     );
 
     private final PaymentRepository paymentRepository;
     private final TransactionRepository transactionRepository;
     private final RefundRepository refundRepository;
     private final PayoutRepository payoutRepository;
+    private final UserClient userClient;
+    private final ServiceTokenProvider serviceTokenProvider;
+
+    @Transactional(readOnly = true)
+    public List<AdminHostPayableResponse> getHostPayables(PayoutStatus status) {
+        List<Payout> payouts = status == null ? payoutRepository.findAll() : payoutRepository.findByStatus(status);
+        return payouts.stream()
+                .sorted(Comparator.comparing(Payout::getScheduledAt,
+                        Comparator.nullsLast(Comparator.reverseOrder())))
+                .map(this::toHostPayableResponse)
+                .toList();
+    }
+
+    @Transactional
+    public AdminHostPayableResponse markSettled(UUID payoutId, UUID adminId, MarkPayoutSettledRequest request) {
+        Payout payout = payoutRepository.findById(payoutId)
+                .orElseThrow(() -> BusinessException.notFound("Host payable not found"));
+        if (payout.getStatus() == PayoutStatus.SETTLED_EXTERNALLY) return toHostPayableResponse(payout);
+        if (payout.getStatus() != PayoutStatus.READY_FOR_SETTLEMENT) {
+            throw BusinessException.conflict("Host payable is not ready for settlement");
+        }
+        String bankReference = request.bankTransactionReference().trim();
+        if (payoutRepository.existsByBankTransactionReference(bankReference)) {
+            throw BusinessException.conflict("Bank transaction reference is already in use");
+        }
+        payout.setStatus(PayoutStatus.SETTLED_EXTERNALLY);
+        payout.setSettledBy(adminId);
+        payout.setProcessedAt(request.settledAt() == null ? LocalDateTime.now() : request.settledAt());
+        payout.setBankTransactionReference(bankReference);
+        payout.setSettlementNote(request.note());
+        return toHostPayableResponse(payoutRepository.save(payout));
+    }
+
+    private AdminHostPayableResponse toHostPayableResponse(Payout payout) {
+        HostPayoutAccountResponse account = payout.getPayoutAccountId() == null
+                ? userClient.getDefaultPayoutAccount(serviceTokenProvider.bearerToken(), payout.getHostId()).getData()
+                : userClient.getPayoutAccount(serviceTokenProvider.bearerToken(), payout.getPayoutAccountId()).getData();
+        return AdminHostPayableResponse.builder()
+                .id(payout.getPayoutId()).bookingId(payout.getBookingId()).paymentId(payout.getPaymentId())
+                .hostId(payout.getHostId()).payoutAccountId(payout.getPayoutAccountId())
+                .status(payout.getStatus().name()).hostAmount(payout.getHostEarnings())
+                .platformFee(payout.getPlatformFee()).currency(payout.getCurrency())
+                .eligibleAt(payout.getScheduledAt()).settledAt(payout.getProcessedAt())
+                .bankTransactionReference(payout.getBankTransactionReference())
+                .bankCode(account == null ? null : account.getBankCode())
+                .bankName(account == null ? null : account.getBankName())
+                .accountNumber(account == null ? null : account.getAccountNumber())
+                .accountNumberMasked(account == null ? null : account.getAccountNumberMasked())
+                .accountHolderName(account == null ? null : account.getAccountHolderName())
+                .build();
+    }
 
     @Transactional(readOnly = true)
     public AdminPaymentOverviewResponse getOverview() {
@@ -100,9 +159,10 @@ public class PaymentAdminService {
                         .status(payment.getStatus().name())
                         .amount(toMajorAmount(payment.getAmount()))
                         .currency(normalizeCurrency(payment.getCurrency()))
-                        .paymentMethod("Stripe")
+                        .paymentMethod(payment.getProvider() == null ? "UNKNOWN" : payment.getProvider())
                         .description("Booking #" + payment.getBookingId())
-                        .providerId(payment.getStripePaymentIntentId())
+                        .providerId(payment.getProviderTransactionId() != null
+                                ? payment.getProviderTransactionId() : payment.getMerchantTransactionRef())
                         .createdAt(firstPresent(payment.getSucceededAt(), payment.getUpdatedAt(), payment.getCreatedAt()))
                         .build())
                 .toList();
@@ -119,7 +179,7 @@ public class PaymentAdminService {
                         .currency(normalizeCurrency(payout.getCurrency()))
                         .paymentMethod(payout.getPayoutMethod())
                         .description("Payout for booking #" + payout.getBookingId())
-                        .providerId(payout.getStripeTransferId())
+                        .providerId(payout.getBankTransactionReference())
                         .createdAt(firstPresent(payout.getProcessedAt(), payout.getScheduledAt(), payout.getCreatedAt()))
                         .build())
                 .toList();
@@ -136,7 +196,7 @@ public class PaymentAdminService {
                             .status(refund.getStatus().name())
                             .amount(refund.getRefundAmount())
                             .currency(normalizeCurrency(original == null ? null : original.getCurrency()))
-                            .paymentMethod("Stripe")
+                            .paymentMethod("REFUND")
                             .description(original == null
                                     ? "Refund #" + refund.getRefundId()
                                     : "Refund for booking #" + original.getBookingId())

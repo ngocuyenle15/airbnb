@@ -7,9 +7,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
 
 @RestControllerAdvice
@@ -39,6 +41,24 @@ public class GlobalExceptionHandler {
         HttpStatus.BAD_REQUEST.value(),
         HttpStatus.BAD_REQUEST.getReasonPhrase(),
         message.isBlank() ? "Request validation failed" : message,
+        request));
+  }
+
+  @ExceptionHandler({
+      HttpMessageNotReadableException.class,
+      MethodArgumentTypeMismatchException.class
+  })
+  ResponseEntity<ApiErrorResponse> handleInvalidRequest(
+      Exception exception,
+      HttpServletRequest request) {
+    log.debug(
+        "Invalid activity request path={} exceptionType={}",
+        request.getRequestURI(),
+        exception.getClass().getName());
+    return ResponseEntity.badRequest().body(error(
+        HttpStatus.BAD_REQUEST.value(),
+        HttpStatus.BAD_REQUEST.getReasonPhrase(),
+        "Malformed or invalid request",
         request));
   }
 

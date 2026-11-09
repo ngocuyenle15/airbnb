@@ -8,6 +8,7 @@ import org.springframework.http.HttpStatusCode;
 public enum ErrorCode {
     UNCATEGORIZED_EXCEPTION(9999, "Uncategorized error", HttpStatus.INTERNAL_SERVER_ERROR),
     INVALID_KEY(1001, "Invalid message key", HttpStatus.BAD_REQUEST),
+    INVALID_REQUEST(1002, "Invalid request", HttpStatus.BAD_REQUEST),
 
     CATEGORY_NOT_FOUND(2701, "Wishlist collection not found", HttpStatus.NOT_FOUND),
     ITEM_NOT_FOUND(2702, "Wishlist item not found", HttpStatus.NOT_FOUND),
@@ -24,7 +25,8 @@ public enum ErrorCode {
     DESCRIPTION_TOO_LONG(2712, "Description is too long", HttpStatus.BAD_REQUEST),
     LISTING_ID_REQUIRED(2713, "Listing ID is required", HttpStatus.BAD_REQUEST),
     NOTE_TOO_LONG(2714, "Note is too long", HttpStatus.BAD_REQUEST),
-    CATEGORY_ID_REQUIRED(2715, "Target category ID is required", HttpStatus.BAD_REQUEST);
+    CATEGORY_ID_REQUIRED(2715, "Target category ID is required", HttpStatus.BAD_REQUEST),
+    LISTING_SERVICE_UNAVAILABLE(2716, "Listing service is temporarily unavailable", HttpStatus.SERVICE_UNAVAILABLE);
 
     ErrorCode(int code, String message, HttpStatusCode statusCode) {
         this.code = code;

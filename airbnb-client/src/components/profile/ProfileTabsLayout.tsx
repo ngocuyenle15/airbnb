@@ -2,6 +2,8 @@
 
 import { selectIsAuthenticated } from "@/features/auth/authSelectors";
 import useLoginModal from "@/hooks/userLoginModal";
+import { authStorage } from "@/lib/auth-storage";
+import { isJwtExpired } from "@/lib/jwt";
 import { cn } from "@/lib/utils";
 import type { RootState } from "@/store";
 import Link from "next/link";
@@ -27,6 +29,7 @@ export default function ProfileTabsLayout({
 	const isAuthenticated = useSelector(selectIsAuthenticated);
 	const token = useSelector((state: RootState) => state.auth.token);
 	const [checkedAuth, setCheckedAuth] = useState(false);
+	const [storageToken, setStorageToken] = useState<string | null>(null);
 
 	useEffect(() => {
 		if (isPublicProfilePage) {
@@ -34,10 +37,14 @@ export default function ProfileTabsLayout({
 			return;
 		}
 
-		const storedToken =
-			typeof window !== "undefined" ? localStorage.getItem("access_token") : null;
+		const storedToken = authStorage.getAccessToken();
+		setStorageToken(storedToken);
 
-		if (isAuthenticated || token || storedToken) {
+		if (
+			isAuthenticated ||
+			(token && !isJwtExpired(token)) ||
+			(storedToken && !isJwtExpired(storedToken))
+		) {
 			setCheckedAuth(true);
 			return;
 		}
@@ -51,7 +58,12 @@ export default function ProfileTabsLayout({
 		return <div className="mx-auto w-full max-w-7xl px-4 pb-14 pt-8 md:px-8">{children}</div>;
 	}
 
-	if (!checkedAuth || (!isAuthenticated && !token)) {
+	const hasValidSession =
+		isAuthenticated ||
+		Boolean(token && !isJwtExpired(token)) ||
+		Boolean(storageToken && !isJwtExpired(storageToken));
+
+	if (!checkedAuth || !hasValidSession) {
 		return null;
 	}
 

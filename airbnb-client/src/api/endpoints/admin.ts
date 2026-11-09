@@ -162,13 +162,6 @@ export interface AdminUserRecord {
   enabled?: boolean | null;
   roles?: string[];
   hostVerificationStatus?: string | null;
-  stripeAccountStatus?:
-    | "NONE"
-    | "PENDING"
-    | "ACTIVE"
-    | "RESTRICTED"
-    | string
-    | null;
   createdAt?: string | null;
   updatedAt?: string | null;
 }
@@ -261,6 +254,26 @@ export interface AdminTransactionRecord {
   description?: string | null;
   providerId?: string | null;
   createdAt?: string | null;
+}
+
+export interface AdminHostPayable {
+  id: string;
+  bookingId: string;
+  paymentId: string;
+  hostId: string;
+  payoutAccountId: string;
+  status: string;
+  hostAmount: number;
+  platformFee: number;
+  currency: string;
+  eligibleAt?: string | null;
+  settledAt?: string | null;
+  bankTransactionReference?: string | null;
+  bankCode?: string | null;
+  bankName?: string | null;
+  accountNumber?: string | null;
+  accountNumberMasked?: string | null;
+  accountHolderName?: string | null;
 }
 
 export interface AdminPaymentOverview {
@@ -357,6 +370,28 @@ export async function listAdminTransactions(
   return unwrap(
     await apiClient.get(
       `${prefix}/payments/admin/transactions`,
+      authConfig(token),
+    ),
+  );
+}
+
+export async function listAdminHostPayables(
+  token: string | null,
+): Promise<ApiResponse<AdminHostPayable[]>> {
+  return unwrap(
+    await apiClient.get(`${prefix}/payments/admin/host-payables`, authConfig(token)),
+  );
+}
+
+export async function markAdminHostPayableSettled(
+  token: string | null,
+  payoutId: string,
+  data: { bankTransactionReference: string; note?: string },
+): Promise<ApiResponse<AdminHostPayable>> {
+  return unwrap(
+    await apiClient.post(
+      `${prefix}/payments/admin/host-payables/${payoutId}/mark-settled`,
+      data,
       authConfig(token),
     ),
   );

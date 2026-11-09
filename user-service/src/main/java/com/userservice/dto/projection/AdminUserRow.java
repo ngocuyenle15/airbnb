@@ -1,6 +1,5 @@
 package com.userservice.dto.projection;
 
-import com.userservice.entity.StripeAccountStatus;
 import com.userservice.entity.UserRole;
 
 import java.time.LocalDateTime;
@@ -28,8 +27,6 @@ public interface AdminUserRow {
   UserRole getAccountRole();
 
   String getHostVerificationStatus();
-
-  StripeAccountStatus getStripeAccountStatus();
 
   LocalDateTime getCreatedAt();
 

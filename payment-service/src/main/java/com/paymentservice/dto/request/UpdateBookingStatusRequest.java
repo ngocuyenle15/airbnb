@@ -14,6 +14,6 @@ public class UpdateBookingStatusRequest {
     @NotNull(message = "Status không được để trống")
     private BookingStatus status;
 
-    // PaymentIntent ID từ Stripe để lưu vào booking
+    // Provider transaction reference stored with the booking.
     private String paymentIntentId;
 }

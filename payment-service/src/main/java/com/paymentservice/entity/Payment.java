@@ -17,8 +17,10 @@ import java.util.UUID;
 @AllArgsConstructor
 @Table(name = "payments", indexes = {
         @Index(name = "idx_payments_booking", columnList = "booking_id"),
-        @Index(name = "idx_payments_pi", columnList = "stripe_payment_intent_id"),
         @Index(name = "idx_payments_status", columnList = "status")
+}, uniqueConstraints = {
+        @UniqueConstraint(name = "uq_payments_guest_checkout_key",
+                columnNames = {"guest_id", "checkout_idempotency_key"})
 })
 public class Payment {
     @Id
@@ -38,17 +40,35 @@ public class Payment {
     @Column(name = "host_id")
     private UUID hostId;
 
-    @Column(name = "host_stripe_account_id")
-    private String hostStripeAccountId;
+    @Column(name = "provider", length = 30)
+    private String provider;
 
-    @Column(name = "stripe_payment_intent_id", nullable = false, unique = true)
-    private String stripePaymentIntentId;
+    @Column(name = "merchant_transaction_ref", unique = true)
+    private String merchantTransactionRef;
 
-    @Column(name = "stripe_charge_id")
-    private String stripeChargeId;
+    @Column(name = "checkout_idempotency_key")
+    private String checkoutIdempotencyKey;
 
-    @Column(name = "client_secret", nullable = false)
-    private String clientSecret;
+    @Column(name = "provider_transaction_id")
+    private String providerTransactionId;
+
+    @Column(name = "provider_bank_transaction_id")
+    private String providerBankTransactionId;
+
+    @Column(name = "provider_response_code", length = 20)
+    private String providerResponseCode;
+
+    @Column(name = "provider_transaction_status", length = 30)
+    private String providerTransactionStatus;
+
+    @Column(name = "payment_url", columnDefinition = "TEXT")
+    private String paymentUrl;
+
+    @Column(name = "expires_at")
+    private LocalDateTime expiresAt;
+
+    @Column(name = "provider_created_at")
+    private LocalDateTime providerCreatedAt;
 
     @Column(name = "amount", nullable = false)
     private Long amount;
@@ -75,9 +95,6 @@ public class Payment {
     @Column(name = "status", nullable = false)
     @Builder.Default
     private PaymentStatus status = PaymentStatus.PAYMENT_PENDING;
-
-    @Column(name = "stripe_event_id")
-    private String stripeEventId;
 
     @Column(name = "webhook_payload", columnDefinition = "TEXT")
     private String webhookPayload;
