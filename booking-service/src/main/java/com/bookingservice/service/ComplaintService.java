@@ -259,7 +259,7 @@ public class ComplaintService {
                 createRefund(jwt, booking, amount, "COMPLAINT_FULL_REFUND", "Complaint decision " + complaintId,
                         "COMPLAINT_DECISION", complaintId);
                 publishRefundCreated(booking, amount, "COMPLAINT_DECISION", complaintId);
-                if (booking.getStatus() == BookingStatus.CHECKED_IN) {
+                if (booking.getStatus() == BookingStatus.CHECKED_IN || isCheckedInForComplaint(booking, now)) {
                     booking.setStatus(BookingStatus.CANCELLED_BY_ADMIN);
                     booking.setCancelledAt(now);
                     booking.setCancellationReason("Admin complaint full refund: " + request.getAdminNote().trim());
@@ -417,13 +417,55 @@ public class ComplaintService {
     }
 
     private void validateComplaintCreationEligibility(Booking booking) {
-        if (booking.getStatus() != BookingStatus.CHECKED_IN) {
+        LocalDateTime now = LocalDateTime.now();
+        if (!isCheckedInForComplaint(booking, now)) {
             throw BusinessException.conflict("Complaint can be created only for checked-in bookings");
         }
-        if (booking.getCheckedInAt() == null
-                || booking.getCheckedInAt().plusHours(COMPLAINT_WINDOW_HOURS).isBefore(LocalDateTime.now())) {
+        LocalDateTime effectiveCheckedInAt = resolveEffectiveCheckedInAt(booking);
+        if (effectiveCheckedInAt == null
+                || effectiveCheckedInAt.plusHours(COMPLAINT_WINDOW_HOURS).isBefore(now)) {
             throw BusinessException.conflict("Complaint window has expired");
         }
+    }
+
+    private boolean isCheckedInForComplaint(Booking booking, LocalDateTime now) {
+        if (booking.getStatus() == BookingStatus.CHECKED_IN) {
+            return true;
+        }
+        if (booking.getStatus() != BookingStatus.CONFIRMED || booking.getPaidAt() == null) {
+            return false;
+        }
+        LocalDateTime scheduledCheckInAt = resolveScheduledCheckInAt(booking);
+        LocalDateTime scheduledCheckOutAt = resolveScheduledCheckOutAt(booking);
+        return scheduledCheckInAt != null
+                && scheduledCheckOutAt != null
+                && !now.isBefore(scheduledCheckInAt)
+                && now.isBefore(scheduledCheckOutAt);
+    }
+
+    private LocalDateTime resolveEffectiveCheckedInAt(Booking booking) {
+        if (booking.getCheckedInAt() != null) {
+            return booking.getCheckedInAt();
+        }
+        return resolveScheduledCheckInAt(booking);
+    }
+
+    private LocalDateTime resolveScheduledCheckInAt(Booking booking) {
+        if (booking.getScheduledCheckInAt() != null) {
+            return booking.getScheduledCheckInAt();
+        }
+        return booking.getCheckInDate() != null
+                ? booking.getCheckInDate().atTime(15, 0)
+                : null;
+    }
+
+    private LocalDateTime resolveScheduledCheckOutAt(Booking booking) {
+        if (booking.getScheduledCheckOutAt() != null) {
+            return booking.getScheduledCheckOutAt();
+        }
+        return booking.getCheckOutDate() != null
+                ? booking.getCheckOutDate().atTime(11, 0)
+                : null;
     }
 
     private BookingComplaint escalateComplaint(BookingComplaint complaint) {

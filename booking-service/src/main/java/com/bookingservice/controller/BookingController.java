@@ -105,7 +105,7 @@ public class BookingController {
                 .build());
     }
 
-    @PostMapping
+    @PostMapping({"", "/"})
     public ResponseEntity<CreateBookingResponse> createBooking(
             @Valid @RequestBody CreateBookingRequest request) {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
@@ -117,7 +117,7 @@ public class BookingController {
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
-    @GetMapping
+    @GetMapping({"", "/"})
     public List<BookingResponse> getMyBookings(
             @RequestParam(required = false) List<BookingStatus> statuses
     ) {
