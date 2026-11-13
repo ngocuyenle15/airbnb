@@ -275,6 +275,78 @@ class BookingFlowV2RulesTest {
                 .isInstanceOf(BusinessException.class);
     }
 
+    @Test
+    void hostReservationsAndAdminReservationsBindNonNullSentinelParameters() {
+        setCurrentJwt(HOST_ID.toString(), Map.of("roles", List.of("HOST")), "user_service");
+        when(bookingRepository.findReservationsForDashboard(
+                eq(HOST_ID),
+                eq(true),
+                eq(new UUID(0L, 0L)),
+                eq(false),
+                eq(List.of(BookingStatus.PENDING_PAYMENT)),
+                eq(false),
+                eq(LocalDate.of(1970, 1, 1)),
+                eq(false),
+                eq(LocalDate.of(9999, 12, 31)),
+                eq(false)
+        )).thenReturn(List.of());
+
+        var hostPage = bookingService.getHostReservations(null, null, null, null, null, 0, 8);
+        assertThat(hostPage.getContent()).isEmpty();
+
+        setCurrentJwt(HOST_ID.toString(), Map.of("roles", List.of("ADMIN")), "user_service");
+        when(bookingRepository.findAdminReservationsPage(
+                eq(List.of(BookingStatus.CONFIRMED)),
+                eq(true),
+                eq(LocalDate.of(2027, 1, 1)),
+                eq(true),
+                eq(LocalDate.of(9999, 12, 31)),
+                eq(false),
+                any()
+        )).thenReturn(new org.springframework.data.domain.PageImpl<>(List.of()));
+
+        var adminList = bookingService.getAdminReservations(
+                List.of(BookingStatus.CONFIRMED),
+                null,
+                LocalDate.of(2027, 1, 1),
+                null,
+                null,
+                null,
+                null,
+                null,
+                0,
+                25
+        );
+        assertThat(adminList).isEmpty();
+    }
+
+    @Test
+    void feignErrorDecoderPropagatesDownstream404FromApiResponsePayload() {
+        var decoder = new com.bookingservice.config.FeignConfig().feignErrorDecoder();
+        var request = feign.Request.create(
+                feign.Request.HttpMethod.GET,
+                "http://listing-service/listings/00000000-0000-0000-0000-000000000000",
+                Map.of(),
+                null,
+                java.nio.charset.StandardCharsets.UTF_8,
+                null
+        );
+        var response = feign.Response.builder()
+                .status(404)
+                .reason("Not Found")
+                .request(request)
+                .headers(Map.of())
+                .body("{\"success\":false,\"code\":2001,\"message\":\"Listing not found\"}", java.nio.charset.StandardCharsets.UTF_8)
+                .build();
+
+        Exception decoded = decoder.decode("ListingClient#getListingById(String,UUID)", response);
+        assertThat(decoded).isInstanceOf(BusinessException.class);
+        BusinessException businessEx = (BusinessException) decoded;
+        assertThat(businessEx.getStatus()).isEqualTo(org.springframework.http.HttpStatus.NOT_FOUND);
+        assertThat(businessEx.getErrorCode()).isEqualTo("NOT_FOUND");
+        assertThat(businessEx.getMessage()).isEqualTo("Listing not found");
+    }
+
     private void invokeTransition(BookingStatus from, BookingStatus to) {
         ReflectionTestUtils.invokeMethod(bookingService, "validateStatusTransition", from, to);
     }

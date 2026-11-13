@@ -145,6 +145,41 @@ class ComplaintAdminFlowV2RulesTest {
                 ComplaintStatus.ESCALATED_TO_ADMIN, pageable);
     }
 
+    @Test
+    void guestCanCreateComplaintForDerivedCheckedInConfirmedBookingWithin24Hours() {
+        setJwt(GUEST_ID, "GUEST");
+        Booking booking = Booking.builder()
+                .bookingId(BOOKING_ID)
+                .guestId(GUEST_ID)
+                .hostId(HOST_ID)
+                .listingId(LISTING_ID)
+                .status(BookingStatus.CONFIRMED)
+                .paidAt(java.time.LocalDateTime.now().minusHours(3))
+                .checkInDate(java.time.LocalDate.now())
+                .checkOutDate(java.time.LocalDate.now().plusDays(2))
+                .scheduledCheckInAt(java.time.LocalDateTime.now().minusHours(2))
+                .scheduledCheckOutAt(java.time.LocalDateTime.now().plusDays(2))
+                .totalPrice(300)
+                .currency("USD")
+                .build();
+        when(bookingRepository.findByIdForUpdate(BOOKING_ID)).thenReturn(Optional.of(booking));
+        when(complaintRepository.existsByBookingIdAndStatusIn(any(), any())).thenReturn(false);
+        when(complaintRepository.save(any(BookingComplaint.class))).thenAnswer(invocation -> {
+            BookingComplaint complaint = invocation.getArgument(0);
+            complaint.setComplaintId(UUID.randomUUID());
+            return complaint;
+        });
+
+        CreateComplaintRequest request = new CreateComplaintRequest();
+        request.setType(ComplaintType.MISSING_AMENITY);
+        request.setDescription("Wifi is not working after check-in");
+
+        var response = complaintService.createComplaint(BOOKING_ID, request);
+
+        assertThat(response.getStatus()).isEqualTo(ComplaintStatus.WAITING_HOST_RESPONSE);
+        assertThat(response.getType()).isEqualTo(ComplaintType.MISSING_AMENITY);
+    }
+
     private Booking checkedInBooking() {
         return Booking.builder()
                 .bookingId(BOOKING_ID)

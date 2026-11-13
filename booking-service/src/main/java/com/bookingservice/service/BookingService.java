@@ -80,6 +80,9 @@ public class BookingService {
     private static final int HOST_CANCELLATION_QUOTE_TTL_MINUTES = 10;
     private static final LocalTime DEFAULT_CHECK_IN_TIME = LocalTime.of(15, 0);
     private static final LocalTime DEFAULT_CHECK_OUT_TIME = LocalTime.of(11, 0);
+    private static final UUID ZERO_UUID = new UUID(0L, 0L);
+    private static final LocalDate MIN_QUERY_DATE = LocalDate.of(1970, 1, 1);
+    private static final LocalDate MAX_QUERY_DATE = LocalDate.of(9999, 12, 31);
 
     private final BookingRepository bookingRepository;
     private final BookingCancellationQuoteRepository cancellationQuoteRepository;
@@ -181,37 +184,50 @@ public class BookingService {
         List<BookingStatus> queryStatuses = hasStatuses ? statuses : List.of(BookingStatus.PENDING_PAYMENT);
         int safeSize = Math.max(1, Math.min(size, 200));
         int safePage = Math.max(0, page);
-        List<Booking> pageBookings;
+        String bearerToken = "Bearer " + jwt.getTokenValue();
 
         if (hasAdminTextFilters(search, guest, host, listing, bookingCode)) {
             List<Booking> bookings = bookingRepository.findReservationsForDashboard(
-                    null,
-                    null,
+                    ZERO_UUID,
+                    false,
+                    ZERO_UUID,
                     false,
                     queryStatuses,
                     hasStatuses,
-                    checkInFrom,
-                    checkInTo
+                    checkInFrom != null ? checkInFrom : MIN_QUERY_DATE,
+                    checkInFrom != null,
+                    checkInTo != null ? checkInTo : MAX_QUERY_DATE,
+                    checkInTo != null
             );
 
-            List<Booking> filtered = bookings.stream()
-                    .filter(booking -> matchesAdminReservationFilters(booking, search, guest, host, listing, bookingCode))
+            Map<UUID, ListingResponse> listingMap = fetchListingsForBookings(bearerToken, bookings);
+            Map<UUID, PublicUserResponse> userMap = fetchUsersForAdminReservations(bookings);
+
+            List<AdminReservationSummaryResponse> filtered = bookings.stream()
+                    .map(booking -> mapToAdminReservationSummary(
+                            booking,
+                            listingMap.get(booking.getListingId()),
+                            userMap.get(booking.getGuestId()),
+                            userMap.get(booking.getHostId())
+                    ))
+                    .filter(summary -> matchesAdminReservationFilters(summary, search, guest, host, listing, bookingCode))
                     .toList();
 
             int fromIndex = Math.min(safePage * safeSize, filtered.size());
             int toIndex = Math.min(fromIndex + safeSize, filtered.size());
-            pageBookings = filtered.subList(fromIndex, toIndex);
-        } else {
-            pageBookings = bookingRepository.findAdminReservationsPage(
-                    queryStatuses,
-                    hasStatuses,
-                    checkInFrom,
-                    checkInTo,
-                    PageRequest.of(safePage, safeSize)
-            ).getContent();
+            return filtered.subList(fromIndex, toIndex);
         }
 
-        String bearerToken = "Bearer " + jwt.getTokenValue();
+        List<Booking> pageBookings = bookingRepository.findAdminReservationsPage(
+                queryStatuses,
+                hasStatuses,
+                checkInFrom != null ? checkInFrom : MIN_QUERY_DATE,
+                checkInFrom != null,
+                checkInTo != null ? checkInTo : MAX_QUERY_DATE,
+                checkInTo != null,
+                PageRequest.of(safePage, safeSize)
+        ).getContent();
+
         Map<UUID, ListingResponse> listingMap = fetchListingsForBookings(bearerToken, pageBookings);
         Map<UUID, PublicUserResponse> userMap = fetchUsersForAdminReservations(pageBookings);
 
@@ -246,33 +262,44 @@ public class BookingService {
 
         Booking booking = bookingRepository.findById(bookingId)
                 .orElseThrow(() -> BusinessException.notFound("Reservation not found"));
-        return mapToAdminReservationDetail(booking);
+        ListingResponse listing = fetchListingSafely("Bearer " + jwt.getTokenValue(), booking.getListingId());
+        PublicUserResponse guest = fetchGuestProfile(booking.getGuestId());
+        PublicUserResponse host = fetchHostProfile(booking.getHostId());
+        UUID complaintId = complaintRepository.findByBookingIdOrderByCreatedAtDesc(booking.getBookingId())
+                .stream()
+                .findFirst()
+                .map(com.bookingservice.entity.BookingComplaint::getComplaintId)
+                .orElse(null);
+        return mapToAdminReservationDetail(booking, listing, guest, host, complaintId);
     }
 
     private boolean matchesAdminReservationFilters(
-            Booking booking,
+            AdminReservationSummaryResponse summary,
             String search,
             String guest,
             String host,
             String listing,
             String bookingCode
     ) {
-        return matchesAny(booking, search)
-                && matchesValue(booking.getGuestId(), guest)
-                && matchesValue(booking.getHostId(), host)
-                && matchesValue(booking.getListingId(), listing)
-                && matchesText(reservationCode(booking), bookingCode);
+        return matchesAny(summary, search)
+                && (matchesValue(summary.getGuestId(), guest) || matchesText(summary.getGuestName(), guest))
+                && (matchesValue(summary.getHostId(), host) || matchesText(summary.getHostName(), host))
+                && (matchesValue(summary.getListingId(), listing) || matchesText(summary.getListingTitle(), listing))
+                && matchesText(summary.getReservationCode(), bookingCode);
     }
 
-    private boolean matchesAny(Booking booking, String search) {
+    private boolean matchesAny(AdminReservationSummaryResponse summary, String search) {
         if (search == null || search.isBlank()) {
             return true;
         }
-        return matchesText(booking.getBookingId().toString(), search)
-                || matchesText(reservationCode(booking), search)
-                || matchesValue(booking.getListingId(), search)
-                || matchesValue(booking.getGuestId(), search)
-                || matchesValue(booking.getHostId(), search);
+        return matchesValue(summary.getBookingId(), search)
+                || matchesText(summary.getReservationCode(), search)
+                || matchesValue(summary.getListingId(), search)
+                || matchesText(summary.getListingTitle(), search)
+                || matchesValue(summary.getGuestId(), search)
+                || matchesText(summary.getGuestName(), search)
+                || matchesValue(summary.getHostId(), search)
+                || matchesText(summary.getHostName(), search);
     }
 
     private boolean matchesValue(UUID value, String query) {
@@ -339,7 +366,25 @@ public class BookingService {
         }
     }
 
-    private AdminReservationDetailResponse mapToAdminReservationDetail(Booking booking) {
+    private ListingResponse fetchListingSafely(String bearerToken, UUID listingId) {
+        if (listingId == null) {
+            return null;
+        }
+        try {
+            return listingClient.getListingById(bearerToken, listingId).getData();
+        } catch (RuntimeException ex) {
+            log.warn("Failed to fetch listing {} for admin reservation detail", listingId, ex);
+            return null;
+        }
+    }
+
+    private AdminReservationDetailResponse mapToAdminReservationDetail(
+            Booking booking,
+            ListingResponse listing,
+            PublicUserResponse guest,
+            PublicUserResponse host,
+            UUID complaintId
+    ) {
         return AdminReservationDetailResponse.builder()
                 .bookingId(booking.getBookingId())
                 .reservationCode(reservationCode(booking))
@@ -355,12 +400,20 @@ public class BookingService {
                 .currency(booking.getCurrency())
                 .guest(AdminReservationDetailResponse.PartySummary.builder()
                         .id(booking.getGuestId())
+                        .name(guest != null ? guest.getFullName() : null)
+                        .avatarUrl(guest != null ? guest.getAvatarUrl() : null)
                         .build())
                 .host(AdminReservationDetailResponse.PartySummary.builder()
                         .id(booking.getHostId())
+                        .name(host != null ? host.getFullName() : null)
+                        .avatarUrl(host != null ? host.getAvatarUrl() : null)
                         .build())
                 .listing(AdminReservationDetailResponse.ListingSummary.builder()
                         .id(booking.getListingId())
+                        .title(listing != null ? listing.getTitle() : null)
+                        .city(listing != null ? listing.getCity() : null)
+                        .country(listing != null ? listing.getCountry() : null)
+                        .status(listing != null && listing.getStatus() != null ? listing.getStatus().name() : null)
                         .build())
                 .payment(AdminReservationDetailResponse.PaymentSummary.builder()
                         .paymentIntentId(booking.getPaymentIntentId())
@@ -375,6 +428,7 @@ public class BookingService {
                         timelineItem("check-in", "Check-in date", "Expected start of stay.", booking.getCheckInDate().atStartOfDay()),
                         timelineItem("check-out", "Check-out date", "Expected end of stay.", booking.getCheckOutDate().atStartOfDay())
                 ))
+                .complaintId(complaintId)
                 .build();
     }
 
@@ -1401,13 +1455,16 @@ public class BookingService {
 
         UUID queryHostId = listingId != null && admin ? null : currentUserId;
         List<Booking> scopeBookings = bookingRepository.findReservationsForDashboard(
-                queryHostId,
-                listingId,
+                queryHostId != null ? queryHostId : ZERO_UUID,
+                queryHostId != null,
+                listingId != null ? listingId : ZERO_UUID,
                 listingId != null,
                 List.of(BookingStatus.PENDING_PAYMENT),
                 false,
-                dateFrom,
-                dateTo);
+                dateFrom != null ? dateFrom : MIN_QUERY_DATE,
+                dateFrom != null,
+                dateTo != null ? dateTo : MAX_QUERY_DATE,
+                dateTo != null);
 
         if (scopeBookings.isEmpty()) {
             if (listingId != null) {

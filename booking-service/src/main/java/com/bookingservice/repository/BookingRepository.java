@@ -189,35 +189,40 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
 
     @Query("""
             SELECT b FROM Booking b
-            WHERE (:hostId IS NULL OR b.hostId = :hostId)
+            WHERE (:hasHostId = false OR b.hostId = :hostId)
             AND (:hasListingId = false OR b.listingId = :listingId)
             AND (:hasStatuses = false OR b.status IN :statuses)
-            AND (:dateFrom IS NULL OR b.checkOutDate >= :dateFrom)
-            AND (:dateTo IS NULL OR b.checkInDate <= :dateTo)
+            AND (:hasDateFrom = false OR b.checkOutDate >= :dateFrom)
+            AND (:hasDateTo = false OR b.checkInDate <= :dateTo)
             ORDER BY b.checkInDate DESC, b.createdAt DESC
             """)
     List<Booking> findReservationsForDashboard(
             @Param("hostId") UUID hostId,
+            @Param("hasHostId") boolean hasHostId,
             @Param("listingId") UUID listingId,
             @Param("hasListingId") boolean hasListingId,
             @Param("statuses") List<BookingStatus> statuses,
             @Param("hasStatuses") boolean hasStatuses,
             @Param("dateFrom") LocalDate dateFrom,
-            @Param("dateTo") LocalDate dateTo
+            @Param("hasDateFrom") boolean hasDateFrom,
+            @Param("dateTo") LocalDate dateTo,
+            @Param("hasDateTo") boolean hasDateTo
     );
 
     @Query("""
             SELECT b FROM Booking b
             WHERE (:hasStatuses = false OR b.status IN :statuses)
-            AND (:dateFrom IS NULL OR b.checkOutDate >= :dateFrom)
-            AND (:dateTo IS NULL OR b.checkInDate <= :dateTo)
+            AND (:hasDateFrom = false OR b.checkOutDate >= :dateFrom)
+            AND (:hasDateTo = false OR b.checkInDate <= :dateTo)
             ORDER BY b.checkInDate DESC, b.createdAt DESC
             """)
     Page<Booking> findAdminReservationsPage(
             @Param("statuses") List<BookingStatus> statuses,
             @Param("hasStatuses") boolean hasStatuses,
             @Param("dateFrom") LocalDate dateFrom,
+            @Param("hasDateFrom") boolean hasDateFrom,
             @Param("dateTo") LocalDate dateTo,
+            @Param("hasDateTo") boolean hasDateTo,
             Pageable pageable
     );
 }

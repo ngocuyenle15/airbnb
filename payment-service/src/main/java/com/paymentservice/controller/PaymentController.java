@@ -36,7 +36,7 @@ public class PaymentController {
     @PostMapping("/checkout")
     public ResponseEntity<CheckoutResponse> checkout(
             @Valid @RequestBody CheckoutRequest request,
-            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+                @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             HttpServletRequest servletRequest
     ) {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
