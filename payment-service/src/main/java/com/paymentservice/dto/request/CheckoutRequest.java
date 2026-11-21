@@ -42,7 +42,7 @@ public class CheckoutRequest {
      * Currency code used by the configured payment provider.
      */
     @Builder.Default
-    private String currency = "usd";
+    private String currency = "VND";
 
     // --- Tùy chọn ---
     @Min(1) @Max(20)

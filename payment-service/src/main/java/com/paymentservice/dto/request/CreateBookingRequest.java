@@ -28,7 +28,7 @@ public class CreateBookingRequest {
 
     @Pattern(regexp = "USD|VND|EUR", message = "Currency phải là USD, VND hoặc EUR")
     @Builder.Default
-    private String currency = "USD";
+    private String currency = "VND";
 
     @Min(1) @Max(20)
     @Builder.Default

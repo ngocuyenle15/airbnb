@@ -1,5 +1,7 @@
 package com.paymentservice.config;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.paymentservice.exception.BusinessException;
 import com.paymentservice.exception.ErrorResponse;
@@ -18,28 +20,40 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.time.Instant;
 import java.util.concurrent.TimeUnit;
 
 @Configuration
 @Slf4j
 public class FeignConfig {
-    private final ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
+    private final ObjectMapper objectMapper = new ObjectMapper()
+            .findAndRegisterModules()
+            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
 
-    @Value("${feign.client.config.default.connect-timeout-seconds:1}")
+    @Value("${feign.client.config.default.connect-timeout-seconds:3}")
     private long connectTimeoutSeconds;
 
-    @Value("${feign.client.config.default.read-timeout-seconds:10}")
+    @Value("${feign.client.config.default.read-timeout-seconds:15}")
     private long readTimeoutSeconds;
 
     @Bean
     public RequestInterceptor requestInterceptor() {
         return requestTemplate -> {
+            if (requestTemplate.url().contains("/protocol/openid-connect/token")) {
+                return;
+            }
+            boolean hasAuthHeader = requestTemplate.headers().keySet().stream()
+                    .anyMatch(key -> key.equalsIgnoreCase("Authorization"));
+            if (hasAuthHeader) {
+                return;
+            }
+
             ServletRequestAttributes attrs =
                     (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
 
             if (attrs != null) {
                 String token = attrs.getRequest().getHeader("Authorization");
-                if (token != null) {
+                if (token != null && !token.isBlank()) {
                     requestTemplate.header("Authorization", token);
                 }
             }
@@ -49,11 +63,17 @@ public class FeignConfig {
     @Bean
     public ErrorDecoder feignErrorDecoder() {
         return (methodKey, response) -> {
-            ErrorResponse error = readErrorResponse(response);
             HttpStatus status = resolveStatus(response.status());
+            ErrorResponse error = readErrorResponse(response, status);
 
-            if (error != null && status != null && status.is4xxClientError()) {
-                return new BusinessException(status, error.errorCode(), error.message());
+            if (status != null && status.is4xxClientError()) {
+                String errorCode = error != null && error.errorCode() != null && !error.errorCode().isBlank()
+                        ? error.errorCode()
+                        : defaultErrorCode(status);
+                String message = error != null && error.message() != null && !error.message().isBlank()
+                        ? error.message()
+                        : status.getReasonPhrase();
+                return new BusinessException(status, errorCode, message);
             }
 
             log.error("Downstream service failure methodKey={} status={} message={}",
@@ -72,16 +92,56 @@ public class FeignConfig {
         return Retryer.NEVER_RETRY;
     }
 
-    private ErrorResponse readErrorResponse(Response response) {
+    private ErrorResponse readErrorResponse(Response response, HttpStatus status) {
         if (response.body() == null) {
             return null;
         }
         try (InputStream inputStream = response.body().asInputStream()) {
-            return objectMapper.readValue(inputStream, ErrorResponse.class);
+            JsonNode root = objectMapper.readTree(inputStream);
+            if (root == null || root.isNull()) {
+                return null;
+            }
+            String message = textOrNull(root, "message");
+            if (message == null) {
+                message = textOrNull(root, "error_description");
+            }
+            String errorCode = textOrNull(root, "errorCode");
+            if (errorCode == null && status != null) {
+                errorCode = defaultErrorCode(status);
+            }
+            String path = textOrNull(root, "path");
+            return new ErrorResponse(
+                    message,
+                    errorCode,
+                    response.status(),
+                    path,
+                    Instant.now()
+            );
         } catch (IOException exception) {
             log.warn("Failed to parse downstream error response status={}", response.status(), exception);
             return null;
         }
+    }
+
+    private String textOrNull(JsonNode node, String fieldName) {
+        JsonNode field = node.get(fieldName);
+        if (field == null || field.isNull()) {
+            return null;
+        }
+        String text = field.asText();
+        return text == null || text.isBlank() ? null : text;
+    }
+
+    private String defaultErrorCode(HttpStatus status) {
+        return switch (status) {
+            case BAD_REQUEST -> "INVALID_REQUEST";
+            case UNAUTHORIZED -> "UNAUTHENTICATED";
+            case FORBIDDEN -> "FORBIDDEN";
+            case NOT_FOUND -> "NOT_FOUND";
+            case CONFLICT -> "CONFLICT";
+            case UNPROCESSABLE_ENTITY -> "BUSINESS_RULE_VIOLATION";
+            default -> "HTTP_ERROR";
+        };
     }
 
     private HttpStatus resolveStatus(int statusCode) {

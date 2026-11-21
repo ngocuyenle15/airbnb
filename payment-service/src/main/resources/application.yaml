@@ -82,7 +82,7 @@ vnpay:
   hash-secret: ${VNPAY_HASH_SECRET}
   pay-url: ${VNPAY_PAY_URL:https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}
   api-url: ${VNPAY_API_URL:https://sandbox.vnpayment.vn/merchant_webapi/api/transaction}
-  return-url: ${VNPAY_RETURN_URL:http://localhost:8087/payments/vnpay/return}
+  return-url: ${VNPAY_RETURN_URL:https://swept-crusher-faucet.ngrok-free.dev/payments/vnpay/return}
   frontend-result-url: ${VNPAY_FRONTEND_RESULT_URL:http://localhost:3000/payment/result}
   version: ${VNPAY_VERSION:2.1.0}
 
