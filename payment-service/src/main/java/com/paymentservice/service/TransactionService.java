@@ -35,6 +35,7 @@ public class TransactionService {
     /**
      * Process payment
      */
+    @CacheEvict(cacheNames = {"transaction", "bookingTransactions", "userPaymentTransactions", "userPayoutTransactions"}, allEntries = true)
     public TransactionResponse processPayment(ProcessPaymentRequest request) {
         log.info("Processing payment for booking: {}", request.getBookingId());
 

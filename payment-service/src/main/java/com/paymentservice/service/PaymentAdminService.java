@@ -20,6 +20,7 @@ import com.paymentservice.repository.TransactionRepository;
 import com.paymentservice.repository.client.UserClient;
 import com.paymentservice.exception.BusinessException;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,6 +37,7 @@ import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class PaymentAdminService {
     private static final List<PayoutStatus> PENDING_PAYOUT_STATUSES = List.of(
             PayoutStatus.PENDING_CHECKIN,
@@ -84,9 +86,7 @@ public class PaymentAdminService {
     }
 
     private AdminHostPayableResponse toHostPayableResponse(Payout payout) {
-        HostPayoutAccountResponse account = payout.getPayoutAccountId() == null
-                ? userClient.getDefaultPayoutAccount(serviceTokenProvider.bearerToken(), payout.getHostId()).getData()
-                : userClient.getPayoutAccount(serviceTokenProvider.bearerToken(), payout.getPayoutAccountId()).getData();
+        HostPayoutAccountResponse account = resolvePayoutAccount(payout);
         return AdminHostPayableResponse.builder()
                 .id(payout.getPayoutId()).bookingId(payout.getBookingId()).paymentId(payout.getPaymentId())
                 .hostId(payout.getHostId()).payoutAccountId(payout.getPayoutAccountId())
@@ -100,6 +100,19 @@ public class PaymentAdminService {
                 .accountNumberMasked(account == null ? null : account.getAccountNumberMasked())
                 .accountHolderName(account == null ? null : account.getAccountHolderName())
                 .build();
+    }
+
+    private HostPayoutAccountResponse resolvePayoutAccount(Payout payout) {
+        try {
+            var response = payout.getPayoutAccountId() == null
+                    ? userClient.getDefaultPayoutAccount(serviceTokenProvider.bearerToken(), payout.getHostId())
+                    : userClient.getPayoutAccount(serviceTokenProvider.bearerToken(), payout.getPayoutAccountId());
+            return response == null ? null : response.getData();
+        } catch (Exception ex) {
+            log.warn("Could not resolve host payout account for payoutId={} hostId={} payoutAccountId={}",
+                    payout.getPayoutId(), payout.getHostId(), payout.getPayoutAccountId(), ex);
+            return null;
+        }
     }
 
     @Transactional(readOnly = true)
@@ -283,7 +296,8 @@ public class PaymentAdminService {
                 });
 
         payouts.stream()
-                .filter(payout -> payout.getStatus() == PayoutStatus.COMPLETED)
+                .filter(payout -> payout.getStatus() == PayoutStatus.COMPLETED
+                        || payout.getStatus() == PayoutStatus.SETTLED_EXTERNALLY)
                 .forEach(payout -> {
                     LocalDate date = toDate(payout.getProcessedAt(), payout.getCreatedAt());
                     FlowAccumulator bucket = byDate.get(date);

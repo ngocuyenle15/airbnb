@@ -20,6 +20,7 @@ import com.paymentservice.repository.RefundRepository;
 import com.paymentservice.repository.TransactionRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -45,6 +46,7 @@ public class RefundService {
     private final VnpayService vnpayService;
 
     @Transactional
+    @CacheEvict(cacheNames = {"transaction", "bookingTransactions", "userPaymentTransactions", "userPayoutTransactions"}, allEntries = true)
     public void reconcileVnpayRefunds() {
         refundRepository.findByStatus(RefundStatus.PROCESSING).forEach(refund -> {
             Transaction original = refund.getOriginalTransaction();
@@ -106,10 +108,14 @@ public class RefundService {
         payment.setStatus(PaymentStatus.REFUND_FAILED);
         paymentRepository.save(payment);
         refundRepository.save(refund);
+        eventPublisher.refundFailed(payment.getBookingId().toString(), new RefundFailedEvent(
+                refund.getRefundId(), payment.getBookingId(), payment.getId(),
+                refund.getRefundAmount().longValue(), payment.getCurrency(), reason, LocalDateTime.now()));
         publishRefundNotification("REFUND_FAILED", payment, refund, refund.getRefundAmount().longValue(), reason);
     }
 
     @Transactional
+    @CacheEvict(cacheNames = {"transaction", "bookingTransactions", "userPaymentTransactions", "userPayoutTransactions"}, allEntries = true)
     public RefundResponse processBookingRefund(UUID bookingId, BookingRefundRequest request) {
         Transaction originalTransaction = transactionRepository.findByBookingId(bookingId).stream()
                 .filter(transaction -> "PAYMENT".equals(transaction.getTransactionType()))
@@ -222,6 +228,9 @@ public class RefundService {
                 refundTransaction.setStatus(RefundStatus.FAILED.name());
                 refundTransaction.setFailureReason(reason);
                 payment.setStatus(PaymentStatus.REFUND_FAILED);
+                eventPublisher.refundFailed(payment.getBookingId().toString(), new RefundFailedEvent(
+                        refund.getRefundId(), payment.getBookingId(), payment.getId(), refundAmount,
+                        payment.getCurrency(), reason, LocalDateTime.now()));
                 publishRefundNotification("REFUND_FAILED", payment, refund, refundAmount, reason);
             } else {
                 String transactionStatus = String.valueOf(

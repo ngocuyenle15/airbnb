@@ -6,6 +6,7 @@ import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -44,10 +45,14 @@ public class GlobalExceptionHandler {
             ConstraintViolationException.class,
             MissingServletRequestParameterException.class,
             MethodArgumentTypeMismatchException.class,
+            HttpMessageNotReadableException.class,
             IllegalArgumentException.class
     })
     public ResponseEntity<ErrorResponse> handleBadRequest(Exception exception, HttpServletRequest request) {
-        return build(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", safeMessage(exception, "Invalid request"), request);
+        String message = exception instanceof HttpMessageNotReadableException
+                ? "Malformed or invalid request body"
+                : safeMessage(exception, "Invalid request");
+        return build(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", message, request);
     }
 
     @ExceptionHandler(AuthenticationException.class)

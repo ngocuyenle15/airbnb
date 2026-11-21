@@ -11,16 +11,16 @@ import java.util.UUID;
 
 @FeignClient(name = "booking-service", path = "/bookings")
 public interface BookingClient {
-    @PostMapping(value = "/")
-    CreateBookingResponse createBooking(@RequestHeader("authorization") String token,
+    @PostMapping
+    CreateBookingResponse createBooking(@RequestHeader("Authorization") String token,
                                         @RequestBody CreateBookingRequest request);
 
     @PostMapping(value = "/{id}/status")
-    BookingResponse updateBookingStatus (@RequestHeader("authorization") String token,
+    BookingResponse updateBookingStatus (@RequestHeader("Authorization") String token,
                                          @PathVariable UUID id,
                                          @RequestBody UpdateBookingStatusRequest request);
 
     @GetMapping(value = "/{id}")
-    BookingResponse getBooking(@RequestHeader("authorization") String token,
+    BookingResponse getBooking(@RequestHeader("Authorization") String token,
                                @PathVariable UUID id);
 }

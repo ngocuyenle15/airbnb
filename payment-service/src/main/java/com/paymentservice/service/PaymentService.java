@@ -25,6 +25,7 @@ import com.paymentservice.repository.client.BookingClient;
 import com.paymentservice.repository.client.UserClient;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -33,6 +34,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
@@ -71,6 +73,10 @@ public class PaymentService {
         }
 
         CreateBookingRequest bookingRequest = bookingMapper.toCreateBookingRequest(request);
+        String normalizedCurrency = request.getCurrency() == null || request.getCurrency().isBlank()
+                ? "VND"
+                : request.getCurrency().trim().toUpperCase(Locale.ROOT);
+        bookingRequest.setCurrency(normalizedCurrency);
         CreateBookingResponse booking = bookingServiceClient.createBooking(
                 "Bearer " + jwt.getTokenValue(), bookingRequest);
         UUID bookingId = booking.getBookingId();
@@ -162,6 +168,7 @@ public class PaymentService {
     }
 
     @Transactional
+    @CacheEvict(cacheNames = {"transaction", "bookingTransactions", "userPaymentTransactions", "userPayoutTransactions"}, allEntries = true)
     public Map<String, String> handleVnpayIpn(Map<String, String> params) {
         if (!vnpayService.verify(params)) {
             return Map.of("RspCode", "97", "Message", "Invalid checksum");

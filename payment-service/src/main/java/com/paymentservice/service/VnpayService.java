@@ -88,7 +88,7 @@ public class VnpayService {
         body.put("vnp_TmnCode", config.getTmnCode());
         body.put("vnp_TransactionType", transactionType);
         body.put("vnp_TxnRef", transactionRef);
-        body.put("vnp_Amount", Math.multiplyExact(amount, 100L));
+        body.put("vnp_Amount", String.valueOf(Math.multiplyExact(amount, 100L)));
         body.put("vnp_TransactionNo", providerId);
         body.put("vnp_TransactionDate", transactionDate);
         body.put("vnp_CreateBy", createdBy);
