@@ -1,9 +1,9 @@
-"use client"
+"use client";
 
-import { cn } from '@/lib/utils';
-import { MenuIcon } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
-import Dropdown from '../modals/dropdown';
+import { cn } from "@/lib/utils";
+import { MenuIcon } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import Dropdown from "../modals/dropdown";
 
 function UserMenu({ buttonClassName }: { buttonClassName?: string }) {
   const [open, setOpen] = useState(false);
@@ -12,18 +12,18 @@ function UserMenu({ buttonClassName }: { buttonClassName?: string }) {
   useEffect(() => {
     const handler = (event: MouseEvent) => {
       if (!ref.current?.contains(event.target as Node)) {
-        setOpen(false)
+        setOpen(false);
       }
-    }
+    };
 
-    document.addEventListener("mousedown", handler)
+    document.addEventListener("mousedown", handler);
 
     return () => {
-      document.removeEventListener("mousedown", handler)
-    }
-  }, [])
+      document.removeEventListener("mousedown", handler);
+    };
+  }, []);
 
-  const toggle = () => setOpen((prev) => !prev)
+  const toggle = () => setOpen((prev) => !prev);
 
   return (
     <div ref={ref} className="relative">
@@ -41,7 +41,7 @@ function UserMenu({ buttonClassName }: { buttonClassName?: string }) {
         </div>
       )}
     </div>
-  )
+  );
 }
 
-export default UserMenu
+export default UserMenu;

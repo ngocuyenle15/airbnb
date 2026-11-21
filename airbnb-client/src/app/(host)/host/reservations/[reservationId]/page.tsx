@@ -388,9 +388,7 @@ function paymentStatusMeta(reservation: HostReservationDetailResponse) {
     )
   ) {
     return {
-      label:
-        reservation.payment?.paymentStatus?.replaceAll("_", " ") ||
-        "Paid",
+      label: reservation.payment?.paymentStatus?.replaceAll("_", " ") || "Paid",
       className: "border-[#dddddd] bg-white text-[#222222]",
     };
   }
@@ -462,7 +460,8 @@ function timelineSteps(reservation: HostReservationDetailResponse) {
       value: cancelled
         ? formatDateTime(reservation.cancelledAt)
         : formatDateTime(checkOutAt.toISOString()),
-      done: cancelled || now >= checkOutAt || reservation.status === "COMPLETED",
+      done:
+        cancelled || now >= checkOutAt || reservation.status === "COMPLETED",
       danger: cancelled,
     },
   ];
@@ -784,9 +783,7 @@ export default function HostReservationDetailPage() {
     ];
   }, [reservation]);
 
-  const loadHostCancellationQuote = async (
-    reasonCode = cancelReasonCode,
-  ) => {
+  const loadHostCancellationQuote = async (reasonCode = cancelReasonCode) => {
     if (!token || !reservation) return;
 
     try {
@@ -852,9 +849,7 @@ export default function HostReservationDetailPage() {
       setCancellationQuote(null);
     } catch (err) {
       setReservation(previousReservation);
-      setQuoteError(
-        getApiErrorMessage(err) ?? "Unable to cancel reservation.",
-      );
+      setQuoteError(getApiErrorMessage(err) ?? "Unable to cancel reservation.");
     } finally {
       setSavingStatus(null);
       setCancelSubmitting(false);
@@ -1360,9 +1355,7 @@ export default function HostReservationDetailPage() {
                   </span>
                 </div>
                 <div className="border-t border-[#dddddd] pt-3">
-                  <p className="font-medium text-[#222222]">
-                    Threshold result
-                  </p>
+                  <p className="font-medium text-[#222222]">Threshold result</p>
                   <p className="mt-1 text-[#6a6a6a]">
                     Listing penalties in 90 days:{" "}
                     {
@@ -1381,8 +1374,7 @@ export default function HostReservationDetailPage() {
                       This listing will be suspended for 7 days.
                     </p>
                   ) : null}
-                  {cancellationQuote.thresholdResult
-                    .willMarkHostAdminReview ? (
+                  {cancellationQuote.thresholdResult.willMarkHostAdminReview ? (
                     <p className="mt-2 font-medium text-[#c13515]">
                       This host will be marked for admin review.
                     </p>

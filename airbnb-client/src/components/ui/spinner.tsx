@@ -1,13 +1,18 @@
-import { cn } from "@/lib/utils"
-import { HugeiconsIcon } from "@hugeicons/react"
-import { Loading03Icon } from "@hugeicons/core-free-icons"
+import { cn } from "@/lib/utils";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { Loading03Icon } from "@hugeicons/core-free-icons";
 
 function Spinner({ className, ...props }: React.ComponentProps<"output">) {
   return (
     <output aria-label="Loading" className={className} {...props}>
-      <HugeiconsIcon icon={Loading03Icon} strokeWidth={2} aria-hidden="true" className={cn("size-4 animate-spin")} />
+      <HugeiconsIcon
+        icon={Loading03Icon}
+        strokeWidth={2}
+        aria-hidden="true"
+        className={cn("size-4 animate-spin")}
+      />
     </output>
-  )
+  );
 }
 
-export { Spinner }
+export { Spinner };

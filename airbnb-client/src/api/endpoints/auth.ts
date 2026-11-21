@@ -74,10 +74,16 @@ export const authAPI = {
     );
   },
 
-  logout: (): Promise<AxiosResponse<{ success?: boolean; message?: string }>> => {
-    return apiClient.post(`${prefix}/users/auth/logout`, {}, {
-      withCredentials: true,
-    });
+  logout: (): Promise<
+    AxiosResponse<{ success?: boolean; message?: string }>
+  > => {
+    return apiClient.post(
+      `${prefix}/users/auth/logout`,
+      {},
+      {
+        withCredentials: true,
+      },
+    );
   },
 
   register: (userData: RegisterData): Promise<AxiosResponse<AuthResponse>> => {

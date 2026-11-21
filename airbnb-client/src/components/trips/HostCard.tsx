@@ -84,7 +84,6 @@ export function HostCard({ host }: HostCardProps) {
         Response time:{" "}
         <span className="font-medium text-slate-800">within a few hours</span>
       </p>
-
     </div>
   );
 }

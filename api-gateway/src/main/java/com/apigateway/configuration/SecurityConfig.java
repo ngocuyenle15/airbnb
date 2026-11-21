@@ -9,6 +9,8 @@ import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.reactive.EnableWebFluxSecurity;
 import org.springframework.security.config.web.server.ServerHttpSecurity;
 import org.springframework.security.web.server.SecurityWebFilterChain;
+import org.springframework.security.web.server.util.matcher.OrServerWebExchangeMatcher;
+import org.springframework.security.web.server.util.matcher.ServerWebExchangeMatcher;
 import org.springframework.security.web.server.util.matcher.ServerWebExchangeMatchers;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.reactive.CorsConfigurationSource;
@@ -78,22 +80,35 @@ public class SecurityConfig {
     public SecurityWebFilterChain publicChain(ServerHttpSecurity http) {
 
         return http
-                .securityMatcher(ServerWebExchangeMatchers.pathMatchers(
-                        prefix + "/users/auth/**",
-                        prefix + "/listings/**",
-                        prefix + "/bookings/availability/**",
-                        prefix + "/ratings/**",
-                        prefix + "/profile/**",
-                        // Ensure literal API prefix route is also allowed in case
-                        // the `prefix` value isn't available at runtime for any reason.
-                        "/api/v1/profile/**",
-                        prefix + "/payments/vnpay/ipn",
-                        prefix + "/payments/vnpay/return"
-                ))
+                .securityMatcher(publicEndpoints(prefix))
                 .csrf(ServerHttpSecurity.CsrfSpec::disable)
                 .cors(Customizer.withDefaults())
                 .authorizeExchange(ex -> ex.anyExchange().permitAll())
                 .build();
+    }
+
+    /**
+     * Requests the gateway forwards WITHOUT requiring a JWT. Method-specific on purpose:
+     * previously every method on /listings/** and /ratings/** skipped gateway authentication.
+     * Mirrors the anonymous rules of listing-service and rating-service; everything else falls
+     * through to the secure chain.
+     */
+    static ServerWebExchangeMatcher publicEndpoints(String prefix) {
+        return new OrServerWebExchangeMatcher(
+                ServerWebExchangeMatchers.pathMatchers(prefix + "/users/auth/**"),
+                ServerWebExchangeMatchers.pathMatchers(HttpMethod.GET,
+                        prefix + "/listings",
+                        prefix + "/listings/**",
+                        prefix + "/bookings/availability/**",
+                        prefix + "/ratings/**",
+                        prefix + "/profile/**",
+                        prefix + "/payments/vnpay/ipn",
+                        prefix + "/payments/vnpay/return"),
+                ServerWebExchangeMatchers.pathMatchers(HttpMethod.POST,
+                        prefix + "/listings/batch",
+                        prefix + "/listings/search/filter",
+                        prefix + "/ratings/listings/summary")
+        );
     }
 
     // =========================

@@ -2,11 +2,14 @@ package com.paymentservice.controller;
 
 import com.paymentservice.dto.request.BookingRefundRequest;
 import com.paymentservice.dto.response.RefundResponse;
+import com.paymentservice.security.CallerIdentity;
 import com.paymentservice.service.RefundService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -19,10 +22,17 @@ public class RefundController {
 
     private final RefundService refundService;
 
+    /**
+     * Moves real money. Only booking-service (service account with realm role SERVICE_BOOKING)
+     * may call it; booking-service decides the amount from its cancellation/complaint rules.
+     * A guest/host/admin user token is rejected (review finding S2).
+     */
     @PostMapping("/booking/{bookingId}")
     public ResponseEntity<RefundResponse> processBookingRefund(
             @PathVariable UUID bookingId,
-            @Valid @RequestBody BookingRefundRequest request) {
+            @Valid @RequestBody BookingRefundRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+        CallerIdentity.requireRealmRole(jwt, CallerIdentity.SERVICE_BOOKING);
         RefundResponse response = refundService.processBookingRefund(bookingId, request);
         return new ResponseEntity<>(response, HttpStatus.CREATED);
     }
@@ -32,7 +42,8 @@ public class RefundController {
      * GET /payments/refunds/{id}
      */
     @GetMapping("/{id}")
-    public ResponseEntity<RefundResponse> getRefund(@PathVariable UUID id) {
+    public ResponseEntity<RefundResponse> getRefund(@PathVariable UUID id, @AuthenticationPrincipal Jwt jwt) {
+        CallerIdentity.requireAdmin(jwt);
         RefundResponse response = refundService.getRefund(id);
         return ResponseEntity.ok(response);
     }
@@ -42,7 +53,10 @@ public class RefundController {
      * GET /payments/refunds/transaction/{transactionId}
      */
     @GetMapping("/transaction/{transactionId}")
-    public ResponseEntity<List<RefundResponse>> getTransactionRefunds(@PathVariable UUID transactionId) {
+    public ResponseEntity<List<RefundResponse>> getTransactionRefunds(
+            @PathVariable UUID transactionId,
+            @AuthenticationPrincipal Jwt jwt) {
+        CallerIdentity.requireAdmin(jwt);
         List<RefundResponse> refunds = refundService.getTransactionRefunds(transactionId);
         return ResponseEntity.ok(refunds);
     }

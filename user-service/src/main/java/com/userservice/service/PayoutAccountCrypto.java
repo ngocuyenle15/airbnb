@@ -1,5 +1,6 @@
 package com.userservice.service;
 
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import javax.crypto.Cipher;
@@ -11,11 +12,23 @@ import java.security.SecureRandom;
 import java.util.Base64;
 
 @Component
+@Slf4j
 public class PayoutAccountCrypto {
+    /** Former hard-coded default; it is public in git history and must never protect real data. */
+    static final String PUBLIC_LEGACY_KEY = "local-sandbox-change-me";
+
     private static final SecureRandom RANDOM = new SecureRandom();
     private final SecretKeySpec key;
 
-    public PayoutAccountCrypto(@Value("${host-payout.encryption-key:local-sandbox-change-me}") String secret) {
+    public PayoutAccountCrypto(@Value("${host-payout.encryption-key}") String secret) {
+        if (secret == null || secret.isBlank()) {
+            throw new IllegalStateException("HOST_PAYOUT_ENCRYPTION_KEY must be set");
+        }
+        if (PUBLIC_LEGACY_KEY.equals(secret)) {
+            // Kept readable so existing rows can still be decrypted during re-encryption,
+            // but this key is public: rotate it before storing real bank accounts.
+            log.error("HOST_PAYOUT_ENCRYPTION_KEY is the public legacy key; rotate it and re-encrypt payout accounts");
+        }
         try {
             this.key = new SecretKeySpec(MessageDigest.getInstance("SHA-256")
                     .digest(secret.getBytes(StandardCharsets.UTF_8)), "AES");

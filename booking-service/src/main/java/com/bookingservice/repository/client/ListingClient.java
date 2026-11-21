@@ -4,6 +4,7 @@ import com.bookingservice.dto.ApiResponse;
 import com.bookingservice.dto.request.ListingSuspensionRequest;
 import com.bookingservice.dto.request.ListingBatchRequest;
 import com.bookingservice.dto.request.ListingUnsuspensionRequest;
+import com.bookingservice.dto.response.ListingPriceQuoteResponse;
 import com.bookingservice.dto.response.ListingResponse;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.web.bind.annotation.*;
@@ -15,6 +16,14 @@ import java.util.UUID;
 public interface ListingClient {
     @GetMapping("/{listingId}")
     ApiResponse<ListingResponse> getListingById(@RequestHeader("Authorization") String token, @PathVariable UUID listingId);
+
+    /** B5: the amount charged comes from listing-service, the same function the detail page shows. */
+    @GetMapping("/{listingId}/price-quote")
+    ListingPriceQuoteResponse getPriceQuote(
+            @RequestHeader("Authorization") String token,
+            @PathVariable("listingId") UUID listingId,
+            @RequestParam("checkIn") java.time.LocalDate checkIn,
+            @RequestParam("checkOut") java.time.LocalDate checkOut);
 
     @PostMapping("/batch")
     ApiResponse<List<ListingResponse>> getListingsByIds(

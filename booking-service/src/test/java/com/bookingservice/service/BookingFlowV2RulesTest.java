@@ -48,6 +48,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -67,6 +68,8 @@ class BookingFlowV2RulesTest {
     @Mock HostPenaltyService hostPenaltyService;
     @Mock NotificationEventPublisher notificationEventPublisher;
     @Mock TransactionTemplate transactionTemplate;
+    @Mock com.bookingservice.security.ServiceTokenProvider serviceTokenProvider;
+    @Mock RefundOutboxService refundOutboxService;
 
     BookingService bookingService;
 
@@ -78,13 +81,15 @@ class BookingFlowV2RulesTest {
                 complaintRepository,
                 hostCancellationQuoteRepository,
                 listingClient,
-                paymentClient,
                 ratingClient,
                 userClient,
                 hostPenaltyService,
                 notificationEventPublisher,
-                transactionTemplate
+                transactionTemplate,
+                serviceTokenProvider,
+                refundOutboxService
         );
+        lenient().when(serviceTokenProvider.bearerToken()).thenReturn("Bearer booking-service-token");
         lenient().when(transactionTemplate.execute(any(TransactionCallback.class))).thenAnswer(invocation -> {
             TransactionCallback<?> callback = invocation.getArgument(0);
             return callback.doInTransaction(null);
@@ -114,6 +119,12 @@ class BookingFlowV2RulesTest {
         when(bookingRepository.tryAcquireListingBookingLock(LISTING_ID.toString())).thenReturn(true);
         when(listingClient.getListingById("Bearer token", LISTING_ID))
                 .thenReturn(ApiResponse.<ListingResponse>builder().data(activeListing()).build());
+        // B5: 2 nights quoted at 300 (weekend/custom prices) with a 30 discount, not basePrice x nights.
+        when(listingClient.getPriceQuote(eq("Bearer token"), eq(LISTING_ID), eq(request.getCheckInDate()), eq(request.getCheckOutDate())))
+                .thenReturn(com.bookingservice.dto.response.ListingPriceQuoteResponse.builder()
+                        .basePrice(new java.math.BigDecimal("300")).discount(new java.math.BigDecimal("30"))
+                        .cleaningFee(new java.math.BigDecimal("10")).serviceFee(new java.math.BigDecimal("27"))
+                        .totalPrice(new java.math.BigDecimal("307")).build());
         when(bookingRepository.findConflictingBookings(eq(LISTING_ID), any(), any())).thenReturn(List.of());
         when(bookingRepository.save(any(Booking.class))).thenAnswer(invocation -> {
             Booking booking = invocation.getArgument(0);
@@ -131,7 +142,10 @@ class BookingFlowV2RulesTest {
         assertThat(response.getStatus()).isEqualTo(BookingStatus.PENDING_PAYMENT);
         assertThat(bookingCaptor.getValue().getStatus()).isEqualTo(BookingStatus.PENDING_PAYMENT);
         assertThat(bookingCaptor.getValue().getTotalNights()).isEqualTo(2);
-        verify(paymentClient, never()).createBookingRefund(any(), any(), any());
+        assertThat(bookingCaptor.getValue().getAccommodationSubtotal()).isEqualByComparingTo("270");
+        assertThat(bookingCaptor.getValue().getServiceFee()).isEqualByComparingTo("27");
+        assertThat(bookingCaptor.getValue().getTotalPrice()).isEqualTo(307L);
+        verifyNoInteractions(paymentClient, refundOutboxService);
     }
 
     @Test
@@ -145,6 +159,11 @@ class BookingFlowV2RulesTest {
                 .build();
         when(listingClient.getListingById("Bearer token", LISTING_ID))
                 .thenReturn(ApiResponse.<ListingResponse>builder().data(activeListing()).build());
+        when(listingClient.getPriceQuote(any(), eq(LISTING_ID), any(), any()))
+                .thenReturn(com.bookingservice.dto.response.ListingPriceQuoteResponse.builder()
+                        .basePrice(new java.math.BigDecimal("200")).discount(java.math.BigDecimal.ZERO)
+                        .cleaningFee(java.math.BigDecimal.ZERO).serviceFee(java.math.BigDecimal.ZERO)
+                        .totalPrice(new java.math.BigDecimal("200")).build());
         when(bookingRepository.tryAcquireListingBookingLock(LISTING_ID.toString())).thenReturn(false);
 
         assertThatThrownBy(() -> bookingService.createBooking(request))
@@ -231,7 +250,17 @@ class BookingFlowV2RulesTest {
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("trusted service");
 
+        // S3 regression: azp alone (anyone holding the leaked client secret) is NOT enough.
         setCurrentJwt("service-account", Map.of("roles", List.of()), "payment_service");
+        assertThatThrownBy(() -> bookingService.updateBookingStatusForCurrentCaller(pending.getBookingId(), request))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("trusted service");
+        // A user token cannot fake the role through azp either.
+        setCurrentJwt("guest", Map.of("roles", List.of("USER", "service_payment")), "payment_service");
+        assertThatThrownBy(() -> bookingService.updateBookingStatusForCurrentCaller(pending.getBookingId(), request))
+                .isInstanceOf(BusinessException.class);
+
+        setCurrentJwt("service-account", Map.of("roles", List.of("SERVICE_PAYMENT")), "payment_service");
         when(bookingRepository.findByIdForUpdate(pending.getBookingId())).thenReturn(Optional.of(pending));
         when(bookingRepository.save(any(Booking.class))).thenAnswer(invocation -> invocation.getArgument(0));
 

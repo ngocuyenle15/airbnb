@@ -31,7 +31,7 @@ public class CloudinaryService {
 
     public String uploadAvatar(MultipartFile file, String userId) {
         if (file == null || file.isEmpty()) {
-            throw new RuntimeException("Avatar file is required");
+            throw new IllegalArgumentException("Avatar file is required");
         }
         validateImageFile(file);
         validateCloudinaryConfiguration();
@@ -60,7 +60,7 @@ public class CloudinaryService {
 
     public ImageUploadResponse uploadImage(MultipartFile file, String folder) {
         if (file == null || file.isEmpty()) {
-            throw new RuntimeException("Image file is required");
+            throw new IllegalArgumentException("Image file is required");
         }
         validateImageFile(file);
         validateCloudinaryConfiguration();
@@ -99,18 +99,18 @@ public class CloudinaryService {
 
     private void validateImageFile(MultipartFile file) {
         if (file.getSize() > MAX_IMAGE_SIZE_BYTES) {
-            throw new RuntimeException("Image file must be no larger than 5MB");
+            throw new IllegalArgumentException("Image file must be no larger than 5MB");
         }
 
         String contentType = file.getContentType();
         String normalizedContentType = contentType == null ? null : contentType.toLowerCase();
         if (normalizedContentType == null || !ALLOWED_IMAGE_TYPES.contains(normalizedContentType)) {
-            throw new RuntimeException("Only JPG, PNG, and WebP images are supported");
+            throw new IllegalArgumentException("Only JPG, PNG, and WebP images are supported");
         }
 
         try {
             if (!hasMatchingImageSignature(file.getBytes(), normalizedContentType)) {
-                throw new RuntimeException("Image content does not match its declared type");
+                throw new IllegalArgumentException("Image content does not match its declared type");
             }
         } catch (IOException exception) {
             throw new RuntimeException("Failed to inspect uploaded image", exception);

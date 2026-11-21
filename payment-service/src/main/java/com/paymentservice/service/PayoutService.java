@@ -54,11 +54,30 @@ public class PayoutService {
                 .toList();
     }
 
+    @org.springframework.beans.factory.annotation.Value("${payout.scheduler-batch-size:50}")
+    private int batchSize = 50;
+
+    /**
+     * P-SCH: processes one bounded batch per run. Rows are claimed with FOR UPDATE SKIP LOCKED,
+     * so concurrent instances work on disjoint rows. The booking lookup stays inside this
+     * transaction (it decides the new row state), but the batch is bounded so locks are short.
+     * A failing booking lookup no longer rolls back the whole batch: that payout is pushed back
+     * via nextRetryAt and the others proceed.
+     */
     @Transactional
     public void processDuePayouts() {
         LocalDateTime now = LocalDateTime.now();
-        payoutRepository.findDueForProcessing(now)
-                .forEach(payout -> processSinglePayout(payout, now));
+        payoutRepository.findDueForProcessing(now, org.springframework.data.domain.PageRequest.of(0, batchSize))
+                .forEach(payout -> {
+                    try {
+                        processSinglePayout(payout, now);
+                    } catch (RuntimeException exception) {
+                        log.warn("Payout {} processing failed, retrying later: {}",
+                                payout.getPayoutId(), exception.getMessage());
+                        payout.setNextRetryAt(now.plusMinutes(5));
+                        payoutRepository.save(payout);
+                    }
+                });
     }
 
     private void processSinglePayout(Payout payout, LocalDateTime now) {

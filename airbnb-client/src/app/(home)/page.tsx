@@ -3,7 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
-import { HomeSectionResponse, listingAPI, unwrapApiData } from "@/api/endpoints/listing";
+import {
+  HomeSectionResponse,
+  listingAPI,
+  unwrapApiData,
+} from "@/api/endpoints/listing";
 import ListingCard from "@/components/cards/ListingCard";
 import { useWishlistStore } from "@/hooks/useWishlistStore";
 import useLoginModal from "@/hooks/userLoginModal";
@@ -21,7 +25,9 @@ function SectionViewAllCard({ href }: { href: string }) {
           <div className="flex size-11 items-center justify-center rounded-full bg-neutral-900 text-white transition group-hover:bg-neutral-800">
             <ChevronRight size={18} className="translate-x-px" />
           </div>
-          <span className="text-sm font-semibold text-neutral-900">View All</span>
+          <span className="text-sm font-semibold text-neutral-900">
+            View All
+          </span>
         </div>
       </div>
     </Link>
@@ -119,7 +125,7 @@ export default function Home() {
   const handleToggleWishlist = async (listingId: string) => {
     const authToken =
       token ??
-      (typeof window !== "undefined" ? localStorage.getItem("access_token") : null);
+      (typeof window !== "undefined" ? authStorage.getAccessToken() : null);
 
     if (!authToken) {
       loginModal.onOpen();
@@ -141,13 +147,17 @@ export default function Home() {
   };
 
   if (loading) return <LoadingScreen />;
-  if (errorMessage) return <div className="py-8 text-center text-red-500">{errorMessage}</div>;
+  if (errorMessage)
+    return <div className="py-8 text-center text-red-500">{errorMessage}</div>;
 
   return (
     <main className="mx-auto w-full max-w-630 px-4 pb-10 sm:px-8 lg:px-10 xl:px-24">
       <div className="flex flex-col gap-12">
         {sections.map((section) => (
-          <section key={section.sectionKey} className="group relative space-y-4">
+          <section
+            key={section.sectionKey}
+            className="group relative space-y-4"
+          >
             <div className="flex items-center justify-between pr-2">
               {section.viewAllHref ? (
                 <Link
@@ -190,7 +200,10 @@ export default function Home() {
                 scrollRefs.current[section.sectionKey] = el;
               }}
               className="no-scrollbar flex w-full gap-4 overflow-x-auto scroll-smooth"
-              style={{ scrollSnapType: "x mandatory", WebkitOverflowScrolling: "touch" }}
+              style={{
+                scrollSnapType: "x mandatory",
+                WebkitOverflowScrolling: "touch",
+              }}
             >
               {section.listings.map((listing) => (
                 <div
@@ -210,7 +223,9 @@ export default function Home() {
                     }}
                     wished={!!listingMap[listing.listingId]}
                     wishlistLoading={!!pendingByListingId[listing.listingId]}
-                    onToggleWishlist={() => handleToggleWishlist(listing.listingId)}
+                    onToggleWishlist={() =>
+                      handleToggleWishlist(listing.listingId)
+                    }
                   />
                 </div>
               ))}
@@ -229,7 +244,7 @@ export default function Home() {
                 </div>
               ) : null}
             </div>
-            </section>
+          </section>
         ))}
       </div>
     </main>

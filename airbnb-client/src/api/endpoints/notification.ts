@@ -34,8 +34,13 @@ type SseFrame = {
 };
 
 const getStreamUrl = () => {
-  const baseUrl = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "").replace(/\/+$/, "");
-  const normalizedPrefix = prefix?.startsWith("/") ? prefix : `/${prefix ?? ""}`;
+  const baseUrl = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "").replace(
+    /\/+$/,
+    "",
+  );
+  const normalizedPrefix = prefix?.startsWith("/")
+    ? prefix
+    : `/${prefix ?? ""}`;
   return `${baseUrl}${normalizedPrefix}/notifications/me/stream`;
 };
 
@@ -75,7 +80,10 @@ const consumeNotificationStream = async (
 
   while (true) {
     if (options.signal?.aborted) {
-      throw new DOMException("The notification stream was aborted.", "AbortError");
+      throw new DOMException(
+        "The notification stream was aborted.",
+        "AbortError",
+      );
     }
 
     const { value, done } = await reader.read();
@@ -111,21 +119,30 @@ export const notificationAPI = {
     unreadOnly = false,
     limit = 20,
   ): Promise<AxiosResponse<NotificationListResponse>> => {
-    return apiClient.get<NotificationListResponse>(`${prefix}/notifications/me`, {
-      params: { unreadOnly, limit },
-    });
+    return apiClient.get<NotificationListResponse>(
+      `${prefix}/notifications/me`,
+      {
+        params: { unreadOnly, limit },
+      },
+    );
   },
 
   getUnreadCount: (): Promise<AxiosResponse<UnreadCountResponse>> => {
-    return apiClient.get<UnreadCountResponse>(`${prefix}/notifications/me/unread-count`);
+    return apiClient.get<UnreadCountResponse>(
+      `${prefix}/notifications/me/unread-count`,
+    );
   },
 
   markAllRead: (): Promise<AxiosResponse<{ ok: boolean }>> => {
-    return apiClient.patch<{ ok: boolean }>(`${prefix}/notifications/me/read-all`);
+    return apiClient.patch<{ ok: boolean }>(
+      `${prefix}/notifications/me/read-all`,
+    );
   },
 
   markRead: (id: string): Promise<AxiosResponse<{ ok: boolean }>> => {
-    return apiClient.patch<{ ok: boolean }>(`${prefix}/notifications/${id}/read`);
+    return apiClient.patch<{ ok: boolean }>(
+      `${prefix}/notifications/${id}/read`,
+    );
   },
 
   stream: async (options: NotificationStreamOptions): Promise<void> => {
@@ -138,12 +155,17 @@ export const notificationAPI = {
       // Reuse the Axios refresh pipeline, then reconnect with the rotated token.
       await notificationAPI.getUnreadCount();
       token = authStorage.getAccessToken();
-      if (!token) throw new Error("Notification stream authentication expired.");
+      if (!token)
+        throw new Error("Notification stream authentication expired.");
       response = await requestNotificationStream(token, options.signal);
     }
 
     const contentType = response.headers.get("content-type") ?? "";
-    if (!response.ok || !response.body || !contentType.includes("text/event-stream")) {
+    if (
+      !response.ok ||
+      !response.body ||
+      !contentType.includes("text/event-stream")
+    ) {
       throw new Error(`Notification stream unavailable (${response.status}).`);
     }
 

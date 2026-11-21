@@ -1,7 +1,9 @@
 import { cn } from "@/lib/utils";
 
 function Skeleton({ className }: { className?: string }) {
-  return <div className={cn("animate-pulse bg-slate-200 rounded-xl", className)} />;
+  return (
+    <div className={cn("animate-pulse bg-slate-200 rounded-xl", className)} />
+  );
 }
 
 export function TripCardSkeleton() {

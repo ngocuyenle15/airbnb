@@ -1,10 +1,13 @@
 package com.userservice.entity;
 
 import jakarta.persistence.*;
-import lombok.Data;
+import lombok.Getter;
+import lombok.Setter;
+import lombok.ToString;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -14,7 +17,9 @@ import java.util.UUID;
     @Index(name = "idx_users_created_at", columnList = "created_at"),
     @Index(name = "idx_users_account_role_created_at", columnList = "account_role, created_at")
 })
-@Data
+@Getter
+@Setter
+@ToString
 public class User {
     @Id
     @GeneratedValue(strategy= GenerationType.UUID)
@@ -29,7 +34,7 @@ public class User {
     @Column(nullable = false)
     private String lastName;
 
-    private LocalDateTime dateOfBirth;
+    private LocalDate dateOfBirth;
     private String gender;
     private String avatarUrl;
     private String bio;
@@ -51,12 +56,15 @@ public class User {
     }
 
     @OneToMany(mappedBy = "user", cascade = CascadeType.ALL)
+    @ToString.Exclude
     private List<UserAddress> addresses;
 
     @OneToOne(mappedBy="user", cascade = CascadeType.ALL)
+    @ToString.Exclude
     private UserPreference preferences;
 
     @OneToOne(mappedBy = "user")
+    @ToString.Exclude
     private HostProfile hostProfile;
 
     @CreationTimestamp

@@ -10,7 +10,8 @@ const config = {
   upcoming: {
     icon: Plane,
     title: "No upcoming trips",
-    description: "Time to start planning your next adventure! Explore thousands of unique stays around the world.",
+    description:
+      "Time to start planning your next adventure! Explore thousands of unique stays around the world.",
     action: "Start exploring",
     href: "#",
     color: "text-rose-400",
@@ -19,7 +20,8 @@ const config = {
   completed: {
     icon: Plane,
     title: "No completed trips yet",
-    description: "Your travel history will appear here once you complete your first trip.",
+    description:
+      "Your travel history will appear here once you complete your first trip.",
     action: "Find a place to stay",
     href: "#",
     color: "text-slate-400",
@@ -28,7 +30,8 @@ const config = {
   cancelled: {
     icon: XCircle,
     title: "No cancelled trips",
-    description: "You haven't cancelled any trips. Hopefully you never have to!",
+    description:
+      "You haven't cancelled any trips. Hopefully you never have to!",
     action: null,
     href: "#",
     color: "text-slate-400",
@@ -51,11 +54,17 @@ export function EmptyState({ type }: EmptyStateProps) {
 
   return (
     <div className="flex flex-col items-center justify-center py-20 px-6 text-center">
-      <div className={`w-20 h-20 rounded-full ${c.bg} flex items-center justify-center mb-6`}>
+      <div
+        className={`w-20 h-20 rounded-full ${c.bg} flex items-center justify-center mb-6`}
+      >
         <Icon className={`w-9 h-9 ${c.color}`} />
       </div>
-      <h3 className="text-xl font-semibold text-slate-900 mb-2 font-display">{c.title}</h3>
-      <p className="text-slate-500 max-w-sm mb-8 text-sm leading-relaxed">{c.description}</p>
+      <h3 className="text-xl font-semibold text-slate-900 mb-2 font-display">
+        {c.title}
+      </h3>
+      <p className="text-slate-500 max-w-sm mb-8 text-sm leading-relaxed">
+        {c.description}
+      </p>
       {c.action && (
         <Link
           href={c.href}

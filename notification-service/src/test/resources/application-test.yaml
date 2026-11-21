@@ -1,0 +1,13 @@
+# Test profile: in-memory / dummy values only. @SpringBootTest must never reach real cloud services.
+spring:
+  mongodb:
+    uri: "mongodb://localhost:27017/test"
+  mail:
+    username: "test-mail-username"
+    password: "test-mail-password"
+notification:
+  mongo:
+    ensure-indexes: false
+eureka:
+  client:
+    enabled: false

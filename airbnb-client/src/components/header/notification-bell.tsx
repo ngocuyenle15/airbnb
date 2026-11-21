@@ -5,7 +5,10 @@ import { Bell, CheckCheck, ChevronRight, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSelector } from "react-redux";
 
-import { notificationAPI, type NotificationItem } from "@/api/endpoints/notification";
+import {
+  notificationAPI,
+  type NotificationItem,
+} from "@/api/endpoints/notification";
 import { selectIsAuthenticated } from "@/features/auth/authSelectors";
 import { parseJwt } from "@/lib/jwt";
 import { cn } from "@/lib/utils";
@@ -32,7 +35,10 @@ function formatRelativeTime(value?: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
 
-  const diffMinutes = Math.max(0, Math.floor((Date.now() - date.getTime()) / 60000));
+  const diffMinutes = Math.max(
+    0,
+    Math.floor((Date.now() - date.getTime()) / 60000),
+  );
   if (diffMinutes < 1) return "now";
   if (diffMinutes < 60) return `${diffMinutes}m`;
   const diffHours = Math.floor(diffMinutes / 60);
@@ -43,12 +49,14 @@ function formatRelativeTime(value?: string) {
 function normalizeStringValue(value: unknown) {
   if (value == null) return "";
   if (typeof value === "string") return value.trim();
-  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  if (typeof value === "number" || typeof value === "boolean")
+    return String(value);
   if (typeof value === "object") {
     const record = value as Record<string, unknown>;
     const direct = record._id ?? record.id ?? record.value;
     if (typeof direct === "string") return direct.trim();
-    if (typeof direct === "number" || typeof direct === "boolean") return String(direct);
+    if (typeof direct === "number" || typeof direct === "boolean")
+      return String(direct);
   }
   return String(value).trim();
 }
@@ -127,13 +135,19 @@ function resolveNotificationHref(notification: NotificationItem) {
 
   if (explicitHref) {
     try {
-      if (!explicitHref.startsWith("/") || explicitHref.startsWith("//") || explicitHref.includes("\\")) {
+      if (
+        !explicitHref.startsWith("/") ||
+        explicitHref.startsWith("//") ||
+        explicitHref.includes("\\")
+      ) {
         return null;
       }
       const base = "https://notification.local";
       const parsed = new URL(explicitHref, base);
       const allowed = SAFE_NOTIFICATION_PATH_PREFIXES.some(
-        (prefix) => parsed.pathname === prefix || parsed.pathname.startsWith(`${prefix}/`),
+        (prefix) =>
+          parsed.pathname === prefix ||
+          parsed.pathname.startsWith(`${prefix}/`),
       );
       if (parsed.origin !== base || !allowed) return null;
       return `${parsed.pathname}${parsed.search}${parsed.hash}`;
@@ -142,7 +156,10 @@ function resolveNotificationHref(notification: NotificationItem) {
     }
   }
 
-  if (notification.type === "LISTING_SUSPENDED" || notification.type === "LISTING_UNSUSPENDED") {
+  if (
+    notification.type === "LISTING_SUSPENDED" ||
+    notification.type === "LISTING_UNSUSPENDED"
+  ) {
     return "/host/listings";
   }
 
@@ -199,8 +216,7 @@ export default function NotificationBell() {
   );
 
   const sortedVisibleItems = useMemo(
-    () =>
-      sortedItems.slice(0, pageSize),
+    () => sortedItems.slice(0, pageSize),
     [pageSize, sortedItems],
   );
 
@@ -386,7 +402,9 @@ export default function NotificationBell() {
       if (!notification.read) {
         setUnreadCount((current) => Math.max(0, current - 1));
         setItems((current) =>
-          current.map((item) => (item.id === notification.id ? { ...item, read: true } : item)),
+          current.map((item) =>
+            item.id === notification.id ? { ...item, read: true } : item,
+          ),
         );
 
         if (isMongoObjectId(notification.id)) {
@@ -405,7 +423,9 @@ export default function NotificationBell() {
     (notification: NotificationItem) => {
       const containerClass = cn(
         "flex w-full gap-3 px-4 py-3 text-left transition hover:bg-zinc-50",
-        notification.read ? "bg-white" : "border-l-4 border-l-rose-500 bg-rose-50/70",
+        notification.read
+          ? "bg-white"
+          : "border-l-4 border-l-rose-500 bg-rose-50/70",
       );
 
       const avatarNode = (
@@ -420,19 +440,39 @@ export default function NotificationBell() {
           <div className="min-w-0 flex-1">
             <div className="flex items-start justify-between gap-3">
               <div className="flex min-w-0 items-start gap-2">
-                {!notification.read ? <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-rose-500" /> : null}
-                <p className={cn("truncate text-sm", notification.read ? "font-medium text-zinc-900" : "font-semibold text-zinc-950")}>
+                {!notification.read ? (
+                  <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-rose-500" />
+                ) : null}
+                <p
+                  className={cn(
+                    "truncate text-sm",
+                    notification.read
+                      ? "font-medium text-zinc-900"
+                      : "font-semibold text-zinc-950",
+                  )}
+                >
                   {buildPreviewTitle(notification)}
                 </p>
               </div>
-              <span className="shrink-0 text-[11px] text-zinc-500">{formatRelativeTime(notification.createdAt)}</span>
+              <span className="shrink-0 text-[11px] text-zinc-500">
+                {formatRelativeTime(notification.createdAt)}
+              </span>
             </div>
-            <p className={cn("mt-1 line-clamp-2 text-sm", notification.read ? "text-zinc-600" : "font-medium text-zinc-700")}>
+            <p
+              className={cn(
+                "mt-1 line-clamp-2 text-sm",
+                notification.read
+                  ? "text-zinc-600"
+                  : "font-medium text-zinc-700",
+              )}
+            >
               {notification.message}
             </p>
           </div>
 
-          {notification.read ? <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-zinc-300" /> : null}
+          {notification.read ? (
+            <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-zinc-300" />
+          ) : null}
         </>
       );
 
@@ -487,8 +527,12 @@ export default function NotificationBell() {
           <div className="border-b border-zinc-100 bg-zinc-50/80 px-4 py-3">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="text-sm font-semibold text-zinc-900">Notifications</p>
-                <p className="text-xs text-zinc-500">{unreadCount > 0 ? `${unreadCount} unread` : "All caught up"}</p>
+                <p className="text-sm font-semibold text-zinc-900">
+                  Notifications
+                </p>
+                <p className="text-xs text-zinc-500">
+                  {unreadCount > 0 ? `${unreadCount} unread` : "All caught up"}
+                </p>
               </div>
 
               <div className="flex items-center gap-1.5">
@@ -498,14 +542,18 @@ export default function NotificationBell() {
                   className="inline-flex h-8 w-8 items-center justify-center rounded-full text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900"
                   aria-label="Refresh notifications"
                 >
-                  <RefreshCw className={cn("h-4 w-4", loading ? "animate-spin" : "")} />
+                  <RefreshCw
+                    className={cn("h-4 w-4", loading ? "animate-spin" : "")}
+                  />
                 </button>
                 <button
                   type="button"
                   onClick={() => void handleMarkAllRead()}
                   className={cn(
                     "inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition",
-                    unreadCount > 0 ? "bg-rose-500 text-white hover:bg-rose-600" : "bg-zinc-100 text-zinc-400",
+                    unreadCount > 0
+                      ? "bg-rose-500 text-white hover:bg-rose-600"
+                      : "bg-zinc-100 text-zinc-400",
                   )}
                   aria-label="Mark all notifications as read"
                 >
@@ -528,10 +576,14 @@ export default function NotificationBell() {
             <div className="divide-y divide-zinc-100 pr-1">
               {sortedVisibleItems.length > 0 ? (
                 sortedVisibleItems.map((notification) => (
-                  <div key={notification.id}>{renderNotificationItem(notification)}</div>
+                  <div key={notification.id}>
+                    {renderNotificationItem(notification)}
+                  </div>
                 ))
               ) : (
-                <div className="px-4 py-10 text-center text-sm text-zinc-500">No notifications yet.</div>
+                <div className="px-4 py-10 text-center text-sm text-zinc-500">
+                  No notifications yet.
+                </div>
               )}
             </div>
 

@@ -1,7 +1,9 @@
 package com.userservice.entity;
 
 import jakarta.persistence.*;
-import lombok.Data;
+import lombok.Getter;
+import lombok.Setter;
+import lombok.ToString;
 import org.hibernate.annotations.CreationTimestamp;
 
 import java.time.LocalDateTime;
@@ -11,7 +13,9 @@ import java.util.UUID;
 @Table(name = "emergency_contacts", indexes = {
     @Index(name = "idx_emergency_contacts_user", columnList = "user_id")
 })
-@Data
+@Getter
+@Setter
+@ToString
 public class EmergencyContact {
   @Id
   @GeneratedValue(strategy = GenerationType.UUID)
@@ -19,6 +23,7 @@ public class EmergencyContact {
 
   @ManyToOne(fetch = FetchType.LAZY)
   @JoinColumn(name = "user_id", nullable = false)
+  @ToString.Exclude
   private User user;
 
   @Column(nullable = false, length = 200)

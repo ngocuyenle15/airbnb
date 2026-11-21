@@ -74,7 +74,8 @@ class PaymentFlowV2RulesTest {
                 payoutRepository,
                 auditLogRepository,
                 eventPublisher,
-                vnpayService
+                vnpayService,
+                org.mockito.Mockito.mock(com.paymentservice.service.RefundService.class)
         );
         when(serviceTokenProvider.bearerToken()).thenReturn("Bearer service");
         when(bookingClient.getBooking("Bearer service", bookingId))

@@ -27,6 +27,21 @@ import static org.mockito.Mockito.when;
 
 class UserProfileIdentitySyncTest {
 
+    /** U3: an unknown user must surface as 404 (ResourceNotFoundException), not a generic 500. */
+    @Test
+    void unknownUserIsNotFoundAndDoesNotEchoTheId() {
+        UserRepository userRepository = mock(UserRepository.class);
+        UserService service = new UserService(userRepository, mock(UserPreferenceRepository.class),
+                mock(HostProfileRepository.class), mock(UserAddressRepository.class),
+                mock(EmergencyContactRepository.class), mock(IdentityClient.class), mock(UserMapper.class),
+                mock(CloudinaryService.class), mock(KafkaTemplate.class), mock(ObjectMapper.class));
+        when(userRepository.findByKeycloakUserId("missing-kc")).thenReturn(Optional.empty());
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.getMe("missing-kc"))
+                .isInstanceOf(com.userservice.exception.ResourceNotFoundException.class)
+                .message().doesNotContain("missing-kc");
+    }
+
     @Test
     void synchronizesUpdatedNamesToKeycloak() {
         UserRepository userRepository = mock(UserRepository.class);

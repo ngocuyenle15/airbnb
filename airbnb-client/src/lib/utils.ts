@@ -1,8 +1,8 @@
-import { clsx, type ClassValue } from "clsx"
-import { twMerge } from "tailwind-merge"
+import { clsx, type ClassValue } from "clsx";
+import { twMerge } from "tailwind-merge";
 
 export function cn(...inputs: ClassValue[]) {
-  return twMerge(clsx(inputs))
+  return twMerge(clsx(inputs));
 }
 
 export function formatDate(date: string): string {
@@ -16,8 +16,15 @@ export function formatDate(date: string): string {
 export function formatDateRange(checkIn: string, checkOut: string): string {
   const inDate = new Date(checkIn);
   const outDate = new Date(checkOut);
-  const inMonth = inDate.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-  const outMonth = outDate.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  const inMonth = inDate.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+  });
+  const outMonth = outDate.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
   return `${inMonth} – ${outMonth}`;
 }
 
@@ -27,7 +34,9 @@ export function getNights(checkIn: string, checkOut: string): number {
 }
 
 export function formatCurrency(amount: number, currency = "USD"): string {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(amount);
+  return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(
+    amount,
+  );
 }
 
 export function getDaysUntilCheckIn(checkIn: string): number {

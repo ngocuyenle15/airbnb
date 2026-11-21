@@ -1,7 +1,9 @@
 package com.userservice.entity;
 
 import jakarta.persistence.*;
-import lombok.Data;
+import lombok.Getter;
+import lombok.Setter;
+import lombok.ToString;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UpdateTimestamp;
@@ -13,7 +15,9 @@ import java.util.UUID;
 
 //ca nhan hoa nguoi dung
 @Entity
-@Data
+@Getter
+@Setter
+@ToString
 @Table(name="user_preferences", indexes = {
     @Index(name="idx_user_preferences_user", columnList = "user_id")
 })
@@ -24,6 +28,7 @@ public class UserPreference {
 
   @OneToOne(fetch = FetchType.LAZY)
   @JoinColumn(name ="user_id", unique = true)
+  @ToString.Exclude
   private User user; //fk -> users(user_id) unique
 
   @Column(length=3)

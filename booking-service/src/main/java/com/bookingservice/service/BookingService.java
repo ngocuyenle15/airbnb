@@ -1,7 +1,6 @@
 package com.bookingservice.service;
 
 import com.bookingservice.dto.request.BookingFilterType;
-import com.bookingservice.dto.request.BookingRefundRequest;
 import com.bookingservice.dto.request.BatchPublicUserProfileRequest;
 import com.bookingservice.dto.request.CancelBookingRequest;
 import com.bookingservice.dto.request.ConfirmCancellationQuoteRequest;
@@ -23,6 +22,7 @@ import com.bookingservice.dto.response.GuestCancellationQuoteResponse;
 import com.bookingservice.dto.response.HostCancellationQuoteResponse;
 import com.bookingservice.dto.response.HostReservationsPageResponse;
 import com.bookingservice.dto.response.ListingAccessInfoResponse;
+import com.bookingservice.dto.response.ListingPriceQuoteResponse;
 import com.bookingservice.dto.response.ListingResponse;
 import com.bookingservice.dto.response.PublicUserResponse;
 import com.bookingservice.dto.response.ReservationDetailResponse;
@@ -39,7 +39,9 @@ import com.bookingservice.repository.BookingComplaintRepository;
 import com.bookingservice.repository.BookingRepository;
 import com.bookingservice.repository.HostCancellationQuoteRepository;
 import com.bookingservice.repository.client.ListingClient;
-import com.bookingservice.repository.client.PaymentClient;
+import com.bookingservice.constant.CurrencyAmounts;
+import com.bookingservice.security.ServiceRoles;
+import com.bookingservice.security.ServiceTokenProvider;
 import com.bookingservice.repository.client.RatingClient;
 import com.bookingservice.repository.client.UserClient;
 import lombok.RequiredArgsConstructor;
@@ -57,6 +59,7 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -83,18 +86,24 @@ public class BookingService {
     private static final UUID ZERO_UUID = new UUID(0L, 0L);
     private static final LocalDate MIN_QUERY_DATE = LocalDate.of(1970, 1, 1);
     private static final LocalDate MAX_QUERY_DATE = LocalDate.of(9999, 12, 31);
+    /** Business time zone (same as VNPay vnp_CreateDate). Never use the JVM default zone for dates. */
+    public static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+    /** B10: one account must not be able to hold many listings calendars without paying. */
+    static final int MAX_PENDING_BOOKINGS_PER_GUEST = 3;
+    static final int ADMIN_TEXT_SEARCH_MAX_CANDIDATES = 1000;
 
     private final BookingRepository bookingRepository;
     private final BookingCancellationQuoteRepository cancellationQuoteRepository;
     private final BookingComplaintRepository complaintRepository;
     private final HostCancellationQuoteRepository hostCancellationQuoteRepository;
     private final ListingClient listingClient;
-    private final PaymentClient paymentClient;
     private final RatingClient ratingClient;
     private final UserClient userClient;
     private final HostPenaltyService hostPenaltyService;
     private final NotificationEventPublisher notificationEventPublisher;
     private final TransactionTemplate transactionTemplate;
+    private final ServiceTokenProvider serviceTokenProvider;
+    private final RefundOutboxService refundOutboxService;
 
     private record PricingSnapshot(
             BigDecimal nightlyPrice,
@@ -187,7 +196,9 @@ public class BookingService {
         String bearerToken = "Bearer " + jwt.getTokenValue();
 
         if (hasAdminTextFilters(search, guest, host, listing, bookingCode)) {
-            List<Booking> bookings = bookingRepository.findReservationsForDashboard(
+            // K3: text filters match guest/host/listing names owned by other services, so they run in
+            // memory - but only over a bounded, most-recent-first candidate set.
+            List<Booking> bookings = bookingRepository.findReservationsForDashboardBounded(
                     ZERO_UUID,
                     false,
                     ZERO_UUID,
@@ -197,8 +208,12 @@ public class BookingService {
                     checkInFrom != null ? checkInFrom : MIN_QUERY_DATE,
                     checkInFrom != null,
                     checkInTo != null ? checkInTo : MAX_QUERY_DATE,
-                    checkInTo != null
+                    checkInTo != null,
+                    PageRequest.of(0, ADMIN_TEXT_SEARCH_MAX_CANDIDATES)
             );
+            if (bookings.size() >= ADMIN_TEXT_SEARCH_MAX_CANDIDATES) {
+                log.info("Admin reservation text search limited to the {} most recent bookings; narrow the date range", ADMIN_TEXT_SEARCH_MAX_CANDIDATES);
+            }
 
             Map<UUID, ListingResponse> listingMap = fetchListingsForBookings(bearerToken, bookings);
             Map<UUID, PublicUserResponse> userMap = fetchUsersForAdminReservations(bookings);
@@ -522,6 +537,16 @@ public class BookingService {
         if (!request.getCheckOutDate().isAfter(request.getCheckInDate())) {
             throw BusinessException.badRequest("Check-out date must be after check-in date");
         }
+        // B9: @FutureOrPresent was commented out and would use the JVM zone anyway.
+        LocalDate today = LocalDate.now(BUSINESS_ZONE);
+        if (request.getCheckInDate().isBefore(today)) {
+            throw BusinessException.badRequest("Check-in date must be today or later");
+        }
+        long pendingForGuest = bookingRepository.countByGuestIdAndStatusAndExpiresAtAfter(
+                guestId, BookingStatus.PENDING_PAYMENT, LocalDateTime.now());
+        if (pendingForGuest >= MAX_PENDING_BOOKINGS_PER_GUEST) {
+            throw BusinessException.conflict("Too many unpaid bookings. Complete or wait for them to expire first.");
+        }
 
         ListingResponse listing = listingClient
                 .getListingById("Bearer " + jwt.getTokenValue(), request.getRoomId())
@@ -529,7 +554,9 @@ public class BookingService {
         validateListingApproval(listing, request);
 
         int totalNights = (int) ChronoUnit.DAYS.between(request.getCheckInDate(), request.getCheckOutDate());
-        PricingSnapshot pricing = buildPricingSnapshot(listing, request, totalNights);
+        ListingPriceQuoteResponse quote = listingClient.getPriceQuote(
+                "Bearer " + jwt.getTokenValue(), request.getRoomId(), request.getCheckInDate(), request.getCheckOutDate());
+        PricingSnapshot pricing = buildPricingSnapshot(listing, quote, request, totalNights);
         Booking saved = createPendingBookingInTransaction(request, guestId, listing, pricing, totalNights);
         publishBookingEvent("BOOKING_REQUEST_CREATED", saved, true, false, false);
         return CreateBookingResponse.builder()
@@ -820,17 +847,9 @@ public class BookingService {
         cancellationQuoteRepository.save(quote);
 
         if (quote.getRefundAmount().compareTo(BigDecimal.ZERO) > 0) {
-            paymentClient.createBookingRefund(
-                    "Bearer " + jwt.getTokenValue(),
-                    bookingId,
-                    BookingRefundRequest.builder()
-                            .refundAmount(quote.getRefundAmount())
-                            .refundReason("GUEST_CANCELLATION")
-                            .refundDetails("Guest cancellation quote " + quote.getQuoteId())
-                            .businessCause("CANCELLATION_QUOTE")
-                            .businessCauseId(quote.getQuoteId())
-                            .build()
-            );
+            // A1: recorded in this transaction, sent to payment-service after commit.
+            refundOutboxService.enqueue(bookingId, quote.getRefundAmount(), "GUEST_CANCELLATION",
+                    "Guest cancellation quote " + quote.getQuoteId(), "CANCELLATION_QUOTE", quote.getQuoteId());
             publishRefundCreated(saved, quote.getRefundAmount(), "CANCELLATION_QUOTE", quote.getQuoteId());
         }
 
@@ -907,19 +926,12 @@ public class BookingService {
         hostCancellationQuoteRepository.save(quote);
         publishBookingEvent("BOOKING_CANCELLED_BY_HOST", saved, true, true, false);
 
-        paymentClient.createBookingRefund(
-                "Bearer " + jwt.getTokenValue(),
-                bookingId,
-                BookingRefundRequest.builder()
-                        .refundAmount(quote.getGuestRefundAmount())
-                        .refundReason("HOST_CANCELLATION")
-                        .refundDetails("Host cancellation quote " + quote.getQuoteId()
-                                + ", reason=" + quote.getReasonCode()
-                                + ", penaltyPoints=" + quote.getPenaltyPoints())
-                        .businessCause("CANCELLATION_QUOTE")
-                        .businessCauseId(quote.getQuoteId())
-                        .build()
-        );
+        // A1: recorded in this transaction, sent to payment-service after commit.
+        refundOutboxService.enqueue(bookingId, quote.getGuestRefundAmount(), "HOST_CANCELLATION",
+                "Host cancellation quote " + quote.getQuoteId()
+                        + ", reason=" + quote.getReasonCode()
+                        + ", penaltyPoints=" + quote.getPenaltyPoints(),
+                "CANCELLATION_QUOTE", quote.getQuoteId());
         publishRefundCreated(saved, quote.getGuestRefundAmount(), "CANCELLATION_QUOTE", quote.getQuoteId());
         hostPenaltyService.createActivePenalty(saved, quote);
         applyHostPenaltyThresholdActions(jwt, quote);
@@ -930,25 +942,48 @@ public class BookingService {
         return mapToReservationDetailResponse(saved, listing, fetchGuestProfile(saved.getGuestId()));
     }
 
-    @Transactional
-    public BookingResponse checkIn(UUID bookingId) {
-        return updateBookingStatus(bookingId, UpdateBookingStatusRequest.builder()
-                .status(BookingStatus.CHECKED_IN)
-                .build());
-    }
+    /**
+     * B8: stay lifecycle is driven by time, not by API calls. The former checkIn()/checkOut()/complete()
+     * delegated to updateBookingStatus(), which rejects every stay status, so they could never succeed
+     * and bookings stayed CONFIRMED forever (an admin could still cancel and refund a finished stay).
+     * Transition table: CONFIRMED -(check-in time)-> CHECKED_IN -(check-out time)-> CHECKED_OUT
+     * -(+COMPLETION_DELAY)-> COMPLETED. Rows are locked (FOR UPDATE) so parallel instances do not race.
+     */
+    static final java.time.Duration COMPLETION_DELAY = java.time.Duration.ofHours(24);
 
     @Transactional
-    public BookingResponse checkOut(UUID bookingId) {
-        return updateBookingStatus(bookingId, UpdateBookingStatusRequest.builder()
-                .status(BookingStatus.CHECKED_OUT)
-                .build());
+    public int advanceStayLifecycle(LocalDateTime now) {
+        LocalDate today = now.toLocalDate();
+        PageRequest batch = PageRequest.of(0, EXPIRATION_BATCH_SIZE);
+        int changed = 0;
+        for (Booking booking : bookingRepository.findDueForCheckInForUpdate(now, today, batch)) {
+            changed += applySystemTransition(booking, BookingStatus.CHECKED_IN, now);
+        }
+        for (Booking booking : bookingRepository.findDueForCheckOutForUpdate(now, today, batch)) {
+            changed += applySystemTransition(booking, BookingStatus.CHECKED_OUT, now);
+        }
+        for (Booking booking : bookingRepository.findDueForCompletionForUpdate(now.minus(COMPLETION_DELAY), batch)) {
+            changed += applySystemTransition(booking, BookingStatus.COMPLETED, now);
+        }
+        return changed;
     }
 
-    @Transactional
-    public BookingResponse complete(UUID bookingId) {
-        return updateBookingStatus(bookingId, UpdateBookingStatusRequest.builder()
-                .status(BookingStatus.COMPLETED)
-                .build());
+    private int applySystemTransition(Booking booking, BookingStatus target, LocalDateTime now) {
+        BookingStatus previous = booking.getStatus();
+        validateStatusTransition(previous, target);
+        booking.setStatus(target);
+        if (target == BookingStatus.CHECKED_IN && booking.getCheckedInAt() == null) {
+            booking.setCheckedInAt(now);
+        }
+        if (target == BookingStatus.CHECKED_OUT && booking.getCheckedOutAt() == null) {
+            booking.setCheckedOutAt(now);
+        }
+        if (target == BookingStatus.COMPLETED && booking.getCompletedAt() == null) {
+            booking.setCompletedAt(now);
+        }
+        Booking saved = bookingRepository.save(booking);
+        publishStatusTransitionEvent(previous, saved);
+        return 1;
     }
 
     @Transactional
@@ -1088,22 +1123,30 @@ public class BookingService {
         }
     }
 
+    /**
+     * B5: prices come from listing-service /price-quote (custom/weekend prices, weekly/monthly
+     * discount) so the guest is charged exactly what the listing page quoted. Previously this was
+     * basePrice x nights. The snapshot is frozen on the booking for refunds.
+     */
     private PricingSnapshot buildPricingSnapshot(
             ListingResponse listing,
+            ListingPriceQuoteResponse quote,
             CreateBookingRequest request,
             int totalNights
     ) {
-        BigDecimal nightlyPrice = money(listing.getPricing().getBasePrice());
-        BigDecimal subtotal = money(nightlyPrice.multiply(BigDecimal.valueOf(totalNights)));
-        BigDecimal cleaningFee = money(listing.getPricing().getCleaningFee());
-        BigDecimal serviceFeePercentage = listing.getPricing().getServiceFeePercentage() != null
-                ? listing.getPricing().getServiceFeePercentage()
-                : BigDecimal.ZERO;
-        BigDecimal serviceFee = money(subtotal
-                .multiply(serviceFeePercentage)
-                .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP));
+        if (quote == null || quote.getBasePrice() == null || quote.getTotalPrice() == null) {
+            throw BusinessException.downstream("Listing price quote is unavailable");
+        }
+        BigDecimal subtotal = money(quote.getBasePrice().subtract(quote.getDiscount() == null ? BigDecimal.ZERO : quote.getDiscount()));
+        // Average nightly price actually charged (after discount); used for per-night refund rules.
+        BigDecimal nightlyPrice = money(subtotal.divide(BigDecimal.valueOf(Math.max(1, totalNights)), 2, RoundingMode.HALF_UP));
+        BigDecimal cleaningFee = money(quote.getCleaningFee());
+        BigDecimal serviceFee = money(quote.getServiceFee());
         BigDecimal taxes = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
         BigDecimal total = money(subtotal.add(cleaningFee).add(serviceFee).add(taxes));
+        if (total.compareTo(money(quote.getTotalPrice())) != 0) {
+            throw BusinessException.downstream("Listing price quote is inconsistent");
+        }
         String currency = resolveSnapshotCurrency(listing, request);
 
         return new PricingSnapshot(
@@ -1204,8 +1247,10 @@ public class BookingService {
         }
 
         try {
+            // Service token: the host's own JWT can never call the admin-only suspend endpoint,
+            // so this call always failed with 403 and was swallowed below.
             listingClient.suspendListing(
-                    "Bearer " + jwt.getTokenValue(),
+                    serviceTokenProvider.bearerToken(),
                     quote.getListingId(),
                     ListingSuspensionRequest.builder()
                             .suspendedUntil(quote.getListingSuspendedUntil())
@@ -1284,10 +1329,11 @@ public class BookingService {
             }
         }
 
-        BigDecimal refundAmount = capMoney(
+        // B1: what is stored on the quote is exactly what payment-service will transfer.
+        BigDecimal refundAmount = CurrencyAmounts.roundRefund(capMoney(
                 accommodationRefund.add(cleaningFeeRefund).add(serviceFeeRefund).add(taxesRefund),
                 totalPaid
-        );
+        ), booking.getCurrency()).min(totalPaid);
         BigDecimal nonRefundableAmount = money(totalPaid.subtract(refundAmount).max(BigDecimal.ZERO));
 
         return new RefundBreakdown(
@@ -2708,25 +2754,12 @@ public class BookingService {
     }
 
     private boolean isAdmin(Jwt jwt) {
-        // Realm role có thể được cấu hình dạng ADMIN hoặc ROLE_ADMIN tùy Keycloak/client.
-        Map<String, Object> realmAccess = jwt.getClaimAsMap("realm_access");
-        Object rolesClaim = realmAccess != null ? realmAccess.get("roles") : List.of();
-
-        if (!(rolesClaim instanceof Collection<?> roles)) {
-            return false;
-        }
-
-        return roles.stream()
-                .filter(String.class::isInstance)
-                .map(String.class::cast)
-                .map(String::toUpperCase)
-                .anyMatch(role -> role.equals("ADMIN") || role.equals("ROLE_ADMIN"));
+        return ServiceRoles.isAdmin(jwt);
     }
 
     private boolean isTrustedPaymentClient(Jwt jwt) {
-        String authorizedParty = jwt.getClaimAsString("azp");
-        String clientId = jwt.getClaimAsString("client_id");
-        return "payment_service".equals(authorizedParty) || "payment_service".equals(clientId);
+        // Realm role held only by the payment_service service account (was: azp string compare).
+        return ServiceRoles.hasRealmRole(jwt, ServiceRoles.SERVICE_PAYMENT);
     }
 
     private boolean isBookingParticipant(Jwt jwt, Booking booking) {

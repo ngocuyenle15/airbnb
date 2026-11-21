@@ -27,8 +27,6 @@ hs_err_pid*
 replay_pid*
 
 .env
-payment-service/target/maven-status/maven-compiler-plugin/compile/default-compile/createdFiles.lst
-payment-service/target/maven-status/maven-compiler-plugin/compile/default-compile/inputFiles.lst
 
 # Node modules
 **/node_modules/
@@ -47,9 +45,7 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 
-# Package managers
-package-lock.json
-yarn.lock
+# Package managers (lock files ARE committed so builds are reproducible)
 .pnpm-store/
 
 # OS
@@ -77,7 +73,5 @@ coverage/
 # Ignore local generated files
 *.orig
 
-docs/Git.md
-docs/*
 
 

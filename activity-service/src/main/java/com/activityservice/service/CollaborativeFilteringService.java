@@ -6,6 +6,7 @@ import com.activityservice.repository.RecommendationCacheRepository;
 import com.activityservice.model.UserRecommendationCache;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
@@ -28,15 +29,30 @@ public class CollaborativeFilteringService {
   private static final int MATRIX_PAIR_LIMIT = 20_000;
   private static final int POPULARITY_LIMIT = 1_000;
   private static final Duration CACHE_TTL = Duration.ofHours(12);
+  /**
+   * AC2: every aggregate only looks at this window, so a recompute never GROUPs BY the whole history and
+   * old behaviour stops influencing recommendations. Served by idx_activity_created_at / idx_activity_user_created.
+   */
+  static final Duration ACTIVITY_WINDOW = Duration.ofDays(90);
 
   private final UserActivityRepository userActivityRepository;
   private final RecommendationCacheRepository recommendationCacheRepository;
+  private final Clock clock;
 
+  @org.springframework.beans.factory.annotation.Autowired
   public CollaborativeFilteringService(
       UserActivityRepository userActivityRepository,
       RecommendationCacheRepository recommendationCacheRepository) {
+    this(userActivityRepository, recommendationCacheRepository, Clock.systemUTC());
+  }
+
+  CollaborativeFilteringService(
+      UserActivityRepository userActivityRepository,
+      RecommendationCacheRepository recommendationCacheRepository,
+      Clock clock) {
     this.userActivityRepository = userActivityRepository;
     this.recommendationCacheRepository = recommendationCacheRepository;
+    this.clock = clock;
   }
 
   @Transactional
@@ -50,7 +66,7 @@ public class CollaborativeFilteringService {
     List<UserRecommendationCache> cachedRecommendations = recommendationCacheRepository
         .findByKeycloakUserIdAndCalculatedAtAfterOrderByRankPositionAsc(
             keycloakUserId,
-            Instant.now().minus(CACHE_TTL));
+            clock.instant().minus(CACHE_TTL));
 
     if (!cachedRecommendations.isEmpty()) {
       return cachedRecommendations.stream()
@@ -60,9 +76,10 @@ public class CollaborativeFilteringService {
     }
 
     int computationLimit = Math.max(safeLimit, CACHE_LIMIT);
+    Instant since = clock.instant().minus(ACTIVITY_WINDOW);
     List<UserActivityRepository.ListingPopularityProjection> popularity = userActivityRepository
-        .findListingPopularity(PageRequest.of(0, POPULARITY_LIMIT));
-    Map<String, Double> targetVector = buildTargetVector(keycloakUserId);
+        .findListingPopularity(since, PageRequest.of(0, POPULARITY_LIMIT));
+    Map<String, Double> targetVector = buildTargetVector(keycloakUserId, since);
     Set<String> seenListings = targetVector.keySet();
 
     if (targetVector.isEmpty()) {
@@ -73,7 +90,7 @@ public class CollaborativeFilteringService {
     }
 
     Map<String, Double> popularityScores = buildPopularityIndex(popularity);
-    Map<String, Map<String, Double>> userItemMatrix = buildUserItemMatrix();
+    Map<String, Map<String, Double>> userItemMatrix = buildUserItemMatrix(since);
     Map<String, Double> candidateScores = new HashMap<>();
 
     for (Map.Entry<String, Map<String, Double>> entry : userItemMatrix.entrySet()) {
@@ -130,10 +147,10 @@ public class CollaborativeFilteringService {
     return cacheAndReturn(keycloakUserId, results).stream().limit(safeLimit).toList();
   }
 
-  private Map<String, Map<String, Double>> buildUserItemMatrix() {
+  private Map<String, Map<String, Double>> buildUserItemMatrix(Instant since) {
     Map<String, Map<String, Double>> matrix = new LinkedHashMap<>();
     for (UserActivityRepository.UserListingWeightProjection projection : userActivityRepository
-        .findRecentUserListingWeights(PageRequest.of(0, MATRIX_PAIR_LIMIT))) {
+        .findRecentUserListingWeights(since, PageRequest.of(0, MATRIX_PAIR_LIMIT))) {
       matrix
           .computeIfAbsent(projection.getKeycloakUserId(), ignored -> new HashMap<>())
           .put(projection.getListingId(), projection.getWeight());
@@ -141,10 +158,10 @@ public class CollaborativeFilteringService {
     return matrix;
   }
 
-  private Map<String, Double> buildTargetVector(String keycloakUserId) {
+  private Map<String, Double> buildTargetVector(String keycloakUserId, Instant since) {
     Map<String, Double> target = new LinkedHashMap<>();
     for (UserActivityRepository.UserListingWeightProjection projection : userActivityRepository
-        .findUserListingWeights(keycloakUserId, PageRequest.of(0, TARGET_LISTING_LIMIT))) {
+        .findUserListingWeights(keycloakUserId, since, PageRequest.of(0, TARGET_LISTING_LIMIT))) {
       target.put(projection.getListingId(), projection.getWeight());
     }
     return target;
@@ -205,7 +222,7 @@ public class CollaborativeFilteringService {
       List<RecommendationItemResponse> recommendations) {
     recommendationCacheRepository.deleteByKeycloakUserId(keycloakUserId);
 
-    Instant now = Instant.now();
+    Instant now = clock.instant();
     List<UserRecommendationCache> cacheEntries = recommendations.stream()
         .filter(item -> item != null && item.listingId() != null && !item.listingId().isBlank())
         .map(item -> {

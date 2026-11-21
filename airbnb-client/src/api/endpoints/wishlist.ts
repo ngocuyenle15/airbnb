@@ -56,78 +56,78 @@ const withAuth = (token: string) => ({
 export const wishlistAPI = {
   createCollection: (
     token: string,
-    payload: CreateWishlistCategoryRequest
+    payload: CreateWishlistCategoryRequest,
   ): Promise<AxiosResponse<ApiResponse<WishlistCategoryResponse>>> => {
     return apiClient.post(
       prefix + "/wishlist/collections",
       payload,
-      withAuth(token)
+      withAuth(token),
     );
   },
 
   getCollections: (
-    token: string
+    token: string,
   ): Promise<AxiosResponse<ApiResponse<WishlistCategoryResponse[]>>> => {
     return apiClient.get(prefix + "/wishlist/collections", withAuth(token));
   },
 
   getCollection: (
     token: string,
-    categoryId: string
+    categoryId: string,
   ): Promise<AxiosResponse<ApiResponse<WishlistCategoryResponse>>> => {
     return apiClient.get(
       prefix + "/wishlist/collections/" + categoryId,
-      withAuth(token)
+      withAuth(token),
     );
   },
 
   updateCollection: (
     token: string,
     categoryId: string,
-    payload: UpdateWishlistCategoryRequest
+    payload: UpdateWishlistCategoryRequest,
   ): Promise<AxiosResponse<ApiResponse<WishlistCategoryResponse>>> => {
     return apiClient.put(
       prefix + "/wishlist/collections/" + categoryId,
       payload,
-      withAuth(token)
+      withAuth(token),
     );
   },
 
   deleteCollection: (
     token: string,
-    categoryId: string
+    categoryId: string,
   ): Promise<AxiosResponse<ApiResponse<null>>> => {
     return apiClient.delete(
       prefix + "/wishlist/collections/" + categoryId,
-      withAuth(token)
+      withAuth(token),
     );
   },
 
   addItem: (
     token: string,
     categoryId: string,
-    payload: CreateWishlistItemRequest
+    payload: CreateWishlistItemRequest,
   ): Promise<AxiosResponse<ApiResponse<WishlistItemResponse>>> => {
     return apiClient.post(
       prefix + "/wishlist/collections/" + categoryId + "/items",
       payload,
-      withAuth(token)
+      withAuth(token),
     );
   },
 
   getItems: (
     token: string,
-    categoryId: string
+    categoryId: string,
   ): Promise<AxiosResponse<ApiResponse<WishlistItemResponse[]>>> => {
     return apiClient.get(
       prefix + "/wishlist/collections/" + categoryId + "/items",
-      withAuth(token)
+      withAuth(token),
     );
   },
 
   getItem: (
     token: string,
-    itemId: string
+    itemId: string,
   ): Promise<AxiosResponse<ApiResponse<WishlistItemResponse>>> => {
     return apiClient.get(prefix + "/wishlist/items/" + itemId, withAuth(token));
   },
@@ -135,32 +135,35 @@ export const wishlistAPI = {
   updateItem: (
     token: string,
     itemId: string,
-    payload: UpdateWishlistItemRequest
+    payload: UpdateWishlistItemRequest,
   ): Promise<AxiosResponse<ApiResponse<WishlistItemResponse>>> => {
     return apiClient.put(
       prefix + "/wishlist/items/" + itemId,
       payload,
-      withAuth(token)
+      withAuth(token),
     );
   },
 
   moveItem: (
     token: string,
     itemId: string,
-    payload: MoveWishlistItemRequest
+    payload: MoveWishlistItemRequest,
   ): Promise<AxiosResponse<ApiResponse<WishlistItemResponse>>> => {
     return apiClient.patch(
       prefix + "/wishlist/items/" + itemId + "/move",
       payload,
-      withAuth(token)
+      withAuth(token),
     );
   },
 
   deleteItem: (
     token: string,
-    itemId: string
+    itemId: string,
   ): Promise<AxiosResponse<ApiResponse<null>>> => {
-    return apiClient.delete(prefix + "/wishlist/items/" + itemId, withAuth(token));
+    return apiClient.delete(
+      prefix + "/wishlist/items/" + itemId,
+      withAuth(token),
+    );
   },
 };
 

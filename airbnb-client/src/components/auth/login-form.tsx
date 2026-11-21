@@ -76,8 +76,14 @@ export function LoginForm({
 
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
         <div>
+          <label htmlFor="login-username" className="sr-only">
+            Username
+          </label>
           <input
+            id="login-username"
             type="text"
+            autoComplete="username"
+            aria-invalid={errors.username ? true : undefined}
             placeholder="Username"
             {...register("username", {
               required: "Username is required",
@@ -93,8 +99,14 @@ export function LoginForm({
 
         <div>
           <div className="relative">
+            <label htmlFor="login-password" className="sr-only">
+              Password
+            </label>
             <input
+              id="login-password"
               type={showPassword ? "text" : "password"}
+              autoComplete="current-password"
+              aria-invalid={errors.password ? true : undefined}
               placeholder="Password"
               {...register("password", {
                 required: "Password is required",

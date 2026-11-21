@@ -21,7 +21,6 @@ import com.listingservice.repository.ListingRepository;
 import com.listingservice.repository.projection.HomeDestinationCardProjection;
 import com.listingservice.repository.projection.HomeDestinationProjection;
 import com.listingservice.search.ListingSearchCriteria;
-import com.listingservice.search.ListingSearchSort;
 import com.listingservice.service.ActivityClient;
 import com.listingservice.service.AvailabilityClient;
 import com.listingservice.service.HostProfileClient;
@@ -55,7 +54,6 @@ import java.util.Map;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.LinkedHashMap;
 import java.util.stream.Collectors;
 import java.util.UUID;
@@ -70,6 +68,13 @@ public class ListingService implements IListingService {
     static int MAX_SECTION_LIMIT = 7;
     static int MAX_DESTINATION_SECTIONS = 6;
     static int PERSONALIZED_SECTION_LIMIT = 10;
+    public static final int DEFAULT_PUBLIC_PAGE_SIZE = 50;
+    public static final int MAX_PUBLIC_PAGE_SIZE = 100;
+    // B7: availability (booking-service) is the only filter left in memory. Candidates are fetched
+    // in windows until the requested page is filled, bounded so one search costs at most
+    // MAX_AVAILABILITY_WINDOWS booking-service calls.
+    public static final int AVAILABILITY_WINDOW_FACTOR = 3;
+    public static final int MAX_AVAILABILITY_WINDOWS = 5;
     static final List<String> DESTINATION_TITLE_TEMPLATES = List.of(
             "Homes in %s",
             "Stays in %s",
@@ -128,15 +133,19 @@ public class ListingService implements IListingService {
     public void deleteListing(UUID listingId) {
         log.info("Deleting listing ID: {}", listingId);
 
-        if (!listingRepository.existsById(listingId)) {
-            throw new AppException(ErrorCode.LISTING_NOT_FOUND);
-        }
+        Listing listing = listingRepository.findById(listingId)
+                .orElseThrow(() -> new AppException(ErrorCode.LISTING_NOT_FOUND));
         if (availabilityClient.hasActiveBookings(listingId)) {
             throw new AppException(ErrorCode.LISTING_HAS_ACTIVE_BOOKINGS);
         }
 
-        listingRepository.deleteById(listingId);
-        log.info("Listing deleted: {}", listingId);
+        // L-4: soft delete. Wishlists, ratings, activity and past bookings in other services keep
+        // pointing at this id, so the row stays. deletedAt hides it from every JPA query
+        // (@SQLRestriction on Listing); INACTIVE additionally keeps it out of status-based native queries.
+        listing.setDeletedAt(LocalDateTime.now());
+        listing.setStatus(ListingStatus.INACTIVE);
+        listingRepository.save(listing);
+        log.info("Listing soft-deleted: {}", listingId);
     }
 
     @Override
@@ -180,12 +189,18 @@ public class ListingService implements IListingService {
     }
 
     @Override
-    public List<ListingResponse> getAllListings() {
-        log.info("Getting all listings");
+    @Transactional(readOnly = true)
+    public Page<ListingResponse> getAllListings(int page, int size) {
+        // L-6: used to return every ACTIVE listing in one response. Now always a bounded page.
+        Pageable pageable = PageRequest.of(
+                Math.max(page, 0),
+                size < 1 ? DEFAULT_PUBLIC_PAGE_SIZE : Math.min(size, MAX_PUBLIC_PAGE_SIZE),
+                Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("listingId"))
+        );
+        log.info("Getting active listings page={}, size={}", pageable.getPageNumber(), pageable.getPageSize());
 
-        return listingRepository.findByStatus(ListingStatus.ACTIVE).stream()
-                .map(this::toPublicResponse)
-                .toList();
+        return listingRepository.findByStatus(ListingStatus.ACTIVE, pageable)
+                .map(this::toPublicResponse);
     }
 
     @Override
@@ -297,36 +312,40 @@ public class ListingService implements IListingService {
 
         int limit = normalizeSearchLimit(safeRequest.getLimit());
         ListingSearchCriteria searchCriteria = ListingSearchCriteria.from(safeRequest, limit);
-        List<UUID> candidateIds = listingRepository.findCandidateIds(searchCriteria);
+        boolean filterByAvailability = safeRequest.getCheckIn() != null && safeRequest.getCheckOut() != null;
 
-        if (candidateIds.isEmpty()) {
-            return List.of();
+        // B7: every attribute filter (incl. radius and amenities) runs in SQL, so the SQL window
+        // already holds the first `limit` matches in sort order.
+        if (!filterByAvailability) {
+            return findListingsByIdsPreservingOrder(listingRepository.findCandidateIds(searchCriteria, 0, limit))
+                    .stream()
+                    .map(this::toPublicResponse)
+                    .toList();
         }
 
-        List<Listing> candidates = findListingsByIdsPreservingOrder(candidateIds);
+        // Availability belongs to booking-service, so it stays in memory: page through the
+        // SQL-ordered candidates until `limit` available listings are found (bounded).
+        int windowSize = limit * AVAILABILITY_WINDOW_FACTOR;
+        List<Listing> results = new ArrayList<>();
+        for (int window = 0; window < MAX_AVAILABILITY_WINDOWS && results.size() < limit; window++) {
+            List<UUID> candidateIds = listingRepository.findCandidateIds(searchCriteria, window * windowSize, windowSize);
+            if (candidateIds.isEmpty()) {
+                break;
+            }
 
-        // Availability belongs to booking-service in this architecture. Listing-service
-        // owns listing attributes, then asks booking-service which candidates are free
-        // for the requested date range.
-        List<Listing> availableListings = filterAvailableForSearch(
-                candidates,
-                safeRequest.getCheckIn(),
-                safeRequest.getCheckOut()
-        );
+            List<Listing> available = filterAvailableForSearch(
+                    findListingsByIdsPreservingOrder(candidateIds),
+                    safeRequest.getCheckIn(),
+                    safeRequest.getCheckOut()
+            );
+            available.stream().limit(limit - results.size()).forEach(results::add);
 
-        return filterByAmenities(
-                filterByRadius(
-                        availableListings,
-                        safeRequest.getLatitude(),
-                        safeRequest.getLongitude(),
-                        safeRequest.getRadiusKm()
-                ),
-                safeRequest.getAmenityIds(),
-                safeRequest.getAmenityNames()
-        )
-                .stream()
-                .sorted(advancedSearchComparator(safeRequest.getSortBy()))
-                .limit(limit)
+            if (candidateIds.size() < windowSize) {
+                break;
+            }
+        }
+
+        return results.stream()
                 .map(this::toPublicResponse)
                 .toList();
     }
@@ -379,13 +398,9 @@ public class ListingService implements IListingService {
 
         Listing listing = listingRepository.findById(listingId)
                 .orElseThrow(() -> new AppException(ErrorCode.LISTING_NOT_FOUND));
+        ensureHostMayChangeStatus(listing);
 
-        boolean hasValidPricing = listing.getPricing() != null
-                && listing.getPricing().getBasePrice() != null
-                && listing.getPricing().getBasePrice().signum() > 0;
-        boolean hasPhoto = listing.getPhotos() != null && !listing.getPhotos().isEmpty();
-        boolean hasHouseRules = listing.getHouseRules() != null;
-        if (!hasValidPricing || !hasPhoto || !hasHouseRules) {
+        if (!isComplete(listing)) {
             throw new AppException(ErrorCode.LISTING_INCOMPLETE);
         }
 
@@ -402,6 +417,8 @@ public class ListingService implements IListingService {
 
         Listing listing = listingRepository.findById(listingId)
                 .orElseThrow(() -> new AppException(ErrorCode.LISTING_NOT_FOUND));
+        // Without this, SUSPENDED -> deactivate (INACTIVE) -> activate (ACTIVE) bypasses the suspension.
+        ensureHostMayChangeStatus(listing);
 
         if (availabilityClient.hasActiveBookings(listingId)) {
             throw new AppException(ErrorCode.LISTING_HAS_ACTIVE_BOOKINGS);
@@ -411,6 +428,27 @@ public class ListingService implements IListingService {
         listingRepository.save(listing);
 
         log.info("Listing deactivated: {}", listingId);
+    }
+
+    /** Same completeness rule for host activation and for restoring a listing after a suspension. */
+    static boolean isComplete(Listing listing) {
+        boolean hasValidPricing = listing.getPricing() != null
+                && listing.getPricing().getBasePrice() != null
+                && listing.getPricing().getBasePrice().signum() > 0;
+        boolean hasPhoto = listing.getPhotos() != null && !listing.getPhotos().isEmpty();
+        boolean hasHouseRules = listing.getHouseRules() != null;
+        return hasValidPricing && hasPhoto && hasHouseRules;
+    }
+
+    /**
+     * activate/deactivate are host operations. A SUSPENDED or PENDING_APPROVAL listing can only
+     * leave that state through the admin endpoints (unsuspend / approval), never through these.
+     */
+    private void ensureHostMayChangeStatus(Listing listing) {
+        ListingStatus status = listing.getStatus();
+        if (status == ListingStatus.SUSPENDED || status == ListingStatus.PENDING_APPROVAL) {
+            throw new AppException(ErrorCode.LISTING_STATUS_LOCKED);
+        }
     }
 
     @Override
@@ -436,13 +474,42 @@ public class ListingService implements IListingService {
 
         Listing listing = listingRepository.findById(listingId)
                 .orElseThrow(() -> new AppException(ErrorCode.LISTING_NOT_FOUND));
+        if (listing.getStatus() != ListingStatus.SUSPENDED) {
+            // Previously any status (e.g. an incomplete DRAFT) was forced to ACTIVE here.
+            throw new AppException(ErrorCode.LISTING_NOT_SUSPENDED);
+        }
 
-        listing.setStatus(ListingStatus.ACTIVE);
-        listing.setSuspendedUntil(null);
-        listing.setSuspensionReason(null);
+        liftSuspension(listing);
         listingRepository.save(listing);
 
-        log.info("Listing unsuspended: {} reason={}", listingId, request.getReason());
+        log.info("Listing unsuspended: {} -> {} reason={}", listingId, listing.getStatus(), request.getReason());
+    }
+
+    @Override
+    @Transactional
+    public int liftExpiredSuspensions(LocalDateTime now) {
+        List<Listing> expired = listingRepository.findByStatusAndSuspendedUntilLessThanEqual(ListingStatus.SUSPENDED, now);
+        for (Listing listing : expired) {
+            liftSuspension(listing);
+            log.info("Suspension of listing {} expired; restored to {}", listing.getListingId(), listing.getStatus());
+        }
+        if (!expired.isEmpty()) {
+            listingRepository.saveAll(expired);
+        }
+        return expired.size();
+    }
+
+    /**
+     * L-3: lifting a suspension (admin unsuspend or expiry job) restores ACTIVE only when the listing
+     * still passes the activation completeness check; otherwise it becomes INACTIVE (not DRAFT: it was
+     * published before) and the host has to complete it and activate it normally. The pre-suspension
+     * status is not stored, so a listing the host had deactivated before being suspended also comes
+     * back ACTIVE when complete.
+     */
+    private void liftSuspension(Listing listing) {
+        listing.setStatus(isComplete(listing) ? ListingStatus.ACTIVE : ListingStatus.INACTIVE);
+        listing.setSuspendedUntil(null);
+        listing.setSuspensionReason(null);
     }
 
     @Override
@@ -815,113 +882,6 @@ public class ListingService implements IListingService {
         }
     }
 
-    private List<Listing> filterByAmenities(
-            List<Listing> listings,
-            List<UUID> amenityIds,
-            List<String> amenityNames
-    ) {
-        Set<UUID> requiredAmenityIds = amenityIds == null
-                ? Set.of()
-                : amenityIds.stream().filter(Objects::nonNull).collect(Collectors.toSet());
-        Set<String> requiredAmenityNames = amenityNames == null
-                ? Set.of()
-                : amenityNames.stream()
-                .map(this::normalizeFilter)
-                .filter(Objects::nonNull)
-                .map(value -> value.toLowerCase(Locale.ROOT))
-                .collect(Collectors.toSet());
-
-        if (requiredAmenityIds.isEmpty() && requiredAmenityNames.isEmpty()) {
-            return listings;
-        }
-
-        // Amenity matching uses "contains all" semantics because users usually mean
-        // "has wifi and pool", not "has any of wifi or pool".
-        return listings.stream()
-                .filter(listing -> listingHasAllAmenities(listing, requiredAmenityIds, requiredAmenityNames))
-                .toList();
-    }
-
-    private boolean listingHasAllAmenities(
-            Listing listing,
-            Set<UUID> requiredAmenityIds,
-            Set<String> requiredAmenityNames
-    ) {
-        if (listing.getListingAmenities() == null) {
-            return requiredAmenityIds.isEmpty() && requiredAmenityNames.isEmpty();
-        }
-
-        Set<UUID> listingAmenityIds = listing.getListingAmenities()
-                .stream()
-                .map(listingAmenity -> listingAmenity.getAmenity() != null
-                        ? listingAmenity.getAmenity().getAmenityId()
-                        : null)
-                .filter(Objects::nonNull)
-                .collect(Collectors.toSet());
-        Set<String> listingAmenityNames = listing.getListingAmenities()
-                .stream()
-                .map(listingAmenity -> listingAmenity.getAmenity() != null
-                        ? listingAmenity.getAmenity().getName()
-                        : null)
-                .map(this::normalizeFilter)
-                .filter(Objects::nonNull)
-                .map(value -> value.toLowerCase(Locale.ROOT))
-                .collect(Collectors.toSet());
-
-        return listingAmenityIds.containsAll(requiredAmenityIds)
-                && listingAmenityNames.containsAll(requiredAmenityNames);
-    }
-
-    private List<Listing> filterByRadius(
-            List<Listing> listings,
-            BigDecimal latitude,
-            BigDecimal longitude,
-            Double radiusKm
-    ) {
-        if (latitude == null || longitude == null || radiusKm == null) {
-            return listings;
-        }
-
-        return listings.stream()
-                .filter(listing -> listing.getLatitude() != null && listing.getLongitude() != null)
-                .filter(listing -> distanceKm(
-                        latitude.doubleValue(),
-                        longitude.doubleValue(),
-                        listing.getLatitude().doubleValue(),
-                        listing.getLongitude().doubleValue()
-                ) <= radiusKm)
-                .toList();
-    }
-
-    private double distanceKm(double latitude, double longitude, double listingLatitude, double listingLongitude) {
-        double earthRadiusKm = 6371.0;
-        double latitudeDelta = Math.toRadians(listingLatitude - latitude);
-        double longitudeDelta = Math.toRadians(listingLongitude - longitude);
-        double startLatitude = Math.toRadians(latitude);
-        double endLatitude = Math.toRadians(listingLatitude);
-
-        double haversine = Math.sin(latitudeDelta / 2) * Math.sin(latitudeDelta / 2)
-                + Math.cos(startLatitude) * Math.cos(endLatitude)
-                * Math.sin(longitudeDelta / 2) * Math.sin(longitudeDelta / 2);
-
-        return earthRadiusKm * 2 * Math.atan2(Math.sqrt(haversine), Math.sqrt(1 - haversine));
-    }
-
-    private Comparator<Listing> advancedSearchComparator(String sortBy) {
-        ListingSearchSort sort = ListingSearchSort.from(sortBy);
-
-        return switch (sort) {
-            case PRICE_ASC -> Comparator.comparing(this::basePriceOrMax);
-            case PRICE_DESC -> Comparator.comparing(this::basePriceOrMin).reversed();
-            case CREATED_ASC -> Comparator.comparing(this::createdAtOrMin);
-            case CREATED_DESC -> Comparator.comparing(this::createdAtOrMin).reversed();
-            case GUESTS_DESC -> Comparator.comparing(this::maxGuestsOrZero).reversed()
-                    .thenComparing(this::createdAtOrMin, Comparator.reverseOrder());
-            case RELEVANCE -> Comparator.comparing(this::instantBookRank)
-                    .thenComparing(this::createdAtOrMin, Comparator.reverseOrder());
-        };
-    }
-
     private boolean hasInvalidPriceRange(ListingFilterRequest request) {
         return request.getMinPrice() != null
                 && request.getMaxPrice() != null
@@ -960,34 +920,6 @@ public class ListingService implements IListingService {
 
             return criteriaBuilder.and(predicates.toArray(Predicate[]::new));
         };
-    }
-
-    private BigDecimal basePriceOrMax(Listing listing) {
-        BigDecimal basePrice = basePrice(listing);
-        return basePrice != null ? basePrice : BigDecimal.valueOf(Long.MAX_VALUE);
-    }
-
-    private BigDecimal basePriceOrMin(Listing listing) {
-        BigDecimal basePrice = basePrice(listing);
-        return basePrice != null ? basePrice : BigDecimal.ZERO;
-    }
-
-    private BigDecimal basePrice(Listing listing) {
-        return listing != null && listing.getPricing() != null
-                ? listing.getPricing().getBasePrice()
-                : null;
-    }
-
-    private LocalDateTime createdAtOrMin(Listing listing) {
-        return listing.getCreatedAt() != null ? listing.getCreatedAt() : LocalDateTime.MIN;
-    }
-
-    private int maxGuestsOrZero(Listing listing) {
-        return listing.getMaxGuests() != null ? listing.getMaxGuests() : 0;
-    }
-
-    private int instantBookRank(Listing listing) {
-        return Boolean.TRUE.equals(listing.getInstantBook()) ? 0 : 1;
     }
 
     private int normalizeLimit(Integer limitPerSection) {

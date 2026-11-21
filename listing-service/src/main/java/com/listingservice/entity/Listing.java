@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 import lombok.*;
 import lombok.experimental.FieldDefaults;
 import org.hibernate.annotations.BatchSize;
+import org.hibernate.annotations.SQLRestriction;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -34,6 +35,9 @@ import com.listingservice.constant.*;
     @Index(name = "idx_listings_status_created", columnList = "status, created_at"),
     @Index(name = "idx_listings_status_city_property_instant_created", columnList = "status, city, property_type, instant_book, created_at")
 })
+// Soft delete (L-4): rows with deleted_at set are invisible to entity loads, derived/JPQL/Criteria
+// queries and findById/existsById. Native SQL queries must filter deleted_at themselves.
+@SQLRestriction("deleted_at IS NULL")
 public class Listing extends BaseEntity {
     
     @Id
@@ -120,6 +124,10 @@ public class Listing extends BaseEntity {
 
     @Column(name = "suspension_reason", length = 500)
     String suspensionReason;
+
+    /** Soft-delete marker; a non-null value hides the listing everywhere (see @SQLRestriction). */
+    @Column(name = "deleted_at")
+    LocalDateTime deletedAt;
     
     @OneToMany(mappedBy = "listing", cascade = CascadeType.ALL, orphanRemoval = true)
     @BatchSize(size = 50)

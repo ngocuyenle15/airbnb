@@ -127,16 +127,8 @@ public class HostPenaltyService {
 
     private void requireAdmin() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        Jwt jwt = (Jwt) authentication.getPrincipal();
-        Object realmAccess = jwt.getClaims().get("realm_access");
-        if (!(realmAccess instanceof Map<?, ?> realmAccessMap)) {
-            throw BusinessException.forbidden("Admin role is required");
-        }
-        Object roles = realmAccessMap.get("roles");
-        if (!(roles instanceof Collection<?> roleCollection) || roleCollection.stream()
-                .filter(String.class::isInstance)
-                .map(String.class::cast)
-                .noneMatch(role -> role.equals("ADMIN") || role.equals("ROLE_ADMIN"))) {
+        Jwt jwt = authentication != null && authentication.getPrincipal() instanceof Jwt token ? token : null;
+        if (!com.bookingservice.security.ServiceRoles.isAdmin(jwt)) {
             throw BusinessException.forbidden("Admin role is required");
         }
     }

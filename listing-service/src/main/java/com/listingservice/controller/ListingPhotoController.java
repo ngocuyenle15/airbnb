@@ -49,7 +49,7 @@ public class ListingPhotoController {
             @PathVariable UUID photoId,
             @Valid @RequestBody ListingPhotoRequest request) {
         log.info("REST request to update photo ID: {} for listing ID: {}", photoId, listingId);
-        ListingPhotoResponse response = listingPhotoService.updatePhoto(photoId, request);
+        ListingPhotoResponse response = listingPhotoService.updatePhoto(listingId, photoId, request);
         return ResponseEntity.ok(
                 ApiResponse.<ListingPhotoResponse>builder()
                         .code(1000)
@@ -64,7 +64,7 @@ public class ListingPhotoController {
             @PathVariable UUID listingId,
             @PathVariable UUID photoId) {
         log.info("REST request to delete photo ID: {} from listing ID: {}", photoId, listingId);
-        listingPhotoService.deletePhoto(photoId);
+        listingPhotoService.deletePhoto(listingId, photoId);
         return ResponseEntity.ok(
                 ApiResponse.<Void>builder()
                         .code(1000)
@@ -77,7 +77,7 @@ public class ListingPhotoController {
             @PathVariable UUID listingId,
             @PathVariable UUID photoId) {
         log.info("REST request to get photo ID: {} from listing ID: {}", photoId, listingId);
-        ListingPhotoResponse response = listingPhotoService.getPhotoById(photoId);
+        ListingPhotoResponse response = listingPhotoService.getPhotoById(listingId, photoId);
         return ResponseEntity.ok(
                 ApiResponse.<ListingPhotoResponse>builder()
                         .code(1000)

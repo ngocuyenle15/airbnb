@@ -97,7 +97,11 @@ export function HostPenaltiesManagementModule() {
     setSubmitting(true);
     setActionMessage(null);
     try {
-      await waiveAdminHostPenalty(token, selectedPenalty.penaltyId, reason.trim());
+      await waiveAdminHostPenalty(
+        token,
+        selectedPenalty.penaltyId,
+        reason.trim(),
+      );
       setActionMessage("Host penalty waived.");
       setItems((current) =>
         current.map((item) =>

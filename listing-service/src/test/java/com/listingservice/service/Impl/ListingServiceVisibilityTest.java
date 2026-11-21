@@ -12,7 +12,10 @@ import com.listingservice.repository.ListingRepository;
 import com.listingservice.service.HostProfileClient;
 import com.listingservice.service.AvailabilityClient;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -25,6 +28,8 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.never;
@@ -106,22 +111,65 @@ class ListingServiceVisibilityTest {
     }
 
     @Test
-    void publicListingCollectionLoadsOnlyActiveListings() {
-        when(listingRepository.findByStatus(ListingStatus.ACTIVE)).thenReturn(List.of());
+    void publicListingCollectionLoadsOnlyActiveListingsOneBoundedPage() {
+        when(listingRepository.findByStatus(eq(ListingStatus.ACTIVE), any(Pageable.class))).thenReturn(Page.empty());
 
-        assertThat(listingService.getAllListings()).isEmpty();
-        verify(listingRepository).findByStatus(ListingStatus.ACTIVE);
+        assertThat(listingService.getAllListings(0, 10_000)).isEmpty();
+        ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
+        verify(listingRepository).findByStatus(eq(ListingStatus.ACTIVE), pageable.capture());
+        assertThat(pageable.getValue().getPageSize()).isEqualTo(ListingService.MAX_PUBLIC_PAGE_SIZE);
+    }
+
+    @Test
+    void publicListingCollectionDefaultsInvalidPageArguments() {
+        when(listingRepository.findByStatus(eq(ListingStatus.ACTIVE), any(Pageable.class))).thenReturn(Page.empty());
+
+        listingService.getAllListings(-3, 0);
+        ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
+        verify(listingRepository).findByStatus(eq(ListingStatus.ACTIVE), pageable.capture());
+        assertThat(pageable.getValue().getPageNumber()).isZero();
+        assertThat(pageable.getValue().getPageSize()).isEqualTo(ListingService.DEFAULT_PUBLIC_PAGE_SIZE);
     }
 
     @Test
     void refusesToDeleteAListingWithActiveBookings() {
         UUID listingId = UUID.randomUUID();
-        when(listingRepository.existsById(listingId)).thenReturn(true);
+        Listing listing = Listing.builder().listingId(listingId).status(ListingStatus.ACTIVE).build();
+        when(listingRepository.findById(listingId)).thenReturn(Optional.of(listing));
         when(availabilityClient.hasActiveBookings(listingId)).thenReturn(true);
 
         assertThatThrownBy(() -> listingService.deleteListing(listingId))
                 .isInstanceOf(AppException.class);
         verify(listingRepository, never()).deleteById(listingId);
+        verify(listingRepository, never()).save(any());
+        assertThat(listing.getDeletedAt()).isNull();
+    }
+
+    @Test
+    void deleteIsASoftDeleteThatHidesAndDeactivatesTheListing() {
+        UUID listingId = UUID.randomUUID();
+        Listing listing = Listing.builder().listingId(listingId).status(ListingStatus.ACTIVE).build();
+        when(listingRepository.findById(listingId)).thenReturn(Optional.of(listing));
+        when(availabilityClient.hasActiveBookings(listingId)).thenReturn(false);
+
+        listingService.deleteListing(listingId);
+
+        assertThat(listing.getDeletedAt()).isNotNull();
+        assertThat(listing.getStatus()).isEqualTo(ListingStatus.INACTIVE);
+        verify(listingRepository).save(listing);
+        verify(listingRepository, never()).deleteById(any());
+        verify(listingRepository, never()).delete(any(Listing.class));
+    }
+
+    @Test
+    void deletingAnUnknownOrAlreadyDeletedListingIsNotFound() {
+        UUID listingId = UUID.randomUUID();
+        when(listingRepository.findById(listingId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> listingService.deleteListing(listingId))
+                .isInstanceOf(AppException.class)
+                .extracting("errorCode")
+                .isEqualTo(com.listingservice.exception.ErrorCode.LISTING_NOT_FOUND);
     }
 
     @Test

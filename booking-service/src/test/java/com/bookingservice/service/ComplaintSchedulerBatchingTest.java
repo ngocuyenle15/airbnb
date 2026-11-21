@@ -57,9 +57,9 @@ class ComplaintSchedulerBatchingTest {
         return new ComplaintService(
                 repository,
                 mock(BookingRepository.class),
-                mock(PaymentClient.class),
                 mock(ListingClient.class),
-                mock(NotificationEventPublisher.class)
+                mock(NotificationEventPublisher.class),
+                mock(RefundOutboxService.class)
         );
     }
 }

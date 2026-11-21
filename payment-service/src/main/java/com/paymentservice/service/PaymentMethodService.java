@@ -74,25 +74,24 @@ public class PaymentMethodService {
     /**
      * Get payment method by ID
      */
-    public PaymentMethodResponse getPaymentMethod(UUID paymentMethodId) {
-        PaymentMethod paymentMethod = paymentMethodRepository.findById(paymentMethodId)
-            .orElseThrow(() -> BusinessException.notFound("Payment method not found"));
-        return paymentMethodMapper.toResponse(paymentMethod);
+    public PaymentMethodResponse getPaymentMethod(UUID userId, UUID paymentMethodId) {
+        return paymentMethodMapper.toResponse(findOwned(userId, paymentMethodId));
     }
 
     /**
-     * Delete payment method
+     * Delete payment method of the given owner
      */
-    public void deletePaymentMethod(UUID paymentMethodId) {
-        PaymentMethod paymentMethod = paymentMethodRepository.findById(paymentMethodId)
-            .orElseThrow(() -> BusinessException.notFound("Payment method not found"));
-        paymentMethodRepository.delete(paymentMethod);
+    public void deletePaymentMethod(UUID userId, UUID paymentMethodId) {
+        paymentMethodRepository.delete(findOwned(userId, paymentMethodId));
     }
 
     /**
      * Set as default payment method
      */
     public PaymentMethodResponse setAsDefault(UUID userId, UUID paymentMethodId) {
+        // Ownership is checked BEFORE touching the user's current default.
+        PaymentMethod paymentMethod = findOwned(userId, paymentMethodId);
+
         // Unset all default methods for this user
         paymentMethodRepository.findByUserIdAndIsDefaultTrue(userId)
             .forEach(pm -> {
@@ -100,17 +99,18 @@ public class PaymentMethodService {
                 paymentMethodRepository.save(pm);
             });
 
-        // Set new default
-        PaymentMethod paymentMethod = paymentMethodRepository.findById(paymentMethodId)
-            .orElseThrow(() -> BusinessException.notFound("Payment method not found"));
-
-        if (!paymentMethod.getUserId().equals(userId)) {
-            throw BusinessException.forbidden("Payment method does not belong to this user");
-        }
-
         paymentMethod.setIsDefault(true);
         paymentMethod.setUpdatedAt(LocalDateTime.now());
         PaymentMethod saved = paymentMethodRepository.save(paymentMethod);
         return paymentMethodMapper.toResponse(saved);
+    }
+
+    private PaymentMethod findOwned(UUID userId, UUID paymentMethodId) {
+        PaymentMethod paymentMethod = paymentMethodRepository.findById(paymentMethodId)
+            .orElseThrow(() -> BusinessException.notFound("Payment method not found"));
+        if (userId == null || !userId.equals(paymentMethod.getUserId())) {
+            throw BusinessException.forbidden("Payment method does not belong to this user");
+        }
+        return paymentMethod;
     }
 }

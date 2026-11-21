@@ -7,8 +7,14 @@ import com.listingservice.dto.request.ListingFilterRequest;
 import java.math.BigDecimal;
 import java.text.Normalizer;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
+import java.util.UUID;
 
+/**
+ * Every filter of the advanced search. All of them except availability (owned by booking-service)
+ * are evaluated in SQL, so {@code limit} is a page size applied AFTER filtering, never before.
+ */
 public record ListingSearchCriteria(
         String keyword,
         String city,
@@ -23,11 +29,17 @@ public record ListingSearchCriteria(
         List<PropertyType> propertyTypes,
         List<RoomType> roomTypes,
         Boolean instantBook,
+        Double latitude,
+        Double longitude,
+        Double radiusKm,
+        List<UUID> amenityIds,
+        List<String> amenityNames,
         ListingSearchSort sort,
         int limit
 ) {
     public static ListingSearchCriteria from(ListingFilterRequest request, int limit) {
         ListingFilterRequest source = request != null ? request : new ListingFilterRequest();
+        boolean hasCoordinates = source.getLatitude() != null && source.getLongitude() != null;
 
         return new ListingSearchCriteria(
                 normalizeText(source.getKeyword()),
@@ -43,6 +55,11 @@ public record ListingSearchCriteria(
                 nonNullValues(source.getPropertyTypes()),
                 nonNullValues(source.getRoomTypes()),
                 source.getInstantBook(),
+                hasCoordinates ? source.getLatitude().doubleValue() : null,
+                hasCoordinates ? source.getLongitude().doubleValue() : null,
+                hasCoordinates ? source.getRadiusKm() : null,
+                nonNullValues(source.getAmenityIds()).stream().distinct().toList(),
+                normalizeAmenityNames(source.getAmenityNames()),
                 ListingSearchSort.from(source.getSortBy()),
                 limit
         );
@@ -52,8 +69,28 @@ public record ListingSearchCriteria(
         return minPrice != null || maxPrice != null;
     }
 
+    public boolean hasRadiusFilter() {
+        return latitude != null && longitude != null && radiusKm != null;
+    }
+
     public boolean sortsByPrice() {
         return sort == ListingSearchSort.PRICE_ASC || sort == ListingSearchSort.PRICE_DESC;
+    }
+
+    /** Amenity names are matched case-insensitively on the trimmed name (same rule as before the SQL move). */
+    public static String normalizeAmenityName(String value) {
+        return value == null || value.isBlank() ? null : value.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private static List<String> normalizeAmenityNames(List<String> values) {
+        if (values == null) {
+            return List.of();
+        }
+        return values.stream()
+                .map(ListingSearchCriteria::normalizeAmenityName)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
     }
 
     private static String normalizeText(String value) {
@@ -67,8 +104,8 @@ public record ListingSearchCriteria(
 
         String normalized = Normalizer.normalize(value.trim().toLowerCase(), Normalizer.Form.NFD)
                 .replaceAll("\\p{M}+", "")
-                .replace('\u0111', 'd')
-                .replace('\u0110', 'D');
+                .replace('đ', 'd')
+                .replace('Đ', 'D');
         return normalized.replaceAll("\\s+", "");
     }
 

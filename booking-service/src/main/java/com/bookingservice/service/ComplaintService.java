@@ -3,7 +3,6 @@ package com.bookingservice.service;
 import com.bookingservice.dto.request.AdminComplaintDecisionRequest;
 import com.bookingservice.dto.request.AdminForceCancelRequest;
 import com.bookingservice.dto.request.AdminListingStatusRequest;
-import com.bookingservice.dto.request.BookingRefundRequest;
 import com.bookingservice.dto.request.CreateComplaintRequest;
 import com.bookingservice.dto.request.HostComplaintResponseRequest;
 import com.bookingservice.dto.request.ListingSuspensionRequest;
@@ -22,7 +21,6 @@ import com.bookingservice.exception.BusinessException;
 import com.bookingservice.repository.BookingComplaintRepository;
 import com.bookingservice.repository.BookingRepository;
 import com.bookingservice.repository.client.ListingClient;
-import com.bookingservice.repository.client.PaymentClient;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -91,9 +89,9 @@ public class ComplaintService {
 
     private final BookingComplaintRepository complaintRepository;
     private final BookingRepository bookingRepository;
-    private final PaymentClient paymentClient;
     private final ListingClient listingClient;
     private final NotificationEventPublisher notificationEventPublisher;
+    private final RefundOutboxService refundOutboxService;
 
     @Transactional
     public ComplaintResponse createComplaint(UUID bookingId, CreateComplaintRequest request) {
@@ -244,6 +242,10 @@ public class ComplaintService {
                 if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0
                         || amount.compareTo(totalAmount(booking)) >= 0) {
                     throw BusinessException.badRequest("Partial refund must be greater than zero and less than total amount");
+                }
+                if (!com.bookingservice.constant.CurrencyAmounts.isWholeUnits(amount, booking.getCurrency())) {
+                    // B1: payment-service transfers whole currency units only (VND has no decimals).
+                    throw BusinessException.badRequest("Refund amount has more decimals than " + booking.getCurrency() + " allows");
                 }
                 complaint.setRefundAmount(money(amount));
                 createRefund(jwt, booking, money(amount), "COMPLAINT_PARTIAL_REFUND", "Complaint decision " + complaintId,
@@ -484,17 +486,8 @@ public class ComplaintService {
             String businessCause,
             UUID businessCauseId
     ) {
-        paymentClient.createBookingRefund(
-                "Bearer " + jwt.getTokenValue(),
-                booking.getBookingId(),
-                BookingRefundRequest.builder()
-                        .refundAmount(amount)
-                        .refundReason(reason)
-                        .refundDetails(details)
-                        .businessCause(businessCause)
-                        .businessCauseId(businessCauseId)
-                        .build()
-        );
+        // A1: recorded in the decision transaction, sent to payment-service after commit.
+        refundOutboxService.enqueue(booking.getBookingId(), amount, reason, details, businessCause, businessCauseId);
     }
 
     private BigDecimal totalAmount(Booking booking) {
@@ -693,17 +686,6 @@ public class ComplaintService {
     }
 
     private boolean isAdmin(Jwt jwt) {
-        Object realmAccess = jwt.getClaims().get("realm_access");
-        if (!(realmAccess instanceof Map<?, ?> realmAccessMap)) {
-            return false;
-        }
-        Object roles = realmAccessMap.get("roles");
-        if (!(roles instanceof Collection<?> roleCollection)) {
-            return false;
-        }
-        return roleCollection.stream()
-                .filter(String.class::isInstance)
-                .map(String.class::cast)
-                .anyMatch(role -> role.equals("ADMIN") || role.equals("ROLE_ADMIN"));
+        return com.bookingservice.security.ServiceRoles.isAdmin(jwt);
     }
 }

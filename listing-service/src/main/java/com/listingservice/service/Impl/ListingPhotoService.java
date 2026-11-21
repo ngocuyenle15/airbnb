@@ -57,11 +57,10 @@ public class ListingPhotoService implements IListingPhotoService {
     
     @Override
     @Transactional
-    public ListingPhotoResponse updatePhoto(UUID photoId, ListingPhotoRequest request) {
-        log.info("Updating photo: {}", photoId);
+    public ListingPhotoResponse updatePhoto(UUID listingId, UUID photoId, ListingPhotoRequest request) {
+        log.info("Updating photo: {} of listing: {}", photoId, listingId);
         
-        ListingPhoto photo = listingPhotoRepository.findById(photoId)
-                .orElseThrow(() -> new AppException(ErrorCode.PHOTO_NOT_FOUND));
+        ListingPhoto photo = findPhotoOfListing(listingId, photoId);
         
         listingPhotoMapper.updateEntity(photo, request);
         
@@ -73,14 +72,12 @@ public class ListingPhotoService implements IListingPhotoService {
     
     @Override
     @Transactional
-    public void deletePhoto(UUID photoId) {
-        log.info("Deleting photo: {}", photoId);
+    public void deletePhoto(UUID listingId, UUID photoId) {
+        log.info("Deleting photo: {} of listing: {}", photoId, listingId);
         
-        ListingPhoto photo = listingPhotoRepository.findById(photoId)
-                .orElseThrow(() -> new AppException(ErrorCode.PHOTO_NOT_FOUND));
+        ListingPhoto photo = findPhotoOfListing(listingId, photoId);
         
-        UUID listingId = photo.getListing().getListingId();
-        boolean wasCover = photo.getIsCover();
+        boolean wasCover = Boolean.TRUE.equals(photo.getIsCover());
         
         listingPhotoRepository.deleteById(photoId);
         
@@ -100,11 +97,10 @@ public class ListingPhotoService implements IListingPhotoService {
     }
     
     @Override
-    public ListingPhotoResponse getPhotoById(UUID photoId) {
-        log.info("Getting photo by ID: {}", photoId);
+    public ListingPhotoResponse getPhotoById(UUID listingId, UUID photoId) {
+        log.info("Getting photo by ID: {} of listing: {}", photoId, listingId);
         
-        ListingPhoto photo = listingPhotoRepository.findById(photoId)
-                .orElseThrow(() -> new AppException(ErrorCode.PHOTO_NOT_FOUND));
+        ListingPhoto photo = findPhotoOfListing(listingId, photoId);
         
         return listingPhotoMapper.toResponse(photo);
     }
@@ -128,6 +124,9 @@ public class ListingPhotoService implements IListingPhotoService {
     public void setCoverPhoto(UUID listingId, UUID photoId) {
         log.info("Setting cover photo for listing: {}", listingId);
         
+        // Ownership is verified BEFORE the current cover is touched.
+        ListingPhoto newCover = findPhotoOfListing(listingId, photoId);
+        
         // Remove current cover
         listingPhotoRepository.findByListingListingIdAndIsCoverTrue(listingId)
                 .ifPresent(currentCover -> {
@@ -136,13 +135,6 @@ public class ListingPhotoService implements IListingPhotoService {
                 });
         
         // Set new cover
-        ListingPhoto newCover = listingPhotoRepository.findById(photoId)
-                .orElseThrow(() -> new AppException(ErrorCode.PHOTO_NOT_FOUND));
-        
-        if (!newCover.getListing().getListingId().equals(listingId)) {
-            throw new AppException(ErrorCode.PHOTO_NOT_BELONGS_TO_LISTING);
-        }
-        
         newCover.setIsCover(true);
         listingPhotoRepository.save(newCover);
         
@@ -160,17 +152,26 @@ public class ListingPhotoService implements IListingPhotoService {
         
         for (int i = 0; i < photoIds.size(); i++) {
             UUID photoId = photoIds.get(i);
-            ListingPhoto photo = listingPhotoRepository.findById(photoId)
-                    .orElseThrow(() -> new AppException(ErrorCode.PHOTO_NOT_FOUND));
-            
-            if (!photo.getListing().getListingId().equals(listingId)) {
-                throw new AppException(ErrorCode.PHOTO_NOT_BELONGS_TO_LISTING);
-            }
-            
+            ListingPhoto photo = findPhotoOfListing(listingId, photoId);
             photo.setDisplayOrder(i + 1);
             listingPhotoRepository.save(photo);
         }
         
         log.info("Photos reordered for listing: {}", listingId);
+    }
+
+    /**
+     * Loads a photo and verifies it belongs to the listing from the URL.
+     * {@code @CanManageListing} only authorizes the listingId path variable, so every
+     * photoId-based operation MUST go through this check (review finding S5).
+     */
+    private ListingPhoto findPhotoOfListing(UUID listingId, UUID photoId) {
+        ListingPhoto photo = listingPhotoRepository.findById(photoId)
+                .orElseThrow(() -> new AppException(ErrorCode.PHOTO_NOT_FOUND));
+        if (listingId == null || photo.getListing() == null
+                || !listingId.equals(photo.getListing().getListingId())) {
+            throw new AppException(ErrorCode.PHOTO_NOT_BELONGS_TO_LISTING);
+        }
+        return photo;
     }
 }

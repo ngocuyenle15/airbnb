@@ -449,17 +449,20 @@ const authSlice = createSlice({
 export const { hydrateAuthFromStorage, clearAuthMessages, logout } =
   authSlice.actions;
 
-export const logoutThunk = createAsyncThunk("auth/logout", async (_, { dispatch }) => {
-  // Clear first so a refresh response already in flight cannot restore the session.
-  dispatch(authSlice.actions.logout());
-  const { useWishlistStore } = await import("@/hooks/useWishlistStore");
-  useWishlistStore.getState().reset();
-  try {
-    await authAPI.logout();
-  } catch {
-    // The user remains logged out locally if Keycloak or the API is unavailable.
-  }
-});
+export const logoutThunk = createAsyncThunk(
+  "auth/logout",
+  async (_, { dispatch }) => {
+    // Clear first so a refresh response already in flight cannot restore the session.
+    dispatch(authSlice.actions.logout());
+    const { useWishlistStore } = await import("@/hooks/useWishlistStore");
+    useWishlistStore.getState().reset();
+    try {
+      await authAPI.logout();
+    } catch {
+      // The user remains logged out locally if Keycloak or the API is unavailable.
+    }
+  },
+);
 
 export const selectAuthState = (state: RootState) => state.auth;
 

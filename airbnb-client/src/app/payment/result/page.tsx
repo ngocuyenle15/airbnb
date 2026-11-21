@@ -93,12 +93,8 @@ export default function PaymentResultPage() {
   return (
     <main className="flex min-h-screen items-center justify-center bg-zinc-50 p-6">
       <section className="w-full max-w-lg rounded-3xl bg-white p-8 text-center shadow-sm">
-        <h1 className="text-2xl font-semibold">
-          {title}
-        </h1>
-        <p className="mt-3 text-sm text-zinc-600">
-          {description}
-        </p>
+        <h1 className="text-2xl font-semibold">{title}</h1>
+        <p className="mt-3 text-sm text-zinc-600">{description}</p>
         {payment && (
           <p className="mt-4 text-xs text-zinc-500">
             Mã giao dịch: {payment.merchantTransactionRef}

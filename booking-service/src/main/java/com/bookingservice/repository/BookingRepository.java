@@ -16,6 +16,8 @@ import java.util.List;
 import java.util.UUID;
 
 public interface BookingRepository extends JpaRepository<Booking, UUID> {
+
+    long countByGuestIdAndStatusAndExpiresAtAfter(UUID guestId, BookingStatus status, LocalDateTime now);
     /**
      * Tìm booking theo roomId và khoảng thời gian (để check conflict)
      */
@@ -64,6 +66,35 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
             @Param("now") LocalDateTime now,
             Pageable pageable
     );
+
+    /** B8: CONFIRMED stays whose check-in time has passed (fallback: check-in DATE before today). */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            SELECT b FROM Booking b
+            WHERE b.status = com.bookingservice.entity.BookingStatus.CONFIRMED
+            AND ((b.scheduledCheckInAt IS NOT NULL AND b.scheduledCheckInAt <= :now)
+                 OR (b.scheduledCheckInAt IS NULL AND b.checkInDate < :today))
+            """)
+    List<Booking> findDueForCheckInForUpdate(@Param("now") LocalDateTime now, @Param("today") LocalDate today, Pageable pageable);
+
+    /** B8: CHECKED_IN stays whose check-out time has passed. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            SELECT b FROM Booking b
+            WHERE b.status = com.bookingservice.entity.BookingStatus.CHECKED_IN
+            AND ((b.scheduledCheckOutAt IS NOT NULL AND b.scheduledCheckOutAt <= :now)
+                 OR (b.scheduledCheckOutAt IS NULL AND b.checkOutDate < :today))
+            """)
+    List<Booking> findDueForCheckOutForUpdate(@Param("now") LocalDateTime now, @Param("today") LocalDate today, Pageable pageable);
+
+    /** B8: CHECKED_OUT stays past the complaint window. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            SELECT b FROM Booking b
+            WHERE b.status = com.bookingservice.entity.BookingStatus.CHECKED_OUT
+            AND b.checkedOutAt <= :cutoff
+            """)
+    List<Booking> findDueForCompletionForUpdate(@Param("cutoff") LocalDateTime cutoff, Pageable pageable);
 
     List<Booking> findByGuestIdAndStatusIn(UUID guestId, List<BookingStatus> statuses);
 
@@ -207,6 +238,30 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
             @Param("hasDateFrom") boolean hasDateFrom,
             @Param("dateTo") LocalDate dateTo,
             @Param("hasDateTo") boolean hasDateTo
+    );
+
+    /** Bounded variant for admin text search (K3): never load the whole bookings table. */
+    @Query("""
+            SELECT b FROM Booking b
+            WHERE (:hasHostId = false OR b.hostId = :hostId)
+            AND (:hasListingId = false OR b.listingId = :listingId)
+            AND (:hasStatuses = false OR b.status IN :statuses)
+            AND (:hasDateFrom = false OR b.checkOutDate >= :dateFrom)
+            AND (:hasDateTo = false OR b.checkInDate <= :dateTo)
+            ORDER BY b.checkInDate DESC, b.createdAt DESC
+            """)
+    List<Booking> findReservationsForDashboardBounded(
+            @Param("hostId") UUID hostId,
+            @Param("hasHostId") boolean hasHostId,
+            @Param("listingId") UUID listingId,
+            @Param("hasListingId") boolean hasListingId,
+            @Param("statuses") List<BookingStatus> statuses,
+            @Param("hasStatuses") boolean hasStatuses,
+            @Param("dateFrom") LocalDate dateFrom,
+            @Param("hasDateFrom") boolean hasDateFrom,
+            @Param("dateTo") LocalDate dateTo,
+            @Param("hasDateTo") boolean hasDateTo,
+            Pageable pageable
     );
 
     @Query("""

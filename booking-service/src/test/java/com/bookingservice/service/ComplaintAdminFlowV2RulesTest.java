@@ -35,6 +35,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -49,6 +50,7 @@ class ComplaintAdminFlowV2RulesTest {
     @Mock PaymentClient paymentClient;
     @Mock ListingClient listingClient;
     @Mock NotificationEventPublisher notificationEventPublisher;
+    @Mock RefundOutboxService refundOutboxService;
 
     ComplaintService complaintService;
 
@@ -57,9 +59,9 @@ class ComplaintAdminFlowV2RulesTest {
         complaintService = new ComplaintService(
                 complaintRepository,
                 bookingRepository,
-                paymentClient,
                 listingClient,
-                notificationEventPublisher
+                notificationEventPublisher,
+                refundOutboxService
         );
     }
 
@@ -112,7 +114,6 @@ class ComplaintAdminFlowV2RulesTest {
                 .build();
         when(complaintRepository.findByIdForUpdate(complaint.getComplaintId())).thenReturn(Optional.of(complaint));
         when(bookingRepository.findByIdForUpdate(BOOKING_ID)).thenReturn(Optional.of(booking));
-        when(paymentClient.createBookingRefund(any(), any(), any())).thenReturn(new RefundResponse());
         when(complaintRepository.save(any(BookingComplaint.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         AdminComplaintDecisionRequest request = new AdminComplaintDecisionRequest();
@@ -121,11 +122,13 @@ class ComplaintAdminFlowV2RulesTest {
 
         var response = complaintService.decideComplaint(complaint.getComplaintId(), request);
 
-        ArgumentCaptor<BookingRefundRequest> refundCaptor = ArgumentCaptor.forClass(BookingRefundRequest.class);
-        verify(paymentClient).createBookingRefund(any(), any(), refundCaptor.capture());
+        // A1: the refund is queued in the decision transaction (sent after commit with the service token).
+        ArgumentCaptor<String> causeCaptor = ArgumentCaptor.forClass(String.class);
+        verify(refundOutboxService).enqueue(org.mockito.ArgumentMatchers.eq(BOOKING_ID), any(), any(), any(), causeCaptor.capture(), org.mockito.ArgumentMatchers.eq(complaint.getComplaintId()));
+        verifyNoInteractions(paymentClient);
         assertThat(response.getStatus()).isEqualTo(ComplaintStatus.RESOLVED);
         assertThat(booking.getStatus()).isEqualTo(BookingStatus.CANCELLED_BY_ADMIN);
-        assertThat(refundCaptor.getValue().getBusinessCause()).isEqualTo("COMPLAINT_DECISION");
+        assertThat(causeCaptor.getValue()).isEqualTo("COMPLAINT_DECISION");
     }
 
     @Test
@@ -143,6 +146,36 @@ class ComplaintAdminFlowV2RulesTest {
         assertThat(response.getNumber()).isEqualTo(2);
         verify(complaintRepository).findByStatusOrderByCreatedAtDesc(
                 ComplaintStatus.ESCALATED_TO_ADMIN, pageable);
+    }
+
+    @Test
+    void partialRefundWithSubDongDecimalsIsRejectedForVnd() {
+        // B1: payment-service transfers whole VND only; 1000.5 used to fail AFTER the decision was made.
+        setJwt(UUID.fromString("00000000-0000-0000-0000-000000000099"), "ADMIN");
+        Booking booking = checkedInBooking();
+        booking.setCurrency("VND");
+        booking.setTotalPrice(1_000_000L);
+        BookingComplaint complaint = BookingComplaint.builder()
+                .complaintId(UUID.randomUUID()).bookingId(BOOKING_ID).guestId(GUEST_ID).hostId(HOST_ID)
+                .listingId(LISTING_ID).type(ComplaintType.UNCLEAN)
+                .status(ComplaintStatus.ESCALATED_TO_ADMIN).description("Dirty").build();
+        when(complaintRepository.findByIdForUpdate(complaint.getComplaintId())).thenReturn(Optional.of(complaint));
+        when(bookingRepository.findByIdForUpdate(BOOKING_ID)).thenReturn(Optional.of(booking));
+
+        AdminComplaintDecisionRequest request = new AdminComplaintDecisionRequest();
+        request.setDecision(AdminComplaintDecision.PARTIAL_REFUND);
+        request.setRefundAmount(new java.math.BigDecimal("1000.5"));
+        request.setAdminNote("Room was not cleaned");
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> complaintService.decideComplaint(complaint.getComplaintId(), request))
+                .isInstanceOf(com.bookingservice.exception.BusinessException.class)
+                .hasMessageContaining("decimals");
+        verifyNoInteractions(refundOutboxService);
+
+        request.setRefundAmount(new java.math.BigDecimal("1000.00"));
+        when(complaintRepository.save(any(BookingComplaint.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        complaintService.decideComplaint(complaint.getComplaintId(), request);
+        verify(refundOutboxService).enqueue(org.mockito.ArgumentMatchers.eq(BOOKING_ID), any(), any(), any(), any(), any());
     }
 
     @Test

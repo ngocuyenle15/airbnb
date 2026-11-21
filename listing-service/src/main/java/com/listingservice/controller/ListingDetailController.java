@@ -161,15 +161,27 @@ public class ListingDetailController {
                 .build());
     }
 
+    /**
+     * L-6: paginated. The body keeps its old shape ({@code data} is still a plain array) so existing
+     * callers keep working; they now get the first page (default 50, max 100, newest first) instead of
+     * every ACTIVE listing. Paging metadata is returned in X-Total-Count / X-Page / X-Page-Size /
+     * X-Has-More headers.
+     */
     @GetMapping
-    public ResponseEntity<ApiResponse<List<ListingResponse>>> getAllListings() {
-        log.info("REST request to get all listings");
-        List<ListingResponse> response = listingService.getAllListings();
-        return ResponseEntity.ok(
-                ApiResponse.<List<ListingResponse>>builder()
+    public ResponseEntity<ApiResponse<List<ListingResponse>>> getAllListings(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "50") int size) {
+        log.info("REST request to get listings page={}, size={}", page, size);
+        Page<ListingResponse> response = listingService.getAllListings(page, size);
+        return ResponseEntity.ok()
+                .header("X-Total-Count", String.valueOf(response.getTotalElements()))
+                .header("X-Page", String.valueOf(response.getNumber()))
+                .header("X-Page-Size", String.valueOf(response.getSize()))
+                .header("X-Has-More", String.valueOf(response.hasNext()))
+                .body(ApiResponse.<List<ListingResponse>>builder()
                         .code(1000)
                         .message("Listings retrieved successfully")
-                        .data(response)
+                        .data(response.getContent())
                         .build());
     }
 
@@ -413,7 +425,8 @@ public class ListingDetailController {
                         .build());
     }
 
-    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
+    // ROLE_SERVICE_BOOKING: booking-service applies automatic host-penalty suspensions.
+    @PreAuthorize("hasAuthority('ROLE_ADMIN') or hasAuthority('ROLE_SERVICE_BOOKING')")
     @PatchMapping("/{listingId}/suspend")
     public ResponseEntity<ApiResponse<Void>> suspendListing(
             @PathVariable UUID listingId,
@@ -441,6 +454,15 @@ public class ListingDetailController {
                         .code(1000)
                         .message("Listing unsuspended successfully")
                         .build());
+    }
+
+    /** Lightweight quote used by booking-service as the single source of truth for the charged price (B5). */
+    @GetMapping("/{listingId}/price-quote")
+    public CompositeListingResponse.PriceQuoteData getPriceQuote(
+        @PathVariable UUID listingId,
+        @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkIn,
+        @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkOut) {
+        return listingDetailService.getPriceQuote(listingId, checkIn, checkOut);
     }
 
     @GetMapping("/{listingId}/detail")

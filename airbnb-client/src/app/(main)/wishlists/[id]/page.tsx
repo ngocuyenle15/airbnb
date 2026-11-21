@@ -5,7 +5,11 @@ import { useParams } from "next/navigation";
 import { useSelector } from "react-redux";
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
-import { listingAPI, type HomeListingCardResponse, unwrapApiData } from "@/api/endpoints/listing";
+import {
+  listingAPI,
+  type HomeListingCardResponse,
+  unwrapApiData,
+} from "@/api/endpoints/listing";
 import ListingCard from "@/components/cards/ListingCard";
 import { useWishlistStore } from "@/hooks/useWishlistStore";
 import type { RootState } from "@/store";
@@ -32,7 +36,8 @@ const mapRoomToCard = (room: RoomResult): HomeListingCardResponse | null => {
   let cover = room.coverImageUrl || "";
   if (!cover && Array.isArray(room.photos) && room.photos.length > 0) {
     const first = room.photos[0];
-    cover = typeof first === "string" ? first : first?.url || first?.photoUrl || "";
+    cover =
+      typeof first === "string" ? first : first?.url || first?.photoUrl || "";
   }
 
   return {
@@ -40,7 +45,9 @@ const mapRoomToCard = (room: RoomResult): HomeListingCardResponse | null => {
     title: room.title || "Listing",
     city: room.city || "Unknown",
     country: room.country || "Unknown",
-    coverImageUrl: cover || "https://images.unsplash.com/photo-1505693416388-ac5ce068fe85?q=80&w=1200&auto=format&fit=crop",
+    coverImageUrl:
+      cover ||
+      "https://images.unsplash.com/photo-1505693416388-ac5ce068fe85?q=80&w=1200&auto=format&fit=crop",
     basePrice: room.basePrice || room.pricing?.basePrice || 0,
     currency: room.currency || room.pricing?.currency || "USD",
     rating: room.rating || 0,
@@ -51,7 +58,9 @@ const mapRoomToCard = (room: RoomResult): HomeListingCardResponse | null => {
 export default function WishlistCollectionDetailPage() {
   const params = useParams();
   const routeId = params?.id;
-  const categoryId = Array.isArray(routeId) ? routeId[0] ?? "" : routeId ?? "";
+  const categoryId = Array.isArray(routeId)
+    ? (routeId[0] ?? "")
+    : (routeId ?? "");
 
   const token = useSelector((state: RootState) => state.auth.token);
 
@@ -79,7 +88,9 @@ export default function WishlistCollectionDetailPage() {
       await fetchCollections(token);
       await fetchItems(token, categoryId);
 
-      const categoryItems = (useWishlistStore.getState().items[categoryId] || []).slice();
+      const categoryItems = (
+        useWishlistStore.getState().items[categoryId] || []
+      ).slice();
 
       const listingCards = (
         await Promise.all(
@@ -90,7 +101,7 @@ export default function WishlistCollectionDetailPage() {
             } catch {
               return null;
             }
-          })
+          }),
         )
       ).filter(Boolean) as HomeListingCardResponse[];
 
@@ -103,7 +114,7 @@ export default function WishlistCollectionDetailPage() {
 
   const collection = useMemo(
     () => collections.find((c) => c.categoryId === categoryId),
-    [collections, categoryId]
+    [collections, categoryId],
   );
 
   const handleToggleWishlist = async (listingId: string) => {
@@ -115,14 +126,19 @@ export default function WishlistCollectionDetailPage() {
   if (!token) {
     return (
       <main className="mx-auto w-full max-w-7xl px-4 pb-10 sm:px-8">
-        <p className="text-neutral-600">Please log in to view your collection.</p>
+        <p className="text-neutral-600">
+          Please log in to view your collection.
+        </p>
       </main>
     );
   }
 
   return (
     <main className="mx-auto w-full max-w-7xl px-4 pb-10 sm:px-8">
-      <Link href="/wishlists" className="inline-flex items-center gap-2 text-sm text-neutral-600 hover:text-neutral-900">
+      <Link
+        href="/wishlists"
+        className="inline-flex items-center gap-2 text-sm text-neutral-600 hover:text-neutral-900"
+      >
         <ChevronLeft className="size-4" />
         Back to wishlists
       </Link>

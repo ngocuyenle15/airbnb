@@ -326,12 +326,7 @@ export default function SearchMap({ destination, listings }: SearchMapProps) {
               top: 80,
             });
           } else {
-            centerMapByDestination(
-              map,
-              destination,
-              fallback,
-              () => cancelled,
-            );
+            centerMapByDestination(map, destination, fallback, () => cancelled);
           }
         }
 

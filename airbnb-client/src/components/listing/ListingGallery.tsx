@@ -3,7 +3,12 @@
 import Image from "next/image";
 import { useMemo, useState } from "react";
 import { Camera, Images } from "lucide-react";
-import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 
 type ListingPhoto = {
   photoUrl?: string;
@@ -11,7 +16,13 @@ type ListingPhoto = {
   isCover?: boolean;
 };
 
-export function ListingGallery({ photos = [], title = "House photos" }: { photos?: ListingPhoto[]; title?: string }) {
+export function ListingGallery({
+  photos = [],
+  title = "House photos",
+}: {
+  photos?: ListingPhoto[];
+  title?: string;
+}) {
   const [erroredMap, setErroredMap] = useState<Record<string, boolean>>({});
 
   const SafeImage = ({
@@ -51,10 +62,13 @@ export function ListingGallery({ photos = [], title = "House photos" }: { photos
 
   const normalizedPhotos = useMemo(
     () => photos.filter((photo): photo is ListingPhoto => !!photo?.photoUrl),
-    [photos]
+    [photos],
   );
-  const coverPhoto = normalizedPhotos.find((photo) => photo.isCover) ?? normalizedPhotos[0];
-  const previewPhotos = normalizedPhotos.filter((photo) => photo !== coverPhoto).slice(0, 4);
+  const coverPhoto =
+    normalizedPhotos.find((photo) => photo.isCover) ?? normalizedPhotos[0];
+  const previewPhotos = normalizedPhotos
+    .filter((photo) => photo !== coverPhoto)
+    .slice(0, 4);
   const isSinglePhoto = normalizedPhotos.length === 1;
 
   if (!coverPhoto) {
@@ -91,8 +105,12 @@ export function ListingGallery({ photos = [], title = "House photos" }: { photos
 
               <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-4 bg-[linear-gradient(180deg,transparent,rgba(15,23,42,0.78))] p-5 text-white sm:p-6">
                 <div>
-                  <p className="text-xs uppercase tracking-[0.2em] text-white/70">Photos</p>
-                  <h3 className="mt-1 text-lg font-semibold sm:text-2xl">Open all photos</h3>
+                  <p className="text-xs uppercase tracking-[0.2em] text-white/70">
+                    Photos
+                  </p>
+                  <h3 className="mt-1 text-lg font-semibold sm:text-2xl">
+                    Open all photos
+                  </h3>
                 </div>
 
                 <span className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1.5 text-sm font-medium backdrop-blur">
@@ -114,7 +132,10 @@ export function ListingGallery({ photos = [], title = "House photos" }: { photos
               </div>
 
               {previewPhotos.map((photo, index) => (
-                <div key={`${photo.photoUrl}-${index}`} className="relative overflow-hidden rounded-[16px]">
+                <div
+                  key={`${photo.photoUrl}-${index}`}
+                  className="relative overflow-hidden rounded-[16px]"
+                >
                   <SafeImage
                     src={photo.photoUrl!}
                     alt={`${title} photo ${index + 2}`}
@@ -127,8 +148,12 @@ export function ListingGallery({ photos = [], title = "House photos" }: { photos
 
               <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-4 bg-[linear-gradient(180deg,transparent,rgba(15,23,42,0.68))] p-5 text-white">
                 <div>
-                  <p className="text-xs uppercase tracking-[0.2em] text-white/80">Photos</p>
-                  <h3 className="mt-1 text-lg font-semibold">Browse {normalizedPhotos.length} photos</h3>
+                  <p className="text-xs uppercase tracking-[0.2em] text-white/80">
+                    Photos
+                  </p>
+                  <h3 className="mt-1 text-lg font-semibold">
+                    Browse {normalizedPhotos.length} photos
+                  </h3>
                 </div>
 
                 <span className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1.5 text-sm font-medium backdrop-blur">
@@ -145,7 +170,9 @@ export function ListingGallery({ photos = [], title = "House photos" }: { photos
         <div className="flex items-center justify-between border-b border-white/10 px-6 py-4">
           <div>
             <DialogTitle className="text-lg font-semibold">{title}</DialogTitle>
-            <p className="text-sm text-white/60">{normalizedPhotos.length} media items</p>
+            <p className="text-sm text-white/60">
+              {normalizedPhotos.length} media items
+            </p>
           </div>
         </div>
 
@@ -163,7 +190,9 @@ export function ListingGallery({ photos = [], title = "House photos" }: { photos
                 />
                 <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,transparent,rgba(15,23,42,0.2))]" />
                 {photo.caption ? (
-                  <div className="absolute inset-x-0 bottom-0 p-3 text-xs text-white/90">{photo.caption}</div>
+                  <div className="absolute inset-x-0 bottom-0 p-3 text-xs text-white/90">
+                    {photo.caption}
+                  </div>
                 ) : null}
               </div>
             ))}

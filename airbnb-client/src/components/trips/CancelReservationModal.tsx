@@ -53,8 +53,12 @@ export function CancelReservationModal({
 
   const currency = quote?.currency ?? payment?.currency ?? "USD";
   const refundAmount = Number(quote?.refundAmount ?? 0);
-  const quoteExpired = quote ? new Date(quote.expiresAt).getTime() <= Date.now() : false;
-  const canConfirm = Boolean(reason && quote && !quoteExpired && !quoteLoading && !submitting);
+  const quoteExpired = quote
+    ? new Date(quote.expiresAt).getTime() <= Date.now()
+    : false;
+  const canConfirm = Boolean(
+    reason && quote && !quoteExpired && !quoteLoading && !submitting,
+  );
   const quoteExpiresAt = quote
     ? new Date(quote.expiresAt).toLocaleTimeString("en-US", {
         hour: "numeric",
@@ -147,7 +151,10 @@ export function CancelReservationModal({
                 <div className="flex justify-between text-sm">
                   <span className="text-slate-600">Non-refundable</span>
                   <span className="font-medium text-slate-900">
-                    {formatCurrency(Number(quote.nonRefundableAmount), currency)}
+                    {formatCurrency(
+                      Number(quote.nonRefundableAmount),
+                      currency,
+                    )}
                   </span>
                 </div>
                 <div className="mt-2 flex justify-between text-sm">
@@ -194,7 +201,11 @@ export function CancelReservationModal({
             disabled={!canConfirm}
             className="mb-3 w-full rounded-xl bg-rose-500 py-3 text-sm font-medium text-white transition-colors hover:bg-rose-600 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {submitting ? "Cancelling..." : quoteExpired ? "Quote expired" : "Confirm cancellation"}
+            {submitting
+              ? "Cancelling..."
+              : quoteExpired
+                ? "Quote expired"
+                : "Confirm cancellation"}
           </button>
           <button
             type="button"

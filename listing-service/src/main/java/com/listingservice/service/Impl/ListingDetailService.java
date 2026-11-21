@@ -4,18 +4,24 @@ import com.listingservice.constant.ListingStatus;
 import com.listingservice.dto.response.CompositeListingResponse;
 import com.listingservice.dto.response.CompositeListingResponse.AvailabilityData;
 import com.listingservice.dto.response.CompositeListingResponse.BookingRequestData;
+import com.listingservice.dto.response.CompositeListingResponse.NightlyPriceData;
 import com.listingservice.dto.response.CompositeListingResponse.PriceQuoteData;
 import com.listingservice.dto.response.CompositeListingResponse.RatingData;
+import com.listingservice.entity.CustomPricing;
 import com.listingservice.entity.Listing;
 import com.listingservice.entity.ListingPhoto;
 import com.listingservice.entity.ListingPricing;
 import com.listingservice.exception.AppException;
 import com.listingservice.exception.ErrorCode;
+import com.listingservice.repository.CustomPricingRepository;
 import com.listingservice.repository.ListingRepository;
 import com.listingservice.service.AvailabilityClient;
 import com.listingservice.service.HostProfileClient;
 import com.listingservice.service.IListingDetailService;
 import com.listingservice.service.RatingClient;
+import com.listingservice.service.pricing.StayPriceCalculator;
+import com.listingservice.service.pricing.StayPriceCalculator.StayPriceQuote;
+import org.springframework.transaction.annotation.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -37,6 +43,40 @@ public class ListingDetailService implements IListingDetailService {
   private final HostProfileClient hostProfileClient;
   private final AvailabilityClient availabilityClient;
   private final RatingClient ratingClient;
+  private final CustomPricingRepository customPricingRepository;
+
+  @Override
+  @Transactional(readOnly = true)
+  public PriceQuoteData getPriceQuote(UUID listingId, LocalDate checkIn, LocalDate checkOut) {
+    Listing listing = listingRepository.findById(listingId)
+        .orElseThrow(() -> new AppException(ErrorCode.LISTING_NOT_FOUND));
+    if (listing.getStatus() != ListingStatus.ACTIVE) {
+      throw new AppException(ErrorCode.LISTING_UNAVAILABLE);
+    }
+    if (checkIn == null || checkOut == null || !checkOut.isAfter(checkIn)) {
+      throw new AppException(ErrorCode.INVALID_LISTING_STATUS);
+    }
+    List<CustomPricing> customPrices = customPricingRepository
+        .findByListingListingIdAndDateBetween(listingId, checkIn, checkOut.minusDays(1));
+    return toPriceQuoteData(StayPriceCalculator.quote(listing.getPricing(), customPrices, checkIn, checkOut));
+  }
+
+  private static PriceQuoteData toPriceQuoteData(StayPriceQuote quote) {
+    PriceQuoteData data = new PriceQuoteData();
+    data.setBasePrice(quote.nightlySubtotal());
+    data.setDiscount(quote.discount());
+    data.setDiscountType(quote.discountType() == null ? null : quote.discountType().name());
+    data.setCleaningFee(quote.cleaningFee());
+    data.setServiceFee(quote.serviceFee());
+    data.setTotalPrice(quote.total());
+    data.setNightlyPrices(quote.nightlyPrices().stream().map(night -> {
+      NightlyPriceData nightly = new NightlyPriceData();
+      nightly.setDate(night.date());
+      nightly.setPrice(night.price());
+      return nightly;
+    }).toList());
+    return data;
+  }
 
   @Override
   public CompositeListingResponse getDetail(
@@ -63,16 +103,11 @@ public class ListingDetailService implements IListingDetailService {
     BigDecimal nightlyPrice = pricing != null && pricing.getBasePrice() != null
         ? pricing.getBasePrice()
         : BigDecimal.ZERO;
-    BigDecimal cleaningFee = pricing != null && pricing.getCleaningFee() != null
-        ? pricing.getCleaningFee()
-        : BigDecimal.ZERO;
-    BigDecimal serviceRate = pricing != null && pricing.getServiceFeePercentage() != null
-        ? pricing.getServiceFeePercentage().divide(BigDecimal.valueOf(100))
-        : BigDecimal.ZERO;
-
-    BigDecimal basePrice = nightlyPrice.multiply(BigDecimal.valueOf(nights));
-    BigDecimal serviceFee = basePrice.multiply(serviceRate);
-    BigDecimal totalPrice = basePrice.add(cleaningFee).add(serviceFee);
+    // B5: one pricing function for the whole stay (custom date price > weekend price > base price,
+    // weekly/monthly discount, cleaning + service fee) instead of basePrice x nights.
+    List<CustomPricing> customPrices = customPricingRepository
+        .findByListingListingIdAndDateBetween(listingId, checkIn, checkOut.minusDays(1));
+    StayPriceQuote quote = StayPriceCalculator.quote(pricing, customPrices, checkIn, checkOut);
 
     CompositeListingResponse res = new CompositeListingResponse();
     res.setListingId(listing.getListingId());
@@ -89,12 +124,8 @@ public class ListingDetailService implements IListingDetailService {
     availabilityData.setNights(nights);
     res.setAvailability(availabilityData);
 
-    PriceQuoteData priceQuoteData = new PriceQuoteData();
-    priceQuoteData.setBasePrice(basePrice);
-    priceQuoteData.setCleaningFee(cleaningFee);
-    priceQuoteData.setServiceFee(serviceFee);
-    priceQuoteData.setTotalPrice(totalPrice);
-    res.setPricing(priceQuoteData);
+    // Same function as /price-quote, which booking-service uses to charge: quote == charged amount.
+    res.setPricing(toPriceQuoteData(quote));
 
     RatingData ratingData = new RatingData();
     ratingData.setAverage(ratingClient.getAverageRating(listingId));

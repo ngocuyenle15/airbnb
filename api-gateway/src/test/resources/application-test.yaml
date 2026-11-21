@@ -1,0 +1,4 @@
+# Test profile: in-memory / dummy values only. @SpringBootTest must never reach real cloud services.
+eureka:
+  client:
+    enabled: false

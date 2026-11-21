@@ -1,0 +1,21 @@
+# Test profile: in-memory / dummy values only. @SpringBootTest must never reach real cloud services.
+spring:
+  datasource:
+    url: "jdbc:h2:mem:userservice;DB_CLOSE_DELAY=-1;MODE=PostgreSQL"
+    username: "sa"
+    password: ""
+    driver-class-name: "org.h2.Driver"
+  jpa:
+    hibernate:
+      ddl-auto: "create-drop"
+idp:
+  client-secret: "test-user-service-idp-client-secret"
+cloudinary:
+  cloud-name: "test-cloudinary-cloud-name"
+  api-key: "test-cloudinary-api-key"
+  api-secret: "test-cloudinary-api-secret"
+host-payout:
+  encryption-key: "test-host-payout-encryption-key"
+eureka:
+  client:
+    enabled: false

@@ -30,8 +30,11 @@ export default function WishlistsPage() {
   const isAuthenticated = useSelector(selectIsAuthenticated);
   const token = useSelector((state: RootState) => state.auth.token);
 
-  const { hydrateWishlist, collections, items, loading, error } = useWishlistStore();
-  const [previewMap, setPreviewMap] = useState<Record<string, CollectionPreviewImage[]>>({});
+  const { hydrateWishlist, collections, items, loading, error } =
+    useWishlistStore();
+  const [previewMap, setPreviewMap] = useState<
+    Record<string, CollectionPreviewImage[]>
+  >({});
   const [pageLoading, setPageLoading] = useState(true);
 
   useEffect(() => {
@@ -86,11 +89,11 @@ export default function WishlistsPage() {
                   coverImageUrl: placeholderImage,
                 };
               }
-            })
+            }),
           );
 
           nextPreviewMap[collection.categoryId] = previews;
-        })
+        }),
       );
 
       setPreviewMap(nextPreviewMap);
@@ -114,8 +117,12 @@ export default function WishlistsPage() {
   if (!isAuthenticated) {
     return (
       <main className="mx-auto w-full max-w-7xl px-4 pb-10 sm:px-8">
-        <h1 className="text-4xl font-semibold tracking-tight text-neutral-900">Wishlists</h1>
-        <p className="mt-4 text-neutral-600">Please log in to view your collection.</p>
+        <h1 className="text-4xl font-semibold tracking-tight text-neutral-900">
+          Wishlists
+        </h1>
+        <p className="mt-4 text-neutral-600">
+          Please log in to view your collection.
+        </p>
       </main>
     );
   }
@@ -123,7 +130,9 @@ export default function WishlistsPage() {
   if (pageLoading || loading) {
     return (
       <main className="mx-auto w-full max-w-7xl px-4 pb-10 sm:px-8">
-        <h1 className="text-4xl font-semibold tracking-tight text-neutral-900">Wishlists</h1>
+        <h1 className="text-4xl font-semibold tracking-tight text-neutral-900">
+          Wishlists
+        </h1>
         <p className="mt-4 text-neutral-600">Loading collections...</p>
       </main>
     );
@@ -132,7 +141,9 @@ export default function WishlistsPage() {
   if (error) {
     return (
       <main className="mx-auto w-full max-w-7xl px-4 pb-10 sm:px-8">
-        <h1 className="text-4xl font-semibold tracking-tight text-neutral-900">Wishlists</h1>
+        <h1 className="text-4xl font-semibold tracking-tight text-neutral-900">
+          Wishlists
+        </h1>
         <p className="mt-4 text-red-500">{error}</p>
       </main>
     );
@@ -140,7 +151,9 @@ export default function WishlistsPage() {
 
   return (
     <main className="mx-auto w-full max-w-7xl px-4 pb-10 sm:px-8">
-      <h1 className="text-5xl font-semibold tracking-tight text-neutral-900">Wishlists</h1>
+      <h1 className="text-5xl font-semibold tracking-tight text-neutral-900">
+        Wishlists
+      </h1>
 
       {collectionsWithPreview.length === 0 ? (
         <div className="mt-10 rounded-2xl border border-neutral-200 bg-white p-8">
@@ -177,8 +190,12 @@ export default function WishlistsPage() {
 
                 <div className="flex items-start justify-between px-3 pb-4 pt-3">
                   <div>
-                    <p className="text-2xl font-semibold text-neutral-900">{collection.name}</p>
-                    <p className="text-sm text-neutral-500">{collection.itemCount} saved</p>
+                    <p className="text-2xl font-semibold text-neutral-900">
+                      {collection.name}
+                    </p>
+                    <p className="text-sm text-neutral-500">
+                      {collection.itemCount} saved
+                    </p>
                   </div>
                   <ChevronRight className="mt-1 size-5 text-neutral-500 transition group-hover:translate-x-0.5" />
                 </div>

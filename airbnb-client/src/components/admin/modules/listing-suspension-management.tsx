@@ -150,9 +150,7 @@ export function ListingSuspensionManagementModule() {
       setActionMessage("Listing unsuspended.");
       setItems((current) =>
         current.map((item) =>
-          item.id === selectedListing.id
-            ? { ...item, status: "ACTIVE" }
-            : item,
+          item.id === selectedListing.id ? { ...item, status: "ACTIVE" } : item,
         ),
       );
     } catch (err) {

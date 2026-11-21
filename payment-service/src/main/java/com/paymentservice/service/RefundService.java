@@ -45,34 +45,94 @@ public class RefundService {
     private final NotificationEventPublisher notificationEventPublisher;
     private final VnpayService vnpayService;
 
+    /**
+     * Applies one VNPAY querydr result to a PROCESSING refund (P-SCH). The VNPAY call is made by
+     * {@link PaymentReconciliationService} outside any DB transaction; this method only runs the
+     * short write transaction. The payment row is locked first (same lock order as processRefund)
+     * and the refund status is re-checked, so two scheduler instances, or a scheduler racing a
+     * manual update, cannot complete the same refund twice.
+     *
+     * @return true when the refund changed state
+     */
     @Transactional
     @CacheEvict(cacheNames = {"transaction", "bookingTransactions", "userPaymentTransactions", "userPayoutTransactions"}, allEntries = true)
-    public void reconcileVnpayRefunds() {
-        refundRepository.findByStatus(RefundStatus.PROCESSING).forEach(refund -> {
-            Transaction original = refund.getOriginalTransaction();
-            if (original == null) return;
-            Payment payment = paymentRepository.findByBookingId(original.getBookingId()).orElse(null);
-            if (payment == null || !"VNPAY".equalsIgnoreCase(payment.getProvider())) return;
-            try {
-                java.util.Map<String, Object> response = vnpayService.queryTransaction(
-                        UUID.randomUUID().toString().replace("-", ""),
-                        payment.getMerchantTransactionRef(),
-                        payment.getProviderCreatedAt() == null ? payment.getCreatedAt() : payment.getProviderCreatedAt(),
-                        "127.0.0.1");
-                String responseCode = String.valueOf(response.getOrDefault("vnp_ResponseCode", "99"));
-                String transactionType = String.valueOf(response.getOrDefault("vnp_TransactionType", "01"));
-                String transactionStatus = String.valueOf(response.getOrDefault("vnp_TransactionStatus", ""));
-                if ("00".equals(responseCode)
-                        && ("02".equals(transactionType) || "03".equals(transactionType))
-                        && "00".equals(transactionStatus)) {
-                    completeReconciledRefund(refund, payment);
-                } else if ("09".equals(transactionStatus)) {
-                    failReconciledRefund(refund, payment, "VNPAY refund was rejected");
-                }
-            } catch (RuntimeException exception) {
-                log.error("VNPAY refund reconciliation failed refundId={}", refund.getRefundId(), exception);
-            }
-        });
+    public boolean applyReconciledVnpayRefund(UUID refundId, UUID bookingId, java.util.Map<String, Object> response) {
+        Payment payment = paymentRepository.findByBookingIdForUpdate(bookingId).orElse(null);
+        if (payment == null || !"VNPAY".equalsIgnoreCase(payment.getProvider())) return false;
+        Refund refund = refundRepository.findById(refundId).orElse(null);
+        if (refund == null || refund.getStatus() != RefundStatus.PROCESSING) {
+            return false;
+        }
+        String responseCode = String.valueOf(response.getOrDefault("vnp_ResponseCode", "99"));
+        String transactionType = String.valueOf(response.getOrDefault("vnp_TransactionType", "01"));
+        String transactionStatus = String.valueOf(response.getOrDefault("vnp_TransactionStatus", ""));
+        if ("00".equals(responseCode)
+                && ("02".equals(transactionType) || "03".equals(transactionType))
+                && "00".equals(transactionStatus)) {
+            completeReconciledRefund(refund, payment);
+            return true;
+        }
+        if ("09".equals(transactionStatus)) {
+            failReconciledRefund(refund, payment, "VNPAY refund was rejected");
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * B2: a VNPAY payment succeeded but the booking can no longer be confirmed (hold expired,
+     * booking cancelled, ...). The guest's money must not stay stuck: refund the full amount
+     * automatically. Runs inside the caller's transaction, which already holds the payment lock.
+     *
+     * <p>Business cause: there is no dedicated enum constant because adding one would violate the
+     * CHECK constraint Hibernate generated for refunds.business_cause on existing databases
+     * (ddl-auto=update never rewrites it). ADMIN_FORCE_CANCELLATION (a system-forced cancellation)
+     * is reused, keyed by the payment id so the refund is created at most once per payment.
+     *
+     * <p>Deliberately NOT @Transactional: it always joins the caller's transaction, and an
+     * exception crossing a transactional proxy would mark the caller's transaction rollback-only
+     * and lose the PAID/transaction records the caller just wrote.
+     *
+     * @return the refund, or null when nothing is left to refund / it already exists
+     */
+    public RefundResponse refundUnconfirmableBookingPayment(Transaction paymentTransaction, String reason) {
+        Payment payment = paymentRepository.findByBookingIdForUpdate(paymentTransaction.getBookingId())
+                .orElseThrow(() -> BusinessException.notFound("Payment not found for booking"));
+        if (refundRepository.existsByBusinessCauseAndBusinessCauseId(
+                RefundBusinessCause.ADMIN_FORCE_CANCELLATION, payment.getId())) {
+            return null;
+        }
+        long remaining = payment.getAmount() - committedRefundAmount(payment);
+        if (remaining <= 0) {
+            return null;
+        }
+        return processRefund(
+                paymentTransaction,
+                BigDecimal.valueOf(remaining),
+                AUTO_REFUND_REASON,
+                reason,
+                RefundBusinessCause.ADMIN_FORCE_CANCELLATION,
+                payment.getId());
+    }
+
+    public static final String AUTO_REFUND_REASON = "AUTO_REFUND_BOOKING_NOT_CONFIRMABLE";
+
+    private static final List<RefundStatus> IN_FLIGHT_REFUND_STATUSES =
+            List.of(RefundStatus.PENDING, RefundStatus.PROCESSING);
+
+    /**
+     * B3: money already promised back to the guest = completed refunds (payment.refundedAmount,
+     * or the refund rows if they say more) + refunds still PENDING/PROCESSING at VNPAY.
+     */
+    private long committedRefundAmount(Payment payment) {
+        long completed = Math.max(payment.getRefundedAmount(), sumRefunds(payment.getBookingId(),
+                List.of(RefundStatus.COMPLETED)));
+        return completed + sumRefunds(payment.getBookingId(), IN_FLIGHT_REFUND_STATUSES);
+    }
+
+    private long sumRefunds(UUID bookingId, List<RefundStatus> statuses) {
+        BigDecimal sum = refundRepository.sumRefundAmountByBookingIdAndStatusIn(bookingId, statuses);
+        return sum == null ? 0L : sum.longValue();
     }
 
     private void completeReconciledRefund(Refund refund, Payment payment) {
@@ -140,7 +200,9 @@ public class RefundService {
             RefundBusinessCause businessCause,
             UUID businessCauseId
     ) {
-        Payment payment = paymentRepository.findByBookingId(originalTransaction.getBookingId())
+        // B3: lock the payment row (SELECT ... FOR UPDATE) so concurrent refunds for the same
+        // booking are serialised before VNPAY is called.
+        Payment payment = paymentRepository.findByBookingIdForUpdate(originalTransaction.getBookingId())
                 .orElseThrow(() -> BusinessException.notFound("Payment not found for booking"));
         if (refundRepository.existsByBusinessCauseAndBusinessCauseId(businessCause, businessCauseId)) {
             throw BusinessException.conflict("Refund already exists for business cause");
@@ -148,7 +210,7 @@ public class RefundService {
 
         long refundAmount = toMinorUnitAmount(requestedRefundAmount);
         long alreadyRefunded = payment.getRefundedAmount();
-        long remainingRefundable = payment.getAmount() - alreadyRefunded;
+        long remainingRefundable = payment.getAmount() - committedRefundAmount(payment);
         if (refundAmount <= 0 || refundAmount > remainingRefundable) {
             log.error("refundAmount" + refundAmount + " remainingRefundable" + remainingRefundable);
             throw BusinessException.unprocessable("Refund amount exceeds remaining refundable paid amount");

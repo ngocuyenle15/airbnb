@@ -1,8 +1,8 @@
 package com.paymentservice.repository.client;
 
+import org.springframework.util.MultiValueMap;
 import com.paymentservice.dto.identity.ClientTokenExchangeParam;
 import com.paymentservice.dto.identity.ClientTokenExchangeResponse;
-import feign.QueryMap;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -14,5 +14,5 @@ import org.springframework.web.bind.annotation.RequestHeader;
 public interface IdentityClient {
     @PostMapping(value = "/realms/airbnb/protocol/openid-connect/token",
             consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
-    ClientTokenExchangeResponse exchangeClientToken(@QueryMap ClientTokenExchangeParam param);
+    ClientTokenExchangeResponse exchangeClientToken(@RequestBody MultiValueMap<String, String> form);
 }

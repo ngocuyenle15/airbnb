@@ -3,7 +3,8 @@
 set -eu
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-START_DELAY_SECONDS=${START_DELAY_SECONDS:-5}
+# Max seconds to wait for each service to answer HTTP on its port (replaces a fixed sleep).
+STARTUP_TIMEOUT_SECONDS=${STARTUP_TIMEOUT_SECONDS:-120}
 
 SERVICES="
 discovery-service
@@ -17,6 +18,42 @@ payment-service
 activity-service
 api-gateway
 "
+
+service_port() {
+  case "$1" in
+    discovery-service) echo 8761 ;;
+    listing-service) echo 8081 ;;
+    user-service) echo 8082 ;;
+    wishlist-service) echo 8083 ;;
+    notification-service) echo 8084 ;;
+    rating-service) echo 8085 ;;
+    booking-service) echo 8086 ;;
+    payment-service) echo 8087 ;;
+    activity-service) echo 8089 ;;
+    api-gateway) echo 8888 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Ready = the port answers any HTTP status (401/404 included). Fails if the process dies.
+wait_until_ready() {
+  service=$1
+  pid=$2
+  port=$(service_port "$service")
+  waited=0
+  while [ "$waited" -lt "$STARTUP_TIMEOUT_SECONDS" ]; do
+    if ! kill -0 "$pid" 2>/dev/null; then
+      return 1
+    fi
+    code=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:$port/" 2>/dev/null || true)
+    if [ -n "$code" ] && [ "$code" != "000" ]; then
+      return 0
+    fi
+    sleep 2
+    waited=$((waited + 2))
+  done
+  return 2
+}
 
 find_service_jar() {
   service=$1
@@ -37,6 +74,11 @@ find_service_jar() {
   return 1
 }
 
+if ! command -v curl >/dev/null 2>&1; then
+  echo "Error: curl is required to check service readiness." >&2
+  exit 1
+fi
+
 if ! command -v java >/dev/null 2>&1; then
   echo "Error: Java is not available in PATH." >&2
   exit 1
@@ -50,12 +92,14 @@ for service in $SERVICES; do
   fi
 done
 
-# Export variables from the root .env file when it exists.
-if [ -f "$SCRIPT_DIR/.env" ]; then
-  set -a
-  . "$SCRIPT_DIR/.env"
-  set +a
+# Secrets have no defaults in application.yaml any more: the root .env is required.
+if [ ! -f "$SCRIPT_DIR/.env" ]; then
+  echo "Error: $SCRIPT_DIR/.env not found. Copy .env.example to .env and fill it in." >&2
+  exit 1
 fi
+set -a
+. "$SCRIPT_DIR/.env"
+set +a
 
 for service in $SERVICES; do
   service_dir="$SCRIPT_DIR/$service"
@@ -84,11 +128,15 @@ for service in $SERVICES; do
   )
 
   service_pid=$(cat "$pid_file")
-  sleep "$START_DELAY_SECONDS"
-
-  if ! kill -0 "$service_pid" 2>/dev/null; then
+  status=0
+  wait_until_ready "$service" "$service_pid" || status=$?
+  if [ "$status" -eq 1 ]; then
     echo "Error: $service stopped during startup. Check $log_file." >&2
     rm -f "$pid_file"
+    exit 1
+  fi
+  if [ "$status" -eq 2 ]; then
+    echo "Error: $service did not answer on port $(service_port "$service") within ${STARTUP_TIMEOUT_SECONDS}s. Check $log_file." >&2
     exit 1
   fi
 

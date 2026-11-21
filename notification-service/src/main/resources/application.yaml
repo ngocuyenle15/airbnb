@@ -19,8 +19,8 @@ spring:
   mail:
     host: ${MAIL_HOST:smtp.gmail.com}
     port: ${MAIL_PORT:587}
-    username: ${MAIL_USERNAME:ngocuyenle18@gmail.com}
-    password: ${MAIL_PASSWORD:}
+    username: ${MAIL_USERNAME}
+    password: ${MAIL_PASSWORD}
     properties:
       mail:
         smtp:
@@ -36,7 +36,7 @@ server:
 eureka:
   client:
     service-url:
-      defaultZone: ${EUREKA_DEFAULT_ZONE:http://localhost:8761/eureka/}
+      defaultZone: ${EUREKA_DEFAULT_ZONE}
     register-with-eureka: true
     fetch-registry: true
   instance:
@@ -47,6 +47,9 @@ notification:
     USER_REGISTERED: email/welcome_email
   kafka:
     topic: ${KAFKA_NOTIFICATION_TOPIC:notification.events}
+  mongo:
+    # Create the @CompoundIndex indexes of NotificationDocument at startup (NotificationIndexInitializer).
+    ensure-indexes: ${NOTIFICATION_MONGO_ENSURE_INDEXES:true}
   sse:
     timeout-ms: ${NOTIFICATION_SSE_TIMEOUT_MS:1800000}
     heartbeat-ms: ${NOTIFICATION_SSE_HEARTBEAT_MS:15000}

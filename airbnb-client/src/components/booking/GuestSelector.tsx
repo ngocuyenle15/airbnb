@@ -72,6 +72,7 @@ function GuestRow({
           type="button"
           disabled={!canDecrease}
           onClick={onDecrease}
+          aria-label={`Decrease ${label}`}
           className={cn(
             "w-10 h-10 rounded-full border flex items-center justify-center transition-all",
             canDecrease
@@ -79,10 +80,11 @@ function GuestRow({
               : "border-gray-200 bg-gray-100 text-gray-300 cursor-not-allowed",
           )}
         >
-          <Minus className="w-4 h-4" />
+          <Minus className="w-4 h-4" aria-hidden="true" />
         </button>
 
         <span
+          aria-live="polite"
           className={cn(
             "w-5 text-center text-lg tabular-nums select-none",
             disabled ? "text-gray-300" : "text-gray-900",
@@ -95,6 +97,7 @@ function GuestRow({
           type="button"
           disabled={!canIncrease}
           onClick={onIncrease}
+          aria-label={`Increase ${label}`}
           className={cn(
             "w-10 h-10 rounded-full border flex items-center justify-center transition-all",
             canIncrease
@@ -102,7 +105,7 @@ function GuestRow({
               : "border-gray-200 bg-gray-100 text-gray-300 cursor-not-allowed",
           )}
         >
-          <Plus className="w-4 h-4" />
+          <Plus className="w-4 h-4" aria-hidden="true" />
         </button>
       </div>
     </div>

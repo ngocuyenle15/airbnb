@@ -7,6 +7,7 @@ import type { RootState } from "@/store";
 import useLoginModal from "@/hooks/userLoginModal";
 import { useWishlistStore } from "@/hooks/useWishlistStore";
 import { useEffect } from "react";
+import { authStorage } from "@/lib/auth-storage";
 
 interface RoomWishlistButtonProps {
   listingId: string;
@@ -28,9 +29,7 @@ export function RoomWishlistButton({ listingId }: RoomWishlistButtonProps) {
   const handleToggle = async () => {
     const authToken =
       token ??
-      (typeof window !== "undefined"
-        ? localStorage.getItem("access_token")
-        : null);
+      (typeof window !== "undefined" ? authStorage.getAccessToken() : null);
 
     if (!authToken) {
       loginModal.onOpen();
@@ -48,9 +47,13 @@ export function RoomWishlistButton({ listingId }: RoomWishlistButtonProps) {
       type="button"
       disabled={pending}
       onClick={handleToggle}
+      aria-pressed={wished}
       className="inline-flex items-center gap-2 rounded-md px-2 py-1 underline transition hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-60"
     >
-      <Heart className={`h-4 w-4 ${wished ? "fill-rose-500 text-rose-500" : ""}`} />
+      <Heart
+        aria-hidden="true"
+        className={`h-4 w-4 ${wished ? "fill-rose-500 text-rose-500" : ""}`}
+      />
       {wished ? "Saved" : "Save"}
     </button>
   );

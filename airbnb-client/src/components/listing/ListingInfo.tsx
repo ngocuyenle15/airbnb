@@ -1,4 +1,10 @@
-import { Calendar, DoorOpen, ShieldCheck, MapPin, Sparkles } from "lucide-react";
+import {
+  Calendar,
+  DoorOpen,
+  ShieldCheck,
+  MapPin,
+  Sparkles,
+} from "lucide-react";
 import { getCancellationPolicyDetail } from "@/lib/cancellation-policy";
 
 interface ListingData {
@@ -49,17 +55,24 @@ export function ListingInfo({
         <div className="rounded-[16px] bg-[#f7f7f7] p-4">
           <DoorOpen className="h-6 w-6 text-[#222222]" />
           <div>
-            <h4 className="mt-3 text-sm font-semibold text-[#222222]">Self check-in</h4>
-            <p className="mt-1 text-sm leading-6 text-zinc-500">Check yourself in with the keypad.</p>
+            <h4 className="mt-3 text-sm font-semibold text-[#222222]">
+              Self check-in
+            </h4>
+            <p className="mt-1 text-sm leading-6 text-zinc-500">
+              Check yourself in with the keypad.
+            </p>
           </div>
         </div>
 
         <div className="rounded-[16px] bg-[#f7f7f7] p-4">
           <ShieldCheck className="h-6 w-6 text-[#ff385c]" />
           <div>
-            <h4 className="mt-3 text-sm font-semibold text-[#222222]">AirCover</h4>
+            <h4 className="mt-3 text-sm font-semibold text-[#222222]">
+              AirCover
+            </h4>
             <p className="mt-1 text-sm leading-6 text-zinc-500">
-              Every booking includes free protection from Host cancellations, listing inaccuracies, and other issues like trouble checking in.
+              Every booking includes free protection from Host cancellations,
+              listing inaccuracies, and other issues like trouble checking in.
             </p>
           </div>
         </div>
@@ -95,14 +108,17 @@ export function ListingInfo({
           </h3>
         </div>
         <p className="whitespace-pre-line text-[15px] leading-7 text-zinc-700">
-          {data.description || "Welcome to our beautiful property. Experience a wonderful stay with all modern amenities included."}
+          {data.description ||
+            "Welcome to our beautiful property. Experience a wonderful stay with all modern amenities included."}
         </p>
       </div>
 
       <div className="flex items-center gap-2 text-sm text-zinc-500">
         <MapPin className="h-4 w-4 text-[#ff385c]" />
-        <span>Guests love this location for the balance of access and privacy.</span>
+        <span>
+          Guests love this location for the balance of access and privacy.
+        </span>
       </div>
     </div>
-  )
+  );
 }

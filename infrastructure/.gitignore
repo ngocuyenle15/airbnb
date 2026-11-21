@@ -4,3 +4,4 @@ kecloak-local/keycloak-*/data/
 ./keycloak-local/pgsql/
 kafka-local
 keycloak-local
+ngrok/ngrok.exe

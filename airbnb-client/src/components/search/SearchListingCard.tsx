@@ -7,6 +7,7 @@ import { useState } from "react";
 import { activityAPI } from "@/api/endpoints/activity";
 import type { ListingResponse } from "@/api/endpoints/listing";
 import { formatPrice } from "@/contants";
+import { authStorage } from "@/lib/auth-storage";
 
 const fallbackImage = "/header/home.png";
 const flakyImageHosts = ["loremflickr.com", "picsum.photos"];
@@ -56,9 +57,7 @@ export default function SearchListingCard({ listing }: SearchListingCardProps) {
   const currency = listing.pricing?.currency ?? "USD";
   const recordClick = () => {
     const token =
-      typeof window !== "undefined"
-        ? localStorage.getItem("access_token")
-        : null;
+      typeof window !== "undefined" ? authStorage.getAccessToken() : null;
 
     if (!token) return;
 

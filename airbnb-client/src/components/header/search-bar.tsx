@@ -548,8 +548,12 @@ export default function SearchBar({ className }: SearchBarProps) {
               onClick={() => setActiveTab("who")}
               className="flex h-full min-w-0 flex-1 cursor-pointer flex-col justify-center pl-5 text-left"
             >
-              <span className="text-[10px] font-bold text-black uppercase">Who</span>
-              <span className="truncate text-sm">{formatGuestLabel(guests)}</span>
+              <span className="text-[10px] font-bold text-black uppercase">
+                Who
+              </span>
+              <span className="truncate text-sm">
+                {formatGuestLabel(guests)}
+              </span>
             </button>
 
             <Button

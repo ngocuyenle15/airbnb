@@ -48,7 +48,12 @@ export default function TripsPage() {
         setTrips(response.data);
       } catch (error) {
         console.error("Failed to fetch bookings", error);
-        setErrorMessage(extractApiErrorMessage(error, "Could not load your trips. Please try again."));
+        setErrorMessage(
+          extractApiErrorMessage(
+            error,
+            "Could not load your trips. Please try again.",
+          ),
+        );
       } finally {
         setLoading(false);
       }

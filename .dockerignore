@@ -1,0 +1,9 @@
+**/target
+**/node_modules
+**/.next
+.git
+.env
+**/.env
+infrastructure/ngrok
+*.docx
+bao-cao

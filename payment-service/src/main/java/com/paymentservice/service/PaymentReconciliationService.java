@@ -1,94 +1,121 @@
 package com.paymentservice.service;
 
-import com.paymentservice.dto.request.BookingStatus;
-import com.paymentservice.dto.request.UpdateBookingStatusRequest;
-import com.paymentservice.dto.response.BookingResponse;
 import com.paymentservice.entity.Payment;
 import com.paymentservice.entity.PaymentStatus;
+import com.paymentservice.entity.Refund;
+import com.paymentservice.entity.RefundStatus;
 import com.paymentservice.repository.PaymentRepository;
-import com.paymentservice.repository.client.BookingClient;
+import com.paymentservice.repository.RefundRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
+/**
+ * VNPAY reconciliation (P-SCH). Deliberately NOT @Transactional:
+ * <ul>
+ *   <li>candidates are read in bounded keyset pages instead of {@code findAll()};</li>
+ *   <li>the VNPAY querydr HTTP call runs outside any DB transaction (it is a read, so two
+ *       instances querying the same row is harmless);</li>
+ *   <li>the state change runs in a short per-row transaction
+ *       ({@link PaymentService#applyReconciledVnpayPayment}, {@link RefundService#applyReconciledVnpayRefund})
+ *       that takes {@code SELECT ... FOR UPDATE} on the payment row and re-checks the status, so two
+ *       instances (or an instance racing the IPN) can never apply the same result twice.</li>
+ * </ul>
+ * No ShedLock: it would need its own table, which ddl-auto cannot create (it is not an entity),
+ * and the row lock + status re-check already make concurrent runs safe; the only cost of running
+ * on N instances is duplicated read-only querydr calls.
+ */
 @Service
 @RequiredArgsConstructor
 @Slf4j
 public class PaymentReconciliationService {
+    // 00000000-0000-0000-0000-000000000000: smallest value in PostgreSQL's (unsigned) uuid ordering.
+    static final UUID MIN_UUID = new UUID(0L, 0L);
+
     private final PaymentRepository paymentRepository;
-    private final BookingClient bookingClient;
-    private final ServiceTokenProvider serviceTokenProvider;
+    private final RefundRepository refundRepository;
+    private final PaymentService paymentService;
+    private final RefundService refundService;
     private final VnpayService vnpayService;
 
-    @Transactional
+    @Value("${payment.reconciliation.batch-size:50}")
+    private int batchSize = 50;
+
     public void reconcilePaymentIntents() {
-        paymentRepository.findAll().forEach(this::reconcilePayment);
+        UUID after = MIN_UUID;
+        while (true) {
+            List<Payment> page = paymentRepository.findPageByStatusAndProvider(
+                    PaymentStatus.PAYMENT_PENDING, "VNPAY", after, PageRequest.of(0, batchSize));
+            if (page.isEmpty()) {
+                return;
+            }
+            page.forEach(this::reconcileVnpayPayment);
+            if (page.size() < batchSize) {
+                return;
+            }
+            after = page.getLast().getId();
+        }
     }
 
-    private void reconcilePayment(Payment payment) {
-        if (isRefundLifecycleStatus(payment.getStatus())) {
-            return;
+    public void reconcileRefunds() {
+        UUID after = MIN_UUID;
+        while (true) {
+            List<Refund> page = refundRepository.findPageByStatus(
+                    RefundStatus.PROCESSING, after, PageRequest.of(0, batchSize));
+            if (page.isEmpty()) {
+                return;
+            }
+            page.forEach(this::reconcileVnpayRefund);
+            if (page.size() < batchSize) {
+                return;
+            }
+            after = page.getLast().getRefundId();
         }
-
-        if (!"VNPAY".equalsIgnoreCase(payment.getProvider())) {
-            log.warn("Skipping unsupported payment provider paymentId={} provider={}",
-                    payment.getId(), payment.getProvider());
-            return;
-        }
-        reconcileVnpayPayment(payment);
     }
 
     private void reconcileVnpayPayment(Payment payment) {
-        if (payment.getStatus() != PaymentStatus.PAYMENT_PENDING) return;
         try {
-            String requestId = java.util.UUID.randomUUID().toString().replace("-", "");
-            java.util.Map<String, Object> response = vnpayService.queryTransaction(
-                    requestId, payment.getMerchantTransactionRef(),
-                    payment.getProviderCreatedAt() == null ? payment.getCreatedAt() : payment.getProviderCreatedAt(),
+            Map<String, Object> response = vnpayService.queryTransaction(
+                    newRequestId(), payment.getMerchantTransactionRef(), originalTransactionDate(payment),
                     "127.0.0.1");
             String responseCode = String.valueOf(response.getOrDefault("vnp_ResponseCode", "99"));
             String transactionStatus = String.valueOf(response.getOrDefault("vnp_TransactionStatus", ""));
             if ("00".equals(responseCode) && "00".equals(transactionStatus)) {
-                payment.setStatus(PaymentStatus.PAID);
-                payment.setSucceededAt(LocalDateTime.now());
-                payment.setProviderResponseCode(responseCode);
-                payment.setProviderTransactionStatus(transactionStatus);
-                payment.setProviderTransactionId(String.valueOf(response.get("vnp_TransactionNo")));
-                paymentRepository.save(payment);
-                confirmBookingIfPending(payment);
+                paymentService.applyReconciledVnpayPayment(payment.getId(), responseCode, transactionStatus,
+                        String.valueOf(response.get("vnp_TransactionNo")));
             }
         } catch (RuntimeException exception) {
             log.error("VNPAY reconciliation failed paymentId={}", payment.getId(), exception);
         }
     }
 
-    private boolean isRefundLifecycleStatus(PaymentStatus status) {
-        return status == PaymentStatus.REFUND_PENDING
-                || status == PaymentStatus.PARTIALLY_REFUNDED
-                || status == PaymentStatus.REFUNDED
-                || status == PaymentStatus.REFUND_FAILED;
+    private void reconcileVnpayRefund(Refund refund) {
+        try {
+            UUID bookingId = refund.getOriginalTransaction().getBookingId();
+            Payment payment = paymentRepository.findByBookingId(bookingId).orElse(null);
+            if (payment == null || !"VNPAY".equalsIgnoreCase(payment.getProvider())) {
+                return;
+            }
+            Map<String, Object> response = vnpayService.queryTransaction(
+                    newRequestId(), payment.getMerchantTransactionRef(), originalTransactionDate(payment),
+                    "127.0.0.1");
+            refundService.applyReconciledVnpayRefund(refund.getRefundId(), bookingId, response);
+        } catch (RuntimeException exception) {
+            log.error("VNPAY refund reconciliation failed refundId={}", refund.getRefundId(), exception);
+        }
     }
 
-    private void confirmBookingIfPending(Payment payment) {
-        BookingResponse booking = bookingClient.getBooking(serviceTokenProvider.bearerToken(), payment.getBookingId());
-        if (booking.getStatus() == BookingStatus.CONFIRMED) {
-            return;
-        }
-        if (booking.getStatus() != BookingStatus.PENDING_PAYMENT) {
-            log.warn("Skipping booking confirmation during reconciliation bookingId={} status={}",
-                    payment.getBookingId(), booking.getStatus());
-            return;
-        }
+    private static java.time.LocalDateTime originalTransactionDate(Payment payment) {
+        return payment.getProviderCreatedAt() == null ? payment.getCreatedAt() : payment.getProviderCreatedAt();
+    }
 
-        bookingClient.updateBookingStatus(
-                serviceTokenProvider.bearerToken(),
-                payment.getBookingId(),
-                UpdateBookingStatusRequest.builder()
-                        .paymentIntentId(payment.getMerchantTransactionRef())
-                        .status(BookingStatus.CONFIRMED)
-                        .build());
+    private static String newRequestId() {
+        return UUID.randomUUID().toString().replace("-", "");
     }
 }

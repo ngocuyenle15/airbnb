@@ -150,7 +150,9 @@ export default function ManageReservationPage() {
         if (!cancelled) {
           setBooking(response.data);
           const notesKey = tripNotesStorageKey(token, params.bookingId);
-          setNotes(notesKey ? (window.localStorage.getItem(notesKey) ?? "") : "");
+          setNotes(
+            notesKey ? (window.localStorage.getItem(notesKey) ?? "") : "",
+          );
           setAdults(response.data.numAdults ?? 1);
           setChildren(response.data.numChildren ?? 0);
         }
@@ -158,7 +160,12 @@ export default function ManageReservationPage() {
         console.error("Failed to fetch booking detail", err);
         if (!cancelled) {
           setError(true);
-          setErrorMessage(extractApiErrorMessage(err, "This reservation does not exist or is not available for your account."));
+          setErrorMessage(
+            extractApiErrorMessage(
+              err,
+              "This reservation does not exist or is not available for your account.",
+            ),
+          );
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -195,8 +202,7 @@ export default function ManageReservationPage() {
   const canCreateComplaint =
     booking?.status === "CHECKED_IN" &&
     booking.checkedInAt &&
-    Date.now() - new Date(booking.checkedInAt).getTime() <=
-      24 * 60 * 60 * 1000;
+    Date.now() - new Date(booking.checkedInAt).getTime() <= 24 * 60 * 60 * 1000;
 
   const saveNotes = () => {
     if (!token) return;
@@ -223,7 +229,12 @@ export default function ManageReservationPage() {
       setCancellationQuote(response.data);
     } catch (err) {
       console.error("Failed to load cancellation quote", err);
-      setQuoteError(extractApiErrorMessage(err, "Could not calculate the cancellation quote. Try again."));
+      setQuoteError(
+        extractApiErrorMessage(
+          err,
+          "Could not calculate the cancellation quote. Try again.",
+        ),
+      );
       setCancellationQuote(null);
     } finally {
       setQuoteLoading(false);
@@ -240,7 +251,11 @@ export default function ManageReservationPage() {
     if (!booking) return;
 
     try {
-      await cancelBooking(token, booking.bookingId, "Guest abandoned unpaid hold");
+      await cancelBooking(
+        token,
+        booking.bookingId,
+        "Guest abandoned unpaid hold",
+      );
       setBooking((current) =>
         current
           ? {
@@ -253,7 +268,9 @@ export default function ManageReservationPage() {
       setCancelRequestSent(true);
     } catch (err) {
       console.error("Failed to expire pending booking", err);
-      setQuoteError(extractApiErrorMessage(err, "Cancellation failed. Please try again."));
+      setQuoteError(
+        extractApiErrorMessage(err, "Cancellation failed. Please try again."),
+      );
     }
   };
 
@@ -297,10 +314,17 @@ export default function ManageReservationPage() {
         description: complaintDescription.trim(),
       });
       setComplaintDescription("");
-      setComplaintMessage("Complaint submitted. The host has 24 hours to respond.");
+      setComplaintMessage(
+        "Complaint submitted. The host has 24 hours to respond.",
+      );
     } catch (err) {
       console.error("Failed to submit complaint", err);
-      setComplaintMessage(extractApiErrorMessage(err, "Unable to submit complaint. You may already have an active complaint."));
+      setComplaintMessage(
+        extractApiErrorMessage(
+          err,
+          "Unable to submit complaint. You may already have an active complaint.",
+        ),
+      );
     } finally {
       setComplaintSubmitting(false);
     }
@@ -323,7 +347,8 @@ export default function ManageReservationPage() {
               Booking not found
             </h1>
             <p className="mt-3 text-sm text-slate-500">
-              {errorMessage ?? "This reservation does not exist or is not available for your account."}
+              {errorMessage ??
+                "This reservation does not exist or is not available for your account."}
             </p>
             <Link
               href="/trips"
@@ -339,7 +364,6 @@ export default function ManageReservationPage() {
 
   return (
     <div className="min-h-screen bg-[#fafaf9]">
-
       <main className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
         <Link
           href={`/trips/${booking.bookingId}`}
@@ -691,7 +715,9 @@ export default function ManageReservationPage() {
               </select>
               <textarea
                 value={complaintDescription}
-                onChange={(event) => setComplaintDescription(event.target.value)}
+                onChange={(event) =>
+                  setComplaintDescription(event.target.value)
+                }
                 placeholder="Describe the issue and include any evidence links if needed."
                 className="mb-3 h-28 w-full resize-none rounded-xl border border-slate-200 p-3 text-sm text-slate-700 focus:border-amber-300 focus:outline-none focus:ring-2 focus:ring-amber-100"
               />

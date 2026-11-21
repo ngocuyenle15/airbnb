@@ -277,7 +277,9 @@ export function ComplaintsManagementModule() {
                         type="button"
                         variant="outline"
                         disabled={page === 0 || loading}
-                        onClick={() => setPage((current) => Math.max(0, current - 1))}
+                        onClick={() =>
+                          setPage((current) => Math.max(0, current - 1))
+                        }
                       >
                         Previous
                       </Button>

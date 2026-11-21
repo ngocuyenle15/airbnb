@@ -10,6 +10,7 @@ import com.userservice.dto.response.UserProfileResponseDTO;
 import com.userservice.entity.HostProfile;
 import com.userservice.entity.User;
 import com.userservice.entity.UserRole;
+import com.userservice.exception.ResourceNotFoundException;
 import com.userservice.mapper.UserMapper;
 import com.userservice.repository.*;
 import lombok.RequiredArgsConstructor;
@@ -208,7 +209,7 @@ public class UserService {
       user.setLastName(request.lastName().trim());
     }
     if (request.dateOfBirth() != null) {
-      user.setDateOfBirth(request.dateOfBirth().atStartOfDay());
+      user.setDateOfBirth(request.dateOfBirth());
     }
     if (request.gender() != null) {
       user.setGender(request.gender().trim());
@@ -244,7 +245,7 @@ public class UserService {
 
   private User getUserByKeycloakUserId(String keycloakUserId) {
     return userRepository.findByKeycloakUserId(keycloakUserId)
-        .orElseThrow(() -> new RuntimeException("User not found for keycloakUserId: " + keycloakUserId));
+        .orElseThrow(() -> new ResourceNotFoundException("User not found"));
   }
 
   private UserProfileResponseDTO toUserProfileResponse(User user) {
@@ -253,7 +254,7 @@ public class UserService {
         user.getFullName().trim(),
         user.getFirstName(),
         user.getLastName(),
-        user.getDateOfBirth() != null ? user.getDateOfBirth().toLocalDate() : null,
+        user.getDateOfBirth(),
         user.getGender(),
         user.getBio(),
         user.getAvatarUrl(),
@@ -312,7 +313,7 @@ public class UserService {
         .client_id(clientId)
         .client_secret(clientSecret)
         .scope("openid")
-        .build());
+        .build().toForm());
     return "Bearer " + token.getAccessToken();
   }
 
@@ -324,7 +325,7 @@ public class UserService {
             .username(request.getUsername())
             .password(request.getPassword())
             .scope("openid")
-            .build());
+            .build().toForm());
 
     return loginResponse;
   }
@@ -337,7 +338,7 @@ public class UserService {
             .client_id(clientId)
             .client_secret(clientSecret)
             .scope("openid")
-            .build());
+            .build().toForm());
 
     // Create user with client Token and given info
 
@@ -369,7 +370,7 @@ public class UserService {
       profile.setAccountRole(UserRole.USER);
       profile.setAccountEnabled(true);
       if (request.getDateOfBirth() != null) {
-        profile.setDateOfBirth(request.getDateOfBirth().atStartOfDay());
+        profile.setDateOfBirth(request.getDateOfBirth());
       }
 
       profile = userRepository.save(profile);
@@ -459,7 +460,7 @@ public class UserService {
             .client_id(clientId)
             .client_secret(clientSecret)
             .scope("openid")
-            .build());
+            .build().toForm());
 
     String accessToken = token.getAccessToken();
 

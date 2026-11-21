@@ -1,12 +1,9 @@
 package com.paymentservice.service;
 
-import com.paymentservice.dto.request.ProcessPaymentRequest;
 import com.paymentservice.dto.response.TransactionResponse;
-import com.paymentservice.entity.PaymentMethod;
 import com.paymentservice.entity.Transaction;
 import com.paymentservice.exception.BusinessException;
 import com.paymentservice.mapper.TransactionMapper;
-import com.paymentservice.repository.PaymentMethodRepository;
 import com.paymentservice.repository.PaymentAuditLogRepository;
 import com.paymentservice.repository.TransactionRepository;
 import lombok.RequiredArgsConstructor;
@@ -28,45 +25,12 @@ import java.util.stream.Collectors;
 public class TransactionService {
 
     private final TransactionRepository transactionRepository;
-    private final PaymentMethodRepository paymentMethodRepository;
     private final PaymentAuditLogRepository auditLogRepository;
     private final TransactionMapper transactionMapper;
 
-    /**
-     * Process payment
-     */
-    @CacheEvict(cacheNames = {"transaction", "bookingTransactions", "userPaymentTransactions", "userPayoutTransactions"}, allEntries = true)
-    public TransactionResponse processPayment(ProcessPaymentRequest request) {
-        log.info("Processing payment for booking: {}", request.getBookingId());
-
-        // Validate payment method exists
-        PaymentMethod paymentMethod = paymentMethodRepository.findById(request.getPaymentMethodId())
-            .orElseThrow(() -> BusinessException.notFound("Payment method not found"));
-
-        // Create transaction
-        Transaction transaction = Transaction.builder()
-            .bookingId(request.getBookingId())
-            .payerId(request.getPayerId())
-            .payeeId(request.getPayeeId())
-            .paymentMethod(paymentMethod)
-            .transactionType("PAYMENT")
-            .amount(request.getAmount())
-            .currency(request.getCurrency())
-            .status("PENDING")
-            .description(request.getDescription())
-            .initiatedAt(LocalDateTime.now())
-            .createdAt(LocalDateTime.now())
-            .build();
-
-        Transaction savedTransaction = transactionRepository.save(transaction);
-        log.info("Transaction created: {} with status PENDING", savedTransaction.getTransactionId());
-
-        // TODO: Call payment gateway API here
-        // For now, simulate successful payment
-        updateTransactionStatus(savedTransaction.getTransactionId(), "COMPLETED");
-
-        return transactionMapper.toResponse(savedTransaction);
-    }
+    // processPayment(...) was removed: it created a COMPLETED PAYMENT transaction from
+    // client-supplied data without calling any gateway (review finding S4).
+    // Payment transactions are created only by the VNPay checkout/IPN flow.
 
     /**
      * Update transaction status

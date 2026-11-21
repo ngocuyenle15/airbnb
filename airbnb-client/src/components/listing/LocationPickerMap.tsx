@@ -104,7 +104,9 @@ export default function LocationPickerMap({
     return () => {
       cancelled = true;
       if (clickListenerRef.current && window.google?.maps) {
-        (window.google.maps as any).event.removeListener(clickListenerRef.current);
+        (window.google.maps as any).event.removeListener(
+          clickListenerRef.current,
+        );
       }
       markerRef.current?.setMap(null);
       clickListenerRef.current = null;

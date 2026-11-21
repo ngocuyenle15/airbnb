@@ -162,10 +162,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
     pageCount,
   );
   const pageStart = (currentPage - 1) * PAGE_SIZE;
-  const paginatedListings = listings.slice(
-    pageStart,
-    pageStart + PAGE_SIZE,
-  );
+  const paginatedListings = listings.slice(pageStart, pageStart + PAGE_SIZE);
   const paginationItems = getPaginationItems(currentPage, pageCount);
   const resultLabel = destination
     ? `Places in ${destination}`

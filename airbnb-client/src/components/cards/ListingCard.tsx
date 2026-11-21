@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { activityAPI } from "@/api/endpoints/activity";
 import { formatPrice } from "@/contants";
+import { authStorage } from "@/lib/auth-storage";
 
 export interface HomeListingCardProps {
   listingId: string;
@@ -55,9 +56,7 @@ const ListingCard: React.FC<ListingCardProps> = ({
 
   const recordClick = () => {
     const token =
-      typeof window !== "undefined"
-        ? localStorage.getItem("access_token")
-        : null;
+      typeof window !== "undefined" ? authStorage.getAccessToken() : null;
 
     if (!token) return;
 
@@ -130,11 +129,14 @@ const ListingCard: React.FC<ListingCardProps> = ({
         type="button"
         disabled={wishlistLoading}
         onClick={onToggleWishlist}
+        aria-label={wished ? "Remove from wishlist" : "Save to wishlist"}
+        aria-pressed={wished}
         className={`absolute right-3 top-3 z-20 transition hover:scale-110 ${
           wished ? "text-rose-500" : "text-white/90 hover:text-rose-500"
         } ${wishlistLoading ? "cursor-not-allowed opacity-60" : ""}`}
       >
         <Heart
+          aria-hidden="true"
           size={24}
           strokeWidth={2}
           className={`drop-shadow-md ${wished ? "fill-rose-500" : ""}`}

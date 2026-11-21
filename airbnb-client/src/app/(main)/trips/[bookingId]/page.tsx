@@ -105,7 +105,8 @@ function scheduledCheckOutAt(booking: BookingDetailResponse) {
     parseDateTime(booking.scheduledCheckOutAt) ??
     dateAtTime(
       booking.checkOutDate,
-      booking.listing?.checkOutTime ?? booking.listing?.houseRules?.checkOutTime,
+      booking.listing?.checkOutTime ??
+        booking.listing?.houseRules?.checkOutTime,
     ) ??
     dateAtTime(booking.checkOutDate)
   );
@@ -274,7 +275,9 @@ export default function BookingDetailPage() {
   const effectiveStatus: BookingStatus = isPaymentExpired
     ? "EXPIRED"
     : (booking?.status ?? "PENDING_PAYMENT");
-  const resolvedScheduledCheckOutAt = booking ? scheduledCheckOutAt(booking) : null;
+  const resolvedScheduledCheckOutAt = booking
+    ? scheduledCheckOutAt(booking)
+    : null;
   const canReviewStay =
     !!booking &&
     isPaidStayStatus(effectiveStatus) &&

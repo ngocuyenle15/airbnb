@@ -35,8 +35,10 @@ export function TripTimeline({
   completedAt,
 }: TripTimelineProps) {
   const now = new Date();
-  const checkInDate = parseDateTime(scheduledCheckInAt) ?? parseDateOnly(checkIn);
-  const checkOutDate = parseDateTime(scheduledCheckOutAt) ?? parseDateOnly(checkOut);
+  const checkInDate =
+    parseDateTime(scheduledCheckInAt) ?? parseDateOnly(checkIn);
+  const checkOutDate =
+    parseDateTime(scheduledCheckOutAt) ?? parseDateOnly(checkOut);
 
   const isPending = status === "PENDING_PAYMENT";
   const isConfirmed = status === "CONFIRMED";
@@ -64,7 +66,9 @@ export function TripTimeline({
     isCompleted ||
     (isActiveReservation && now >= checkOutDate);
   const hasCompleted =
-    Boolean(completedAt) || isCompleted || (isActiveReservation && now >= checkOutDate);
+    Boolean(completedAt) ||
+    isCompleted ||
+    (isActiveReservation && now >= checkOutDate);
   const isDuringTrip =
     (isActiveReservation && now >= checkInDate && now < checkOutDate) ||
     isCheckedIn;
@@ -99,7 +103,8 @@ export function TripTimeline({
       icon: Key,
       label: `Check-in - ${formatDate(checkIn)}`,
       description: "Arrive at the property",
-      done: hasCheckedIn || (isActiveReservation && (isDuringTrip || isAfterTrip)),
+      done:
+        hasCheckedIn || (isActiveReservation && (isDuringTrip || isAfterTrip)),
       active: isCheckedIn,
     },
     {

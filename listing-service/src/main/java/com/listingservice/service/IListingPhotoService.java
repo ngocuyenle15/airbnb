@@ -8,9 +8,9 @@ import java.util.UUID;
 
 public interface IListingPhotoService {
     ListingPhotoResponse addPhoto(UUID listingId, ListingPhotoRequest request);
-    ListingPhotoResponse updatePhoto(UUID photoId, ListingPhotoRequest request);
-    void deletePhoto(UUID photoId);
-    ListingPhotoResponse getPhotoById(UUID photoId);
+    ListingPhotoResponse updatePhoto(UUID listingId, UUID photoId, ListingPhotoRequest request);
+    void deletePhoto(UUID listingId, UUID photoId);
+    ListingPhotoResponse getPhotoById(UUID listingId, UUID photoId);
     List<ListingPhotoResponse> getPhotosByListing(UUID listingId);
     void setCoverPhoto(UUID listingId, UUID photoId);
     void reorderPhotos(UUID listingId, List<UUID> photoIds);

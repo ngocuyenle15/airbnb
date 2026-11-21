@@ -1,5 +1,6 @@
 package com.listingservice.repository;
 
+import com.listingservice.search.VietnameseTextFolding;
 import com.listingservice.constant.ListingStatus;
 import com.listingservice.dto.response.HomeListingCardResponse;
 import com.listingservice.dto.response.ListingItemResponse;
@@ -18,6 +19,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -33,9 +35,19 @@ public interface ListingRepository extends JpaRepository<Listing, UUID>, JpaSpec
     @EntityGraph(attributePaths = {"photos", "pricing", "houseRules"})
     List<Listing> findAll();
 
+    // L-5: no collection in a graph used with a Pageable, otherwise Hibernate fetches every row and
+    // paginates in memory (HHH90003004). photos/listingAmenities are loaded via @BatchSize instead.
     @Override
-    @EntityGraph(attributePaths = {"photos", "pricing", "houseRules"})
+    @EntityGraph(attributePaths = {"pricing", "houseRules"})
     Page<Listing> findAll(Specification<Listing> specification, Pageable pageable);
+
+    // L-6: paginated public listing feed (to-one associations only, see L-5).
+    @EntityGraph(attributePaths = {"pricing", "houseRules"})
+    Page<Listing> findByStatus(ListingStatus status, Pageable pageable);
+
+    // L-3: suspensions whose end date has passed (picked up by ListingSuspensionExpiryJob).
+    @EntityGraph(attributePaths = {"photos", "pricing", "houseRules"})
+    List<Listing> findByStatusAndSuspendedUntilLessThanEqual(ListingStatus status, LocalDateTime now);
 
     // Tim theo host
     @EntityGraph(attributePaths = {"photos", "pricing", "houseRules"})
@@ -45,18 +57,13 @@ public interface ListingRepository extends JpaRepository<Listing, UUID>, JpaSpec
     @EntityGraph(attributePaths = {"photos", "pricing", "houseRules"})
     List<Listing> findByHostIdAndStatus(String hostId, ListingStatus status);
 
-    // Tim theo status
     @EntityGraph(attributePaths = {"photos", "pricing", "houseRules"})
-    List<Listing> findByStatus(ListingStatus status);
-
-    @EntityGraph(attributePaths = {"photos", "pricing", "houseRules"})
-    @Query("""
-        SELECT l FROM Listing l
-        WHERE l.status = :status
-        AND (:state IS NULL OR :state = '' OR REPLACE(translate(LOWER(l.state), 'áàảãạăắằẳẵặâấầẩẫậđéèẻẽẹêếềểễệíìỉĩịóòỏõọôốỗộơớờởỡợúùủũụưứừửữựýỳỷỹỵ', 'aaaaaaaaaaaaaaaaaadeeeeeeeeeeeiiiiiooooooooooooooooouuuuuuuuuuuyyyyy'), ' ', '') = :state)
-        AND (:country IS NULL OR :country = '' OR LOWER(l.country) = LOWER(:country))
-        AND (:maxGuests IS NULL OR l.maxGuests >= :maxGuests)
-        """)
+    @Query("SELECT l FROM Listing l"
+        + " WHERE l.status = :status"
+        + " AND (:state IS NULL OR :state = '' OR REPLACE(translate(LOWER(l.state), '"
+        + VietnameseTextFolding.ACCENTED + "', '" + VietnameseTextFolding.PLAIN + "'), ' ', '') = :state)"
+        + " AND (:country IS NULL OR :country = '' OR LOWER(l.country) = LOWER(:country))"
+        + " AND (:maxGuests IS NULL OR l.maxGuests >= :maxGuests)")
     List<Listing> searchActiveListings(
         @Param("status") ListingStatus status,
         @Param("state") String state,
@@ -113,6 +120,7 @@ public interface ListingRepository extends JpaRepository<Listing, UUID>, JpaSpec
                 COUNT(*) AS listingCount
             FROM listings l
             WHERE l.status = :status
+              AND l.deleted_at IS NULL
               AND l.city IS NOT NULL
               AND BTRIM(l.city) <> ''
               AND l.country IS NOT NULL
@@ -178,6 +186,7 @@ public interface ListingRepository extends JpaRepository<Listing, UUID>, JpaSpec
                 FROM listings l
                 LEFT JOIN listing_pricing pr ON pr.listing_id = l.listing_id
                 WHERE l.status = :status
+                  AND l.deleted_at IS NULL
                   AND l.state IS NOT NULL
                   AND BTRIM(l.state) <> ''
                   AND LOWER(BTRIM(l.state)) IN (:states)
@@ -230,6 +239,7 @@ public interface ListingRepository extends JpaRepository<Listing, UUID>, JpaSpec
                 FROM listings l
                 LEFT JOIN listing_pricing pr ON pr.listing_id = l.listing_id
                 WHERE l.status = :status
+                  AND l.deleted_at IS NULL
                   AND l.city IS NOT NULL
                   AND BTRIM(l.city) <> ''
                   AND l.country IS NOT NULL

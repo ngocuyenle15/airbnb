@@ -1,6 +1,7 @@
 import type { AxiosRequestConfig, AxiosResponse } from "axios";
 import type { CancellationPolicyCode } from "@/lib/cancellation-policy";
 import apiClient from "../client";
+import { authStorage } from "@/lib/auth-storage";
 
 const prefix = process.env.NEXT_PUBLIC_PREFIX as string;
 type PublicRequestConfig = AxiosRequestConfig & {
@@ -298,7 +299,7 @@ export interface AvailabilityPayload {
 const getCurrentToken = (token: string | null) => {
   if (typeof window === "undefined") return token;
 
-  return localStorage.getItem("access_token") ?? token;
+  return authStorage.getAccessToken() ?? token;
 };
 
 const withAuth = (token: string | null) => {

@@ -11,6 +11,9 @@ gateway:
     connect-timeout-ms: ${GATEWAY_DOWNSTREAM_CONNECT_TIMEOUT_MS:3000}
     response-timeout-seconds: ${GATEWAY_DOWNSTREAM_RESPONSE_TIMEOUT_SECONDS:15}
     pending-acquire-timeout-seconds: ${GATEWAY_DOWNSTREAM_PENDING_ACQUIRE_TIMEOUT_SECONDS:5}
+  rate-limit:
+    # Per client IP, fixed 1-minute window, for /users/auth/** (login, register -> sends e-mail).
+    auth-requests-per-minute: ${GATEWAY_AUTH_RATE_LIMIT_PER_MINUTE:20}
 spring:
   application:
     name: api-gateway
@@ -26,6 +29,12 @@ spring:
     gateway:
       server:
         webflux:
+          # gateway.downstream.* used to be declared but never read (WebClientConfiguration.java was empty).
+          httpclient:
+            connect-timeout: ${gateway.downstream.connect-timeout-ms}
+            response-timeout: ${gateway.downstream.response-timeout-seconds}s
+            pool:
+              acquire-timeout: ${GATEWAY_DOWNSTREAM_PENDING_ACQUIRE_TIMEOUT_MS:5000}
           globalcors:
             add-to-simple-url-handler-mapping: true
             cors-configurations:
@@ -107,7 +116,7 @@ spring:
 eureka:
   client:
     service-url:
-      defaultZone: ${EUREKA_DEFAULT_ZONE:http://localhost:8761/eureka/}
+      defaultZone: ${EUREKA_DEFAULT_ZONE}
     register-with-eureka: true
     fetch-registry: true
   instance:

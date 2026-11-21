@@ -37,7 +37,10 @@ export function HostRouteGuard({
     return (
       <div className="mx-auto max-w-xl px-6 py-20 text-center">
         <h1 className="text-2xl font-semibold">Host sign-in required</h1>
-        <Link className="mt-6 inline-flex rounded-full bg-neutral-950 px-6 py-3 text-white" href="/login">
+        <Link
+          className="mt-6 inline-flex rounded-full bg-neutral-950 px-6 py-3 text-white"
+          href="/login"
+        >
           Sign in
         </Link>
       </div>
@@ -54,8 +57,13 @@ export function HostRouteGuard({
     return (
       <div className="mx-auto max-w-xl px-6 py-20 text-center">
         <h1 className="text-2xl font-semibold">Host role required</h1>
-        <p className="mt-3 text-neutral-600">Complete host onboarding before managing listings or reservations.</p>
-        <Link className="mt-6 inline-flex rounded-full bg-neutral-950 px-6 py-3 text-white" href="/host/become">
+        <p className="mt-3 text-neutral-600">
+          Complete host onboarding before managing listings or reservations.
+        </p>
+        <Link
+          className="mt-6 inline-flex rounded-full bg-neutral-950 px-6 py-3 text-white"
+          href="/host/become"
+        >
           Become a host
         </Link>
       </div>

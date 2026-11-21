@@ -43,6 +43,7 @@ import {
   getCachedProfileIdentity,
   setCachedProfileIdentity,
 } from "@/lib/profile-identity-cache";
+import { authStorage } from "@/lib/auth-storage";
 
 type RatingRecord = {
   id?: string;
@@ -445,9 +446,7 @@ export default function RoomDetail() {
         const rangeStart = startOfMonth(new Date());
         const rangeEnd = endOfMonth(addMonths(rangeStart, 11));
         const token =
-          typeof window === "undefined"
-            ? null
-            : localStorage.getItem("access_token");
+          typeof window === "undefined" ? null : authStorage.getAccessToken();
         const response = await getListingUnavailableDates(token, listingId, {
           checkIn: format(rangeStart, "yyyy-MM-dd"),
           checkOut: format(rangeEnd, "yyyy-MM-dd"),
@@ -569,7 +568,7 @@ export default function RoomDetail() {
   useEffect(() => {
     if (!listing?.listingId) return;
 
-    const token = localStorage.getItem("access_token");
+    const token = authStorage.getAccessToken();
     if (!token) return;
 
     void activityAPI.recordActivity(listing.listingId, {
@@ -776,7 +775,10 @@ export default function RoomDetail() {
               ) : null}
 
               <section className="border-b border-[#ebebeb] pb-8">
-                <ListingInfo data={listing} hostName={hostDisplayName || null} />
+                <ListingInfo
+                  data={listing}
+                  hostName={hostDisplayName || null}
+                />
               </section>
 
               <section className="border-b border-[#ebebeb] pb-8">

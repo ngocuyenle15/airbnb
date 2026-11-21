@@ -1,14 +1,18 @@
 package com.userservice.entity;
 
 import jakarta.persistence.*;
-import lombok.Data;
+import lombok.Getter;
+import lombok.Setter;
+import lombok.ToString;
 import org.hibernate.annotations.CreationTimestamp;
 
 import java.time.LocalDateTime;
 import java.util.UUID;
 
 @Entity
-@Data
+@Getter
+@Setter
+@ToString
 @Table(name="user_addresses", indexes = {
     @Index(name="idx_user_addresses_user", columnList = "user_id")
 })
@@ -19,6 +23,7 @@ public class UserAddress {
 
   @ManyToOne(fetch = FetchType.LAZY)
   @JoinColumn(name="user_id", nullable = false)
+  @ToString.Exclude
   private User user; //FK -> users(user_id)
 
   @Column(nullable = false, length= 50)

@@ -1,12 +1,17 @@
 package com.listingservice.repository;
 
+import com.listingservice.search.VietnameseTextFolding;
 import com.listingservice.constant.ListingStatus;
+import com.listingservice.entity.Amenity;
 import com.listingservice.entity.Listing;
+import com.listingservice.entity.ListingAmenity;
 import com.listingservice.search.ListingSearchCriteria;
 import com.listingservice.search.ListingSearchSort;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.TypedQuery;
 import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.CriteriaQuery;
+import jakarta.persistence.criteria.Subquery;
 import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.JoinType;
@@ -27,13 +32,15 @@ import java.util.UUID;
 class ListingSearchRepositoryImpl implements ListingSearchRepository {
     private static final BigDecimal PRICE_ASC_NULL_SENTINEL = BigDecimal.valueOf(Long.MAX_VALUE);
     private static final BigDecimal PRICE_DESC_NULL_SENTINEL = BigDecimal.ZERO;
+    private static final double EARTH_RADIUS_KM = 6371.0;
+    private static final double DEGREES_TO_RADIANS = Math.PI / 180.0;
 
     private final EntityManager entityManager;
 
     @Override
-    public List<UUID> findCandidateIds(ListingSearchCriteria criteria) {
+    public List<UUID> findCandidateIds(ListingSearchCriteria criteria, int offset, int maxResults) {
         CriteriaBuilder criteriaBuilder = entityManager.getCriteriaBuilder();
-        var query = criteriaBuilder.createQuery(UUID.class);
+        CriteriaQuery<UUID> query = criteriaBuilder.createQuery(UUID.class);
         Root<Listing> listing = query.from(Listing.class);
         Join<Listing, Object> pricing = null;
 
@@ -89,13 +96,109 @@ class ListingSearchRepositoryImpl implements ListingSearchRepository {
             pricing = listing.join("pricing", JoinType.LEFT);
         }
 
+        // B7: radius and amenities used to be filtered in memory AFTER the SQL limit, so a narrow
+        // radius could return nothing although many listings matched. They are part of the query now.
+        if (criteria.hasRadiusFilter()) {
+            addRadiusPredicates(predicates, criteriaBuilder, listing, criteria);
+        }
+        addAmenityPredicates(predicates, criteriaBuilder, query, listing, criteria);
+
+        List<Order> order = new ArrayList<>(orderBy(criteriaBuilder, listing, pricing, criteria.sort()));
+        // Stable tie-breaker: windows fetched with different offsets must not overlap or skip rows.
+        order.add(criteriaBuilder.asc(listing.get("listingId")));
+
         query.select(listing.get("listingId"))
                 .where(criteriaBuilder.and(predicates.toArray(Predicate[]::new)))
-                .orderBy(orderBy(criteriaBuilder, listing, pricing, criteria.sort()));
+                .orderBy(order);
 
         TypedQuery<UUID> typedQuery = entityManager.createQuery(query);
-        typedQuery.setMaxResults(criteria.limit());
+        typedQuery.setFirstResult(Math.max(offset, 0));
+        typedQuery.setMaxResults(Math.max(maxResults, 1));
         return typedQuery.getResultList();
+    }
+
+    /**
+     * Great-circle filter evaluated in SQL (no PostGIS). Uses the haversine term
+     * {@code a = sin²(Δφ/2) + cos φ1 · cos φ2 · sin²(Δλ/2)} and the equivalence
+     * {@code 2R·asin(√a) <= r  ⇔  a <= sin²(r / 2R)}, so only sin/cos are needed and there is
+     * no acos/asin domain error from rounding. A latitude bounding box is added so an index on
+     * latitude (if any) can prune rows before the trigonometry runs.
+     */
+    private void addRadiusPredicates(
+            List<Predicate> predicates,
+            CriteriaBuilder cb,
+            Root<Listing> listing,
+            ListingSearchCriteria criteria
+    ) {
+        double radiusKm = Math.min(criteria.radiusKm(), Math.PI * EARTH_RADIUS_KM);
+        double centerLatitude = criteria.latitude();
+        double centerLongitude = criteria.longitude();
+
+        double latitudeDeltaDegrees = Math.toDegrees(radiusKm / EARTH_RADIUS_KM) * 1.001;
+        predicates.add(cb.between(
+                listing.get("latitude"),
+                BigDecimal.valueOf(centerLatitude - latitudeDeltaDegrees),
+                BigDecimal.valueOf(centerLatitude + latitudeDeltaDegrees)
+        ));
+
+        Expression<Double> latitudeRadians = cb.prod(listing.get("latitude").as(Double.class), DEGREES_TO_RADIANS);
+        Expression<Double> longitudeRadians = cb.prod(listing.get("longitude").as(Double.class), DEGREES_TO_RADIANS);
+        double centerLatitudeRadians = Math.toRadians(centerLatitude);
+        double centerLongitudeRadians = Math.toRadians(centerLongitude);
+
+        Expression<Double> halfLatitudeDelta = cb.prod(cb.diff(latitudeRadians, centerLatitudeRadians), 0.5);
+        Expression<Double> halfLongitudeDelta = cb.prod(cb.diff(longitudeRadians, centerLongitudeRadians), 0.5);
+        Expression<Double> sinHalfLatitude = sin(cb, halfLatitudeDelta);
+        Expression<Double> sinHalfLongitude = sin(cb, halfLongitudeDelta);
+
+        Expression<Double> haversine = cb.sum(
+                cb.prod(sinHalfLatitude, sinHalfLatitude),
+                cb.prod(
+                        cb.prod(cos(cb, latitudeRadians), Math.cos(centerLatitudeRadians)),
+                        cb.prod(sinHalfLongitude, sinHalfLongitude)
+                )
+        );
+
+        double maxHaversine = Math.pow(Math.sin(radiusKm / (2 * EARTH_RADIUS_KM)), 2);
+        predicates.add(cb.lessThanOrEqualTo(haversine, maxHaversine));
+    }
+
+    /** "Contains all" semantics: one EXISTS per required amenity id / name. */
+    private void addAmenityPredicates(
+            List<Predicate> predicates,
+            CriteriaBuilder cb,
+            CriteriaQuery<UUID> query,
+            Root<Listing> listing,
+            ListingSearchCriteria criteria
+    ) {
+        for (UUID amenityId : criteria.amenityIds()) {
+            Subquery<Integer> subquery = query.subquery(Integer.class);
+            Root<ListingAmenity> listingAmenity = subquery.from(ListingAmenity.class);
+            subquery.select(cb.literal(1)).where(
+                    cb.equal(listingAmenity.get("listing"), listing),
+                    cb.equal(listingAmenity.get("amenity").get("amenityId"), amenityId)
+            );
+            predicates.add(cb.exists(subquery));
+        }
+
+        for (String amenityName : criteria.amenityNames()) {
+            Subquery<Integer> subquery = query.subquery(Integer.class);
+            Root<ListingAmenity> listingAmenity = subquery.from(ListingAmenity.class);
+            Join<ListingAmenity, Amenity> amenity = listingAmenity.join("amenity");
+            subquery.select(cb.literal(1)).where(
+                    cb.equal(listingAmenity.get("listing"), listing),
+                    cb.equal(cb.lower(cb.trim(amenity.get("name"))), amenityName)
+            );
+            predicates.add(cb.exists(subquery));
+        }
+    }
+
+    private Expression<Double> sin(CriteriaBuilder cb, Expression<Double> value) {
+        return cb.function("sin", Double.class, value);
+    }
+
+    private Expression<Double> cos(CriteriaBuilder cb, Expression<Double> value) {
+        return cb.function("cos", Double.class, value);
     }
 
     private void addTextSearchPredicate(
@@ -145,8 +248,8 @@ class ListingSearchRepositoryImpl implements ListingSearchRepository {
                 "translate",
                 String.class,
                 criteriaBuilder.lower(path),
-                criteriaBuilder.literal(ACCENTED_CHARS),
-                criteriaBuilder.literal(PLAIN_CHARS)
+                criteriaBuilder.literal(VietnameseTextFolding.ACCENTED),
+                criteriaBuilder.literal(VietnameseTextFolding.PLAIN)
             ),
                 criteriaBuilder.literal(" "),
                 criteriaBuilder.literal("")
@@ -164,12 +267,6 @@ class ListingSearchRepositoryImpl implements ListingSearchRepository {
             .replace('\u0110', 'D');
         return normalized.replaceAll("\\s+", "");
     }
-
-        private static final String ACCENTED_CHARS =
-            "áàảãạăắằẳẵặâấầẩẫậđéèẻẽẹêếềểễệíìỉĩịóòỏõọôốồổỗộơớờởỡợúùủũụưứừửữựýỳỷỹỵ";
-
-        private static final String PLAIN_CHARS =
-            "aaaaaaaaaaaaaaaaaadeeeeeeeeeeeiiiiiooooooooooooooooouuuuuuuuuuuyyyyy";
 
     private List<Order> orderBy(
             CriteriaBuilder criteriaBuilder,

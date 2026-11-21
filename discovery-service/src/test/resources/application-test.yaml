@@ -1,0 +1,6 @@
+# Test profile: in-memory / dummy values only. @SpringBootTest must never reach real cloud services.
+spring:
+  security:
+    user:
+      name: "test-eureka-username"
+      password: "test-eureka-password"

@@ -49,7 +49,11 @@ const defaultAmenities: AmenityResponse[] = [
     name: "Paid parking on premises",
     category: "BASIC",
   },
-  { amenityId: "Air conditioning", name: "Air conditioning", category: "BASIC" },
+  {
+    amenityId: "Air conditioning",
+    name: "Air conditioning",
+    category: "BASIC",
+  },
   {
     amenityId: "Dedicated workspace",
     name: "Dedicated workspace",
@@ -83,8 +87,16 @@ const defaultAmenities: AmenityResponse[] = [
   },
   { amenityId: "Piano", name: "Piano", category: "ENTERTAINMENT" },
   { amenityId: "Lake access", name: "Lake access", category: "ENTERTAINMENT" },
-  { amenityId: "Beach access", name: "Beach access", category: "ENTERTAINMENT" },
-  { amenityId: "Ski-in/ski-out", name: "Ski-in/ski-out", category: "ENTERTAINMENT" },
+  {
+    amenityId: "Beach access",
+    name: "Beach access",
+    category: "ENTERTAINMENT",
+  },
+  {
+    amenityId: "Ski-in/ski-out",
+    name: "Ski-in/ski-out",
+    category: "ENTERTAINMENT",
+  },
   { amenityId: "Smoke alarm", name: "Smoke alarm", category: "SAFETY" },
   { amenityId: "First aid kit", name: "First aid kit", category: "SAFETY" },
   {
@@ -124,11 +136,20 @@ function resolveIcon(amenity: AmenityResponse): ElementType {
   if (name.includes("kitchen") || name.includes("bếp")) return CookingPot;
   if (name.includes("park") || name.includes("parking") || name.includes("xe"))
     return Car;
-  if (name.includes("washer") || name.includes("laundry") || name.includes("giặt"))
+  if (
+    name.includes("washer") ||
+    name.includes("laundry") ||
+    name.includes("giặt")
+  )
     return Monitor;
-  if (name.includes("air") || name.includes("condition") || name.includes("điều hòa"))
+  if (
+    name.includes("air") ||
+    name.includes("condition") ||
+    name.includes("điều hòa")
+  )
     return Snowflake;
-  if (name.includes("work") || name.includes("làm việc")) return BriefcaseBusiness;
+  if (name.includes("work") || name.includes("làm việc"))
+    return BriefcaseBusiness;
   if (name.includes("pool") || name.includes("bể bơi")) return Waves;
   if (name.includes("hot tub") || name.includes("bath") || name.includes("bồn"))
     return Bath;
@@ -136,10 +157,15 @@ function resolveIcon(amenity: AmenityResponse): ElementType {
     return Flame;
   if (name.includes("gym") || name.includes("fitness") || name.includes("tập"))
     return Dumbbell;
-  if (name.includes("game") || name.includes("piano") || name.includes("billiard"))
+  if (
+    name.includes("game") ||
+    name.includes("piano") ||
+    name.includes("billiard")
+  )
     return Gamepad2;
   if (category === "SAFETY") {
-    if (name.includes("first aid") || name.includes("sơ cứu")) return HeartPulse;
+    if (name.includes("first aid") || name.includes("sơ cứu"))
+      return HeartPulse;
     return ShieldCheck;
   }
 

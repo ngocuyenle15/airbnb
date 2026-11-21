@@ -224,7 +224,9 @@ export const useWishlistStore = create<WishlistState>((set, get) => ({
           collection.categoryId,
           successfulItems.find(
             ([categoryId]) => categoryId === collection.categoryId,
-          )?.[1] ?? get().items[collection.categoryId] ?? [],
+          )?.[1] ??
+            get().items[collection.categoryId] ??
+            [],
         ]),
       );
 

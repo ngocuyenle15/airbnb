@@ -164,7 +164,10 @@ function getHostAverageRating(profile: PublicProfilePageData) {
     .map((review) => parseRating(review.rating))
     .filter((value) => value > 0);
   if (reviewRatings.length > 0) {
-    return reviewRatings.reduce((sum, value) => sum + value, 0) / reviewRatings.length;
+    return (
+      reviewRatings.reduce((sum, value) => sum + value, 0) /
+      reviewRatings.length
+    );
   }
 
   return 0;
@@ -172,12 +175,20 @@ function getHostAverageRating(profile: PublicProfilePageData) {
 
 function getHostReviewCount(profile: PublicProfilePageData) {
   const fromStats = profile.stats?.reviewsCount;
-  if (typeof fromStats === "number" && Number.isFinite(fromStats) && fromStats > 0) {
+  if (
+    typeof fromStats === "number" &&
+    Number.isFinite(fromStats) &&
+    fromStats > 0
+  ) {
     return fromStats;
   }
 
   const fromPage = profile.reviews?.totalElements;
-  if (typeof fromPage === "number" && Number.isFinite(fromPage) && fromPage > 0) {
+  if (
+    typeof fromPage === "number" &&
+    Number.isFinite(fromPage) &&
+    fromPage > 0
+  ) {
     return fromPage;
   }
 
@@ -186,12 +197,20 @@ function getHostReviewCount(profile: PublicProfilePageData) {
 
 function getHostListingsCount(profile: PublicProfilePageData) {
   const fromStats = profile.stats?.activeListingsCount;
-  if (typeof fromStats === "number" && Number.isFinite(fromStats) && fromStats > 0) {
+  if (
+    typeof fromStats === "number" &&
+    Number.isFinite(fromStats) &&
+    fromStats > 0
+  ) {
     return fromStats;
   }
 
   const fromPage = profile.listings?.totalElements;
-  if (typeof fromPage === "number" && Number.isFinite(fromPage) && fromPage > 0) {
+  if (
+    typeof fromPage === "number" &&
+    Number.isFinite(fromPage) &&
+    fromPage > 0
+  ) {
     return fromPage;
   }
 
@@ -204,7 +223,9 @@ function renderStars(rating?: number) {
   return [1, 2, 3, 4, 5].map((star) => (
     <Star
       key={star}
-      className={star <= Math.round(value) ? "h-3.5 w-3.5 fill-current" : "h-3.5 w-3.5"}
+      className={
+        star <= Math.round(value) ? "h-3.5 w-3.5 fill-current" : "h-3.5 w-3.5"
+      }
     />
   ));
 }
@@ -224,7 +245,9 @@ function ProfileStat({
         <Icon className="h-4 w-4 text-[#ff385c]" />
         <span>{label}</span>
       </div>
-      <p className="mt-3 text-2xl font-semibold tracking-tight text-[#222222]">{value}</p>
+      <p className="mt-3 text-2xl font-semibold tracking-tight text-[#222222]">
+        {value}
+      </p>
     </div>
   );
 }
@@ -246,7 +269,9 @@ function SectionHeading({
       <h2 className="text-[22px] font-semibold tracking-tight text-[#222222] sm:text-[26px]">
         {title}
       </h2>
-      {subtitle ? <p className="max-w-3xl text-sm leading-6 text-zinc-500">{subtitle}</p> : null}
+      {subtitle ? (
+        <p className="max-w-3xl text-sm leading-6 text-zinc-500">{subtitle}</p>
+      ) : null}
     </div>
   );
 }
@@ -322,226 +347,240 @@ export default async function PublicProfilePage({ params }: PageProps) {
                   </div>
                 </div>
               </div>
-
             </div>
           </section>
 
           <div className="mt-8 space-y-8">
-              {unavailableSections.length > 0 ? (
-                <output className="block rounded-[16px] border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900">
-                  Some profile activity is temporarily unavailable. Review and listing totals may be incomplete.
-                </output>
-              ) : null}
-              <section className="border-b border-[#ebebeb] pb-8">
-                <div className="grid gap-4 sm:grid-cols-3">
-                  <ProfileStat
-                    icon={Star}
-                    label="Rating"
-                    value={ratingLabel(rating)}
-                  />
-                  <ProfileStat
-                    icon={MessageSquare}
-                    label="Reviews"
-                    value={formatCompactNumber(reviewsCount)}
-                  />
-                  <ProfileStat
-                    icon={Home}
-                    label="Listings"
-                    value={formatCompactNumber(listingsCount)}
-                  />
-                </div>
-              </section>
-
-              <section className="border-b border-[#ebebeb] pb-8">
-                <SectionHeading
-                  eyebrow="About"
-                  title="Profile overview"
-                  subtitle="A concise public profile that shows host identity, activity, reviews, and listings without extra decoration."
+            {unavailableSections.length > 0 ? (
+              <output className="block rounded-[16px] border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900">
+                Some profile activity is temporarily unavailable. Review and
+                listing totals may be incomplete.
+              </output>
+            ) : null}
+            <section className="border-b border-[#ebebeb] pb-8">
+              <div className="grid gap-4 sm:grid-cols-3">
+                <ProfileStat
+                  icon={Star}
+                  label="Rating"
+                  value={ratingLabel(rating)}
                 />
-
-                <div className="mt-5 grid gap-4 md:grid-cols-2">
-                  <div className="rounded-[16px] border border-[#ebebeb] bg-[#f7f7f7] p-5">
-                    <div className="flex items-center gap-2 text-sm font-medium text-[#222222]">
-                      <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                      Identity
-                    </div>
-                    <p className="mt-3 text-sm leading-6 text-zinc-600">
-                      {profile.host.identityVerified !== false
-                        ? "Identity verification is marked as complete."
-                        : "Identity verification is not marked as complete yet."}
-                    </p>
-                  </div>
-
-                  <div className="rounded-[16px] border border-[#ebebeb] bg-[#f7f7f7] p-5">
-                    <div className="flex items-center gap-2 text-sm font-medium text-[#222222]">
-                      <Globe className="h-4 w-4 text-[#ff385c]" />
-                      Community
-                    </div>
-                    <p className="mt-3 text-sm leading-6 text-zinc-600">
-                      {aboutText}
-                    </p>
-                  </div>
-                </div>
-              </section>
-
-              <section className="border-b border-[#ebebeb] pb-8">
-                <SectionHeading
-                  eyebrow="Reviews"
-                  title="Guest feedback"
-                  subtitle="Written reviews and ratings from past stays."
+                <ProfileStat
+                  icon={MessageSquare}
+                  label="Reviews"
+                  value={formatCompactNumber(reviewsCount)}
                 />
+                <ProfileStat
+                  icon={Home}
+                  label="Listings"
+                  value={formatCompactNumber(listingsCount)}
+                />
+              </div>
+            </section>
 
-                {reviews.length > 0 ? (
-                  <div className="mt-5 grid grid-cols-1 gap-4 xl:grid-cols-2">
-                    {reviews.map((review, index) => (
-                      <article
-                        key={
-                          review.id ??
-                          review.listingId ??
-                          review.createdAt ??
-                          review.comment ??
-                          `review-${index}`
-                        }
-                        className="rounded-[16px] border border-[#ebebeb] bg-white p-5"
-                      >
-                        <div className="flex items-start gap-4">
-                          {review.reviewerAvatarUrl ? (
-                            <Image
-                              src={review.reviewerAvatarUrl}
-                              alt={review.reviewerName ?? "Reviewer"}
-                              width={48}
-                              height={48}
-                              unoptimized
-                              className="h-12 w-12 rounded-full object-cover"
-                            />
-                          ) : (
-                            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[#222222] text-sm font-semibold text-white">
-                              {initials(review.reviewerName)}
-                            </div>
-                          )}
+            <section className="border-b border-[#ebebeb] pb-8">
+              <SectionHeading
+                eyebrow="About"
+                title="Profile overview"
+                subtitle="A concise public profile that shows host identity, activity, reviews, and listings without extra decoration."
+              />
 
-                          <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-2 text-sm">
-                              <span className="font-medium text-[#222222]">
-                                {review.reviewerName || "Guest"}
-                              </span>
-                              <span className="text-zinc-400">·</span>
-                              <span className="text-zinc-500">
-                                {formatDateLabel(review.createdAt)}
-                              </span>
-                            </div>
+              <div className="mt-5 grid gap-4 md:grid-cols-2">
+                <div className="rounded-[16px] border border-[#ebebeb] bg-[#f7f7f7] p-5">
+                  <div className="flex items-center gap-2 text-sm font-medium text-[#222222]">
+                    <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                    Identity
+                  </div>
+                  <p className="mt-3 text-sm leading-6 text-zinc-600">
+                    {profile.host.identityVerified !== false
+                      ? "Identity verification is marked as complete."
+                      : "Identity verification is not marked as complete yet."}
+                  </p>
+                </div>
 
-                            <div className="mt-2 flex items-center gap-1 rounded-full bg-[#f7f7f7] px-3 py-1 text-sm font-medium text-[#222222]">
-                              {renderStars(review.rating)}
-                              <span className="ml-1 text-zinc-500">
-                                {ratingLabel(review.rating)}
-                              </span>
-                            </div>
+                <div className="rounded-[16px] border border-[#ebebeb] bg-[#f7f7f7] p-5">
+                  <div className="flex items-center gap-2 text-sm font-medium text-[#222222]">
+                    <Globe className="h-4 w-4 text-[#ff385c]" />
+                    Community
+                  </div>
+                  <p className="mt-3 text-sm leading-6 text-zinc-600">
+                    {aboutText}
+                  </p>
+                </div>
+              </div>
+            </section>
 
-                            <p className="mt-3 text-sm leading-6 text-zinc-700">
-                              {review.comment || "This guest left a rating without written comments."}
-                            </p>
+            <section className="border-b border-[#ebebeb] pb-8">
+              <SectionHeading
+                eyebrow="Reviews"
+                title="Guest feedback"
+                subtitle="Written reviews and ratings from past stays."
+              />
 
-                            {review.listingId ? (
-                              <Link
-                                href={listingHref(review.listingId)}
-                                className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-[#222222] underline underline-offset-4 transition hover:text-[#ff385c]"
-                              >
-                                {review.listingTitle || "View listing"}
-                                <ChevronRight className="h-4 w-4" />
-                              </Link>
-                            ) : null}
+              {reviews.length > 0 ? (
+                <div className="mt-5 grid grid-cols-1 gap-4 xl:grid-cols-2">
+                  {reviews.map((review, index) => (
+                    <article
+                      key={
+                        review.id ??
+                        review.listingId ??
+                        review.createdAt ??
+                        review.comment ??
+                        `review-${index}`
+                      }
+                      className="rounded-[16px] border border-[#ebebeb] bg-white p-5"
+                    >
+                      <div className="flex items-start gap-4">
+                        {review.reviewerAvatarUrl ? (
+                          <Image
+                            src={review.reviewerAvatarUrl}
+                            alt={review.reviewerName ?? "Reviewer"}
+                            width={48}
+                            height={48}
+                            unoptimized
+                            className="h-12 w-12 rounded-full object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[#222222] text-sm font-semibold text-white">
+                            {initials(review.reviewerName)}
                           </div>
-                        </div>
-                      </article>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="mt-5 rounded-[16px] border border-dashed border-[#dddddd] bg-[#f7f7f7] px-6 py-10 text-center">
-                    <p className="text-base font-medium text-[#222222]">No reviews yet</p>
-                    <p className="mt-2 text-sm leading-6 text-zinc-500">
-                      Once ratings are available for this profile, they will appear here.
-                    </p>
-                  </div>
-                )}
-              </section>
+                        )}
 
-              <section className="pb-2">
-                <SectionHeading
-                  eyebrow="Listings"
-                  title="Places hosted by this user"
-                  subtitle="Active listings from the backend."
-                />
-
-                {listings.length > 0 ? (
-                  <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-                    {listings.map((listing, index) => (
-                      <article
-                        key={listing.id ?? listing.title ?? listing.city ?? `listing-${index}`}
-                        className="overflow-hidden rounded-[16px] border border-[#ebebeb] bg-white"
-                      >
-                        <div className="aspect-[4/3] bg-[#f7f7f7]">
-                          {listing.thumbnailUrl ? (
-                            <Image
-                              src={listing.thumbnailUrl}
-                              alt={listing.title ?? "Listing"}
-                              width={800}
-                              height={600}
-                              unoptimized
-                              className="h-full w-full object-cover"
-                            />
-                          ) : (
-                            <div className="flex h-full w-full items-center justify-center text-[#ff385c]">
-                              <Home className="h-8 w-8" />
-                            </div>
-                          )}
-                        </div>
-
-                        <div className="p-5">
-                          <div className="flex items-start justify-between gap-4">
-                            <div className="min-w-0">
-                              <h3 className="truncate text-base font-semibold text-[#222222]">
-                                {listing.title || "Untitled listing"}
-                              </h3>
-                              <p className="mt-1 text-sm text-zinc-500">
-                                {listing.city || "Location not set"}
-                              </p>
-                            </div>
-
-                            <div className="inline-flex items-center gap-1 rounded-full border border-[#ebebeb] px-3 py-1 text-xs font-medium text-[#222222]">
-                              <Star className="h-3.5 w-3.5 fill-current text-[#ff385c]" />
-                              {ratingLabel(parseRating(listing.avgRating))}
-                            </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2 text-sm">
+                            <span className="font-medium text-[#222222]">
+                              {review.reviewerName || "Guest"}
+                            </span>
+                            <span className="text-zinc-400">·</span>
+                            <span className="text-zinc-500">
+                              {formatDateLabel(review.createdAt)}
+                            </span>
                           </div>
 
-                          <p className="mt-4 line-clamp-2 text-sm leading-6 text-zinc-600">
-                            {listing.shortFeatures ||
-                              "Listing details will appear once the backend provides features and amenities."}
+                          <div className="mt-2 flex items-center gap-1 rounded-full bg-[#f7f7f7] px-3 py-1 text-sm font-medium text-[#222222]">
+                            {renderStars(review.rating)}
+                            <span className="ml-1 text-zinc-500">
+                              {ratingLabel(review.rating)}
+                            </span>
+                          </div>
+
+                          <p className="mt-3 text-sm leading-6 text-zinc-700">
+                            {review.comment ||
+                              "This guest left a rating without written comments."}
                           </p>
 
-                          <div className="mt-4 flex items-center justify-between text-sm text-zinc-500">
-                            <span>{formatNumber(parseRating(listing.reviewCount))} reviews</span>
-                              <Link
-                                href={`/rooms/${listing.id}`}
-                                className="inline-flex items-center gap-1 font-medium text-[#222222] underline-offset-4 transition hover:text-[#ff385c] hover:underline"
-                              >
-                                View listing
-                                <ChevronRight className="h-4 w-4" />
-                              </Link>
+                          {review.listingId ? (
+                            <Link
+                              href={listingHref(review.listingId)}
+                              className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-[#222222] underline underline-offset-4 transition hover:text-[#ff385c]"
+                            >
+                              {review.listingTitle || "View listing"}
+                              <ChevronRight className="h-4 w-4" />
+                            </Link>
+                          ) : null}
+                        </div>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              ) : (
+                <div className="mt-5 rounded-[16px] border border-dashed border-[#dddddd] bg-[#f7f7f7] px-6 py-10 text-center">
+                  <p className="text-base font-medium text-[#222222]">
+                    No reviews yet
+                  </p>
+                  <p className="mt-2 text-sm leading-6 text-zinc-500">
+                    Once ratings are available for this profile, they will
+                    appear here.
+                  </p>
+                </div>
+              )}
+            </section>
+
+            <section className="pb-2">
+              <SectionHeading
+                eyebrow="Listings"
+                title="Places hosted by this user"
+                subtitle="Active listings from the backend."
+              />
+
+              {listings.length > 0 ? (
+                <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                  {listings.map((listing, index) => (
+                    <article
+                      key={
+                        listing.id ??
+                        listing.title ??
+                        listing.city ??
+                        `listing-${index}`
+                      }
+                      className="overflow-hidden rounded-[16px] border border-[#ebebeb] bg-white"
+                    >
+                      <div className="aspect-[4/3] bg-[#f7f7f7]">
+                        {listing.thumbnailUrl ? (
+                          <Image
+                            src={listing.thumbnailUrl}
+                            alt={listing.title ?? "Listing"}
+                            width={800}
+                            height={600}
+                            unoptimized
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-full w-full items-center justify-center text-[#ff385c]">
+                            <Home className="h-8 w-8" />
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="p-5">
+                        <div className="flex items-start justify-between gap-4">
+                          <div className="min-w-0">
+                            <h3 className="truncate text-base font-semibold text-[#222222]">
+                              {listing.title || "Untitled listing"}
+                            </h3>
+                            <p className="mt-1 text-sm text-zinc-500">
+                              {listing.city || "Location not set"}
+                            </p>
+                          </div>
+
+                          <div className="inline-flex items-center gap-1 rounded-full border border-[#ebebeb] px-3 py-1 text-xs font-medium text-[#222222]">
+                            <Star className="h-3.5 w-3.5 fill-current text-[#ff385c]" />
+                            {ratingLabel(parseRating(listing.avgRating))}
                           </div>
                         </div>
-                      </article>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="mt-5 rounded-[16px] border border-dashed border-[#dddddd] bg-[#f7f7f7] px-6 py-10 text-center">
-                    <p className="text-base font-medium text-[#222222]">No listings yet</p>
-                    <p className="mt-2 text-sm leading-6 text-zinc-500">
-                      This profile has no active listings published at the moment.
-                    </p>
-                  </div>
-                )}
-              </section>
+
+                        <p className="mt-4 line-clamp-2 text-sm leading-6 text-zinc-600">
+                          {listing.shortFeatures ||
+                            "Listing details will appear once the backend provides features and amenities."}
+                        </p>
+
+                        <div className="mt-4 flex items-center justify-between text-sm text-zinc-500">
+                          <span>
+                            {formatNumber(parseRating(listing.reviewCount))}{" "}
+                            reviews
+                          </span>
+                          <Link
+                            href={`/rooms/${listing.id}`}
+                            className="inline-flex items-center gap-1 font-medium text-[#222222] underline-offset-4 transition hover:text-[#ff385c] hover:underline"
+                          >
+                            View listing
+                            <ChevronRight className="h-4 w-4" />
+                          </Link>
+                        </div>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              ) : (
+                <div className="mt-5 rounded-[16px] border border-dashed border-[#dddddd] bg-[#f7f7f7] px-6 py-10 text-center">
+                  <p className="text-base font-medium text-[#222222]">
+                    No listings yet
+                  </p>
+                  <p className="mt-2 text-sm leading-6 text-zinc-500">
+                    This profile has no active listings published at the moment.
+                  </p>
+                </div>
+              )}
+            </section>
           </div>
         </div>
       </main>

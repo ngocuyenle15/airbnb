@@ -1,7 +1,9 @@
 package com.userservice.entity;
 
 import jakarta.persistence.*;
-import lombok.Data;
+import lombok.Getter;
+import lombok.Setter;
+import lombok.ToString;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
@@ -11,7 +13,9 @@ import java.util.UUID;
 
 //fectType.lazy: Mình sử dụng LAZY để tránh việc mỗi khi load User là Hibernate tự động kéo theo tất cả địa chỉ, preferences... gây chậm hệ thống (vấn đề N+1).
 @Entity
-@Data
+@Getter
+@Setter
+@ToString
 @Table(name = "host_profiles", indexes = {
     @Index(name = "idx_host_profiles_user", columnList = "user_id"),
     @Index(name = "idx_host_profiles_superhost", columnList = "is_superhost")
@@ -23,6 +27,7 @@ public class HostProfile {
 
   @OneToOne(fetch = FetchType.LAZY)
   @JoinColumn(name = "user_id", unique = true)
+  @ToString.Exclude
   private User user;
 
   private Boolean isSuperhost = false;

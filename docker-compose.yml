@@ -1,0 +1,200 @@
+# Whole system on one machine (local development / demo).
+#   cp .env.example .env   # fill in values
+#   docker compose up -d --build
+# Gateway: http://localhost:8888  Keycloak: http://localhost:8080  Eureka: http://localhost:8761
+# Every port is bound to 127.0.0.1 only. Secrets come from .env (no defaults here).
+
+x-service: &service
+  build:
+    context: .
+    dockerfile: Dockerfile
+  restart: unless-stopped
+  depends_on:
+    discovery-service:
+      condition: service_healthy
+  environment: &service-env
+    EUREKA_DEFAULT_ZONE: http://${EUREKA_USERNAME:?}:${EUREKA_PASSWORD:?}@discovery-service:8761/eureka/
+    KEYCLOAK_ISSUER_URI: http://localhost:8080/realms/airbnb
+    KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/airbnb/protocol/openid-connect/certs
+    IDP_URL: http://keycloak:8080
+    KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    SPRING_JPA_HIBERNATE_DDL_AUTO: update
+
+services:
+  postgres:
+    image: postgres:17.2-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${LOCAL_POSTGRES_ADMIN_PASSWORD:?set in .env}
+      LOCAL_DB_PASSWORD: ${LOCAL_DB_PASSWORD:?set in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./infrastructure/postgres/init-databases.sh:/docker-entrypoint-initdb.d/init-databases.sh:ro
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      retries: 20
+
+  mongo:
+    image: mongo:7.0.16
+    restart: unless-stopped
+    volumes:
+      - mongo-data:/data/db
+    ports:
+      - "127.0.0.1:27017:27017"
+
+  kafka:
+    image: apache/kafka:4.2.0
+    restart: unless-stopped
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      # INTERNAL for containers, EXTERNAL for services started on the host (run-local.sh).
+      KAFKA_LISTENERS: INTERNAL://:9092,EXTERNAL://:29092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_NUM_PARTITIONS: 3
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    ports:
+      - "127.0.0.1:29092:29092"
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.5.5
+    restart: unless-stopped
+    command: ["start-dev", "--import-realm"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME:?}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?}
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak_db
+      KC_DB_USERNAME: keycloak_svc
+      KC_DB_PASSWORD: ${LOCAL_DB_PASSWORD:?}
+      KC_HOSTNAME: http://localhost:8080
+      USER_SERVICE_IDP_CLIENT_SECRET: ${USER_SERVICE_IDP_CLIENT_SECRET:?}
+      PAYMENT_SERVICE_IDP_CLIENT_SECRET: ${PAYMENT_SERVICE_IDP_CLIENT_SECRET:?}
+      BOOKING_SERVICE_IDP_CLIENT_SECRET: ${BOOKING_SERVICE_IDP_CLIENT_SECRET:?}
+    volumes:
+      - ./infrastructure/keycloak/realms/airbnb-realm.json:/opt/keycloak/data/import/airbnb-realm.json:ro
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  discovery-service:
+    build:
+      context: .
+      args: { SERVICE: discovery-service }
+    restart: unless-stopped
+    environment:
+      EUREKA_USERNAME: ${EUREKA_USERNAME:?}
+      EUREKA_PASSWORD: ${EUREKA_PASSWORD:?}
+    ports:
+      - "127.0.0.1:8761:8761"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8761/actuator/health | grep -q UP"]
+      interval: 10s
+      retries: 30
+
+  user-service:
+    <<: *service
+    build: { context: ., args: { SERVICE: user-service } }
+    environment:
+      <<: *service-env
+      USER_DB_URL: jdbc:postgresql://postgres:5432/user_db
+      USER_DB_USERNAME: user_svc
+      USER_DB_PASSWORD: ${LOCAL_DB_PASSWORD:?}
+      USER_SERVICE_IDP_CLIENT_SECRET: ${USER_SERVICE_IDP_CLIENT_SECRET:?}
+      CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:?}
+      CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:?}
+      CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:?}
+      HOST_PAYOUT_ENCRYPTION_KEY: ${HOST_PAYOUT_ENCRYPTION_KEY:?}
+
+  listing-service:
+    <<: *service
+    build: { context: ., args: { SERVICE: listing-service } }
+    environment:
+      <<: *service-env
+      LISTING_DB_URL: jdbc:postgresql://postgres:5432/listing_db
+      LISTING_DB_USERNAME: listing_svc
+      LISTING_DB_PASSWORD: ${LOCAL_DB_PASSWORD:?}
+
+  rating-service:
+    <<: *service
+    build: { context: ., args: { SERVICE: rating-service } }
+    environment:
+      <<: *service-env
+      # Own database (review: rating-service used listing_db of listing-service).
+      RATING_DB_URL: jdbc:postgresql://postgres:5432/rating_db
+      RATING_DB_USERNAME: rating_svc
+      RATING_DB_PASSWORD: ${LOCAL_DB_PASSWORD:?}
+
+  wishlist-service:
+    <<: *service
+    build: { context: ., args: { SERVICE: wishlist-service } }
+    environment:
+      <<: *service-env
+      WISHLIST_DB_URL: jdbc:postgresql://postgres:5432/wishlist_db
+      WISHLIST_DB_USERNAME: wishlist_svc
+      WISHLIST_DB_PASSWORD: ${LOCAL_DB_PASSWORD:?}
+
+  booking-service:
+    <<: *service
+    build: { context: ., args: { SERVICE: booking-service } }
+    environment:
+      <<: *service-env
+      BOOKING_DB_URL: jdbc:postgresql://postgres:5432/booking_db
+      BOOKING_DB_USERNAME: booking_svc
+      BOOKING_DB_PASSWORD: ${LOCAL_DB_PASSWORD:?}
+      BOOKING_SERVICE_IDP_CLIENT_SECRET: ${BOOKING_SERVICE_IDP_CLIENT_SECRET:?}
+
+  payment-service:
+    <<: *service
+    build: { context: ., args: { SERVICE: payment-service } }
+    environment:
+      <<: *service-env
+      PAYMENT_DB_URL: jdbc:postgresql://postgres:5432/payment_db
+      PAYMENT_DB_USERNAME: payment_svc
+      PAYMENT_DB_PASSWORD: ${LOCAL_DB_PASSWORD:?}
+      PAYMENT_SERVICE_IDP_CLIENT_SECRET: ${PAYMENT_SERVICE_IDP_CLIENT_SECRET:?}
+      VNPAY_TMN_CODE: ${VNPAY_TMN_CODE:?}
+      VNPAY_HASH_SECRET: ${VNPAY_HASH_SECRET:?}
+
+  activity-service:
+    <<: *service
+    build: { context: ., args: { SERVICE: activity-service } }
+    environment:
+      <<: *service-env
+      ACTIVITY_DB_URL: jdbc:postgresql://postgres:5432/activity_db
+      ACTIVITY_DB_USERNAME: activity_svc
+      ACTIVITY_DB_PASSWORD: ${LOCAL_DB_PASSWORD:?}
+
+  notification-service:
+    <<: *service
+    build: { context: ., args: { SERVICE: notification-service } }
+    environment:
+      <<: *service-env
+      NOTIFICATION_MONGODB_URI: mongodb://mongo:27017/notification_db
+      MAIL_USERNAME: ${MAIL_USERNAME:?}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:?}
+
+  api-gateway:
+    <<: *service
+    build: { context: ., args: { SERVICE: api-gateway } }
+    ports:
+      - "127.0.0.1:8888:8888"
+
+volumes:
+  postgres-data:
+  mongo-data:
+  kafka-data:

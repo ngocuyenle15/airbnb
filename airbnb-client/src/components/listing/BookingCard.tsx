@@ -13,8 +13,8 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { formatPrice } from "@/contants";
-import GuestSelector, {GuestCounts} from "@/components/booking/GuestSelector";
-import {useRouter} from "next/navigation";
+import GuestSelector, { GuestCounts } from "@/components/booking/GuestSelector";
+import { useRouter } from "next/navigation";
 
 interface PricingProps {
   basePrice: number;
@@ -41,9 +41,9 @@ interface BookingFormProps {
 }
 
 export function BookingCard({
-    roomId,
-    maxGuests,
-    petsAllowed,
+  roomId,
+  maxGuests,
+  petsAllowed,
   unavailableDates = [],
   availabilityReady = false,
   availabilityThrough,
@@ -65,9 +65,8 @@ export function BookingCard({
 
   const router = useRouter();
 
-  const nightCount = date?.from && date?.to
-    ? differenceInDays(date.to, date.from)
-    : 0;
+  const nightCount =
+    date?.from && date?.to ? differenceInDays(date.to, date.from) : 0;
 
   const subtotal = pricing.basePrice * (nightCount || 1);
   const serviceFee = (subtotal * pricing.serviceFeePercentage) / 100;
@@ -114,29 +113,41 @@ export function BookingCard({
             </span>
           </div>
         ) : (
-          <div className="text-sm font-medium text-zinc-500">No reviews yet</div>
+          <div className="text-sm font-medium text-zinc-500">
+            No reviews yet
+          </div>
         )}
       </div>
 
       <div className="mt-4 overflow-hidden rounded-[18px] border border-[#dddddd]">
         <Popover>
           <PopoverTrigger asChild>
-            <button type="button" className="grid w-full grid-cols-2 divide-x divide-[#dddddd] text-left">
+            <button
+              type="button"
+              className="grid w-full grid-cols-2 divide-x divide-[#dddddd] text-left"
+            >
               <div className="p-3.5">
-                <span className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-400">Check-in</span>
+                <span className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-400">
+                  Check-in
+                </span>
                 <div className="mt-1 text-sm text-[#222222]">
                   {date?.from ? format(date.from, "MM/dd/yyyy") : "Add date"}
                 </div>
               </div>
               <div className="p-3.5">
-                <span className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-400">Checkout</span>
+                <span className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-400">
+                  Checkout
+                </span>
                 <div className="mt-1 text-sm text-[#222222]">
                   {date?.to ? format(date.to, "MM/dd/yyyy") : "Add date"}
                 </div>
               </div>
             </button>
           </PopoverTrigger>
-          <PopoverContent className="w-auto rounded-[18px] border-[#dddddd] p-0 shadow-[0_24px_60px_rgba(0,0,0,0.18)]" align="end">
+          <PopoverContent
+            className="w-auto rounded-[18px] border-[#dddddd] p-0 shadow-[0_24px_60px_rgba(0,0,0,0.18)]"
+            align="end"
+          >
             <Calendar
               initialFocus
               mode="range"
@@ -159,10 +170,10 @@ export function BookingCard({
           </PopoverContent>
         </Popover>
         <GuestSelector
-            value={guests}
-            onChange={setGuests}
-            maxGuests={maxGuests}
-            petsAllowed={petsAllowed}
+          value={guests}
+          onChange={setGuests}
+          maxGuests={maxGuests}
+          petsAllowed={petsAllowed}
         />
       </div>
 

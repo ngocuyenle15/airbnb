@@ -2,7 +2,7 @@ package com.paymentservice.service;
 
 import com.paymentservice.config.VnpayConfig;
 import com.paymentservice.exception.BusinessException;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
@@ -10,20 +10,39 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
 
 @Service
-@RequiredArgsConstructor
 public class VnpayService {
     private static final DateTimeFormatter VNPAY_TIME = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
-    private static final ZoneId VNPAY_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+    /** VNPAY interprets every vnp_*Date field as GMT+7 wall-clock time. */
+    public static final ZoneId VNPAY_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
 
     private final VnpayConfig config;
+    /**
+     * Source of "now". Its zone is also the zone in which this application's {@link LocalDateTime}
+     * values (payment.expiresAt, providerCreatedAt, booking hold expiry) are expressed, i.e. the JVM
+     * default zone in production. Every timestamp sent to VNPAY is converted from that zone to
+     * {@link #VNPAY_ZONE}, so a server running in UTC no longer sends dates that are 7 hours off (P-TZ).
+     */
+    private final Clock clock;
+
+    @Autowired
+    public VnpayService(VnpayConfig config, Clock clock) {
+        this.config = config;
+        this.clock = clock;
+    }
+
+    public VnpayService(VnpayConfig config) {
+        this(config, Clock.systemDefaultZone());
+    }
 
     public String createPaymentUrl(String transactionRef, long amount, String orderInfo,
                                    String ipAddress, LocalDateTime expiresAt) {
@@ -32,7 +51,6 @@ public class VnpayService {
             throw BusinessException.unprocessable("VNPAY payment amount must be at least 5,000 VND");
         }
         TreeMap<String, String> params = new TreeMap<>();
-        LocalDateTime now = LocalDateTime.now(VNPAY_ZONE);
         params.put("vnp_Version", config.getVersion());
         params.put("vnp_Command", "pay");
         params.put("vnp_TmnCode", config.getTmnCode());
@@ -44,8 +62,8 @@ public class VnpayService {
         params.put("vnp_Locale", "vn");
         params.put("vnp_ReturnUrl", config.getReturnUrl());
         params.put("vnp_IpAddr", normalizeIp(ipAddress));
-        params.put("vnp_CreateDate", VNPAY_TIME.format(now));
-        params.put("vnp_ExpireDate", VNPAY_TIME.format(expiresAt));
+        params.put("vnp_CreateDate", vnpayNow());
+        params.put("vnp_ExpireDate", toVnpayTime(expiresAt));
 
         String query = canonicalQuery(params);
         return config.getPayUrl() + "?" + query + "&vnp_SecureHash=" + hmacSha512(query);
@@ -74,8 +92,17 @@ public class VnpayService {
                                              LocalDateTime originalTransactionDate,
                                              String createdBy, String ipAddress, String orderInfo) {
         requireConfigured();
-        String createDate = VNPAY_TIME.format(LocalDateTime.now(VNPAY_ZONE));
-        String transactionDate = VNPAY_TIME.format(originalTransactionDate);
+        return post(buildRefundBody(requestId, transactionType, transactionRef, amount,
+                providerTransactionId, originalTransactionDate, createdBy, ipAddress, orderInfo));
+    }
+
+    Map<String, Object> buildRefundBody(String requestId, String transactionType,
+                                        String transactionRef, long amount,
+                                        String providerTransactionId,
+                                        LocalDateTime originalTransactionDate,
+                                        String createdBy, String ipAddress, String orderInfo) {
+        String createDate = vnpayNow();
+        String transactionDate = toVnpayTime(originalTransactionDate);
         String providerId = providerTransactionId == null ? "" : providerTransactionId;
         String data = String.join("|", requestId, config.getVersion(), "refund", config.getTmnCode(),
                 transactionType, transactionRef, String.valueOf(Math.multiplyExact(amount, 100L)),
@@ -96,18 +123,20 @@ public class VnpayService {
         body.put("vnp_IpAddr", normalizeIp(ipAddress));
         body.put("vnp_OrderInfo", orderInfo);
         body.put("vnp_SecureHash", hmacSha512(data));
-        Map<?, ?> response = RestClient.create(config.getApiUrl()).post().body(body).retrieve().body(Map.class);
-        if (response == null) return Map.of();
-        return response.entrySet().stream().collect(Collectors.toMap(
-                entry -> String.valueOf(entry.getKey()), Map.Entry::getValue));
+        return body;
     }
 
     public Map<String, Object> queryTransaction(String requestId, String transactionRef,
                                                 LocalDateTime originalTransactionDate,
                                                 String ipAddress) {
         requireConfigured();
-        String createDate = VNPAY_TIME.format(LocalDateTime.now(VNPAY_ZONE));
-        String transactionDate = VNPAY_TIME.format(originalTransactionDate);
+        return post(buildQueryBody(requestId, transactionRef, originalTransactionDate, ipAddress));
+    }
+
+    Map<String, Object> buildQueryBody(String requestId, String transactionRef,
+                                       LocalDateTime originalTransactionDate, String ipAddress) {
+        String createDate = vnpayNow();
+        String transactionDate = toVnpayTime(originalTransactionDate);
         String orderInfo = "Query transaction " + transactionRef;
         String data = String.join("|", requestId, config.getVersion(), "querydr", config.getTmnCode(),
                 transactionRef, transactionDate, createDate, normalizeIp(ipAddress), orderInfo);
@@ -122,10 +151,24 @@ public class VnpayService {
         body.put("vnp_CreateDate", createDate);
         body.put("vnp_IpAddr", normalizeIp(ipAddress));
         body.put("vnp_SecureHash", hmacSha512(data));
+        return body;
+    }
+
+    private Map<String, Object> post(Map<String, Object> body) {
         Map<?, ?> response = RestClient.create(config.getApiUrl()).post().body(body).retrieve().body(Map.class);
         if (response == null) return Map.of();
         return response.entrySet().stream().collect(Collectors.toMap(
                 entry -> String.valueOf(entry.getKey()), Map.Entry::getValue));
+    }
+
+    /** Current instant formatted as VNPAY (GMT+7) wall-clock time. */
+    String vnpayNow() {
+        return VNPAY_TIME.format(ZonedDateTime.now(clock).withZoneSameInstant(VNPAY_ZONE));
+    }
+
+    /** Converts an application-local timestamp (expressed in the clock's zone) to VNPAY (GMT+7) time. */
+    String toVnpayTime(LocalDateTime applicationLocalTime) {
+        return VNPAY_TIME.format(applicationLocalTime.atZone(clock.getZone()).withZoneSameInstant(VNPAY_ZONE));
     }
 
     private String canonicalQuery(Map<String, String> params) {

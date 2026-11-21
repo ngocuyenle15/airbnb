@@ -379,7 +379,10 @@ export async function listAdminHostPayables(
   token: string | null,
 ): Promise<ApiResponse<AdminHostPayable[]>> {
   return unwrap(
-    await apiClient.get(`${prefix}/payments/admin/host-payables`, authConfig(token)),
+    await apiClient.get(
+      `${prefix}/payments/admin/host-payables`,
+      authConfig(token),
+    ),
   );
 }
 
@@ -572,4 +575,3 @@ export async function unsuspendAdminListing(
     ),
   );
 }
-

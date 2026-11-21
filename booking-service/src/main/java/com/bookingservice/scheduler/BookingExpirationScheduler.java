@@ -11,6 +11,23 @@ import org.springframework.stereotype.Component;
 @Slf4j
 public class BookingExpirationScheduler {
     private final BookingService bookingService;
+    private final com.bookingservice.service.RefundOutboxService refundOutboxService;
+
+    @Scheduled(fixedDelayString = "${booking.refund-outbox-delay-ms:30000}")
+    public void sendPendingRefunds() {
+        int sent = refundOutboxService.sendDue(java.time.LocalDateTime.now());
+        if (sent > 0) {
+            log.info("Sent {} refunds from outbox", sent);
+        }
+    }
+
+    @Scheduled(fixedDelayString = "${booking.lifecycle-scheduler-delay-ms:300000}")
+    public void advanceStayLifecycle() {
+        int changed = bookingService.advanceStayLifecycle(java.time.LocalDateTime.now(BookingService.BUSINESS_ZONE));
+        if (changed > 0) {
+            log.info("Advanced stay lifecycle for {} bookings", changed);
+        }
+    }
 
     @Scheduled(fixedDelayString = "${booking.expiration-scheduler-delay-ms:60000}")
     public void expirePendingBookings() {
