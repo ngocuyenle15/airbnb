@@ -390,7 +390,13 @@ public class UserService {
               .build();
 
       byte[] payload = objectMapper.writeValueAsBytes(event);
-      kafkaTemplate.send("user.notification.email", payload);
+      java.util.concurrent.CompletableFuture.runAsync(() -> {
+        try {
+          kafkaTemplate.send("user.notification.email", payload);
+        } catch (RuntimeException ex) {
+          log.warn("Kafka unavailable, skipping welcome email event for user {}", userId);
+        }
+      });
 
       return toUserProfileResponse(profile);
     } catch (RuntimeException registrationFailure) {

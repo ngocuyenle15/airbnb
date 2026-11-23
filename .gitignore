@@ -69,6 +69,7 @@ coverage/
 **/.env.*
 !.env.example
 !**/.env.example
+**/set-env.sh
 
 # Ignore local generated files
 *.orig

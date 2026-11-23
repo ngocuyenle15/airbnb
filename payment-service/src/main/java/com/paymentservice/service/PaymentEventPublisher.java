@@ -41,12 +41,14 @@ public class PaymentEventPublisher {
     }
 
     private void sendSafely(String topic, String key, Object event) {
-        try {
-            kafkaTemplate.send(topic, key, event)
-                    .whenComplete((result, ex) -> logSendResult(topic, key, ex));
-        } catch (RuntimeException ex) {
-            log.warn("Failed to enqueue payment event topic={} key={}", topic, key, ex);
-        }
+        java.util.concurrent.CompletableFuture.runAsync(() -> {
+            try {
+                kafkaTemplate.send(topic, key, event)
+                        .whenComplete((result, ex) -> logSendResult(topic, key, ex));
+            } catch (RuntimeException ex) {
+                log.warn("Failed to enqueue payment event topic={} key={}", topic, key, ex);
+            }
+        });
     }
 
     private void logSendResult(String topic, String key, Throwable ex) {

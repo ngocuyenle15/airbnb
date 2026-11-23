@@ -7,6 +7,7 @@ import com.bookingservice.dto.request.ListingUnsuspensionRequest;
 import com.bookingservice.dto.response.ListingPriceQuoteResponse;
 import com.bookingservice.dto.response.ListingResponse;
 import org.springframework.cloud.openfeign.FeignClient;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -22,8 +23,8 @@ public interface ListingClient {
     ListingPriceQuoteResponse getPriceQuote(
             @RequestHeader("Authorization") String token,
             @PathVariable("listingId") UUID listingId,
-            @RequestParam("checkIn") java.time.LocalDate checkIn,
-            @RequestParam("checkOut") java.time.LocalDate checkOut);
+            @RequestParam("checkIn") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) java.time.LocalDate checkIn,
+            @RequestParam("checkOut") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) java.time.LocalDate checkOut);
 
     @PostMapping("/batch")
     ApiResponse<List<ListingResponse>> getListingsByIds(

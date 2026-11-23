@@ -67,17 +67,19 @@ public class NotificationEventPublisher {
                 Instant.now()
         );
 
-        try {
-            kafkaTemplate.send(notificationsTopic, eventType + ":" + (recipientId != null ? recipientId : recipientRole), event)
-                    .whenComplete((result, ex) -> {
-                        if (ex != null) {
-                            log.warn("Failed to publish notification eventType={} recipientId={} role={}",
-                                    eventType, recipientId, recipientRole, ex);
-                        }
-                    });
-        } catch (RuntimeException ex) {
-            log.warn("Failed to enqueue notification eventType={} recipientId={} role={}",
-                    eventType, recipientId, recipientRole, ex);
-        }
+        java.util.concurrent.CompletableFuture.runAsync(() -> {
+            try {
+                kafkaTemplate.send(notificationsTopic, eventType + ":" + (recipientId != null ? recipientId : recipientRole), event)
+                        .whenComplete((result, ex) -> {
+                            if (ex != null) {
+                                log.warn("Failed to publish notification eventType={} recipientId={} role={}",
+                                        eventType, recipientId, recipientRole, ex);
+                            }
+                        });
+            } catch (RuntimeException ex) {
+                log.warn("Failed to enqueue notification eventType={} recipientId={} role={}",
+                        eventType, recipientId, recipientRole, ex);
+            }
+        });
     }
 }
