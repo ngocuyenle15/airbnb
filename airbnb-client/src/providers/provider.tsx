@@ -2,8 +2,9 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import type React from "react";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { Provider, useDispatch, useSelector } from "react-redux";
+import { toast } from "sonner";
 import { AuthSessionHandler } from "@/components/auth/auth-session-handler";
 import { selectIsAuthenticated } from "@/features/auth/authSelectors";
 import {
@@ -11,9 +12,10 @@ import {
   hydrateAuthFromStorage,
   restoreSessionThunk,
 } from "@/features/auth/authSlice";
-import { AUTH_SESSION_EXPIRED_EVENT } from "@/lib/auth-session";
 import { authStorage } from "@/lib/auth-storage";
 import { hasRealmRole, isJwtExpired } from "@/lib/jwt";
+import { safeNextPath } from "@/lib/route-access";
+import { syncServerSession } from "@/lib/server-session";
 import type { AppDispatch, RootState } from "@/store";
 import { store } from "@/store";
 
@@ -28,9 +30,10 @@ function AuthInitializer() {
   const pathname = usePathname();
   const router = useRouter();
   const isAuthenticated = useSelector(selectIsAuthenticated);
+  // The access token lives only in memory and every change is mirrored into Redux
+  // (auth-token-refreshed -> hydrateAuthFromStorage), so Redux is the single source of truth.
   const token = useSelector((state: RootState) => state.auth.token);
-  const [storageToken, setStorageToken] = useState<string | null>(null);
-  const effectiveToken = token ?? (isAuthenticated ? storageToken : null);
+  const effectiveToken = isAuthenticated ? token : null;
   const hasValidToken = Boolean(
     effectiveToken && !isJwtExpired(effectiveToken),
   );
@@ -60,23 +63,6 @@ function AuthInitializer() {
   }, [dispatch]);
 
   useEffect(() => {
-    const syncStorageToken = () => {
-      setStorageToken(authStorage.getAccessToken());
-    };
-    const clearStorageToken = () => {
-      setStorageToken(null);
-    };
-
-    syncStorageToken();
-    window.addEventListener("auth-token-refreshed", syncStorageToken);
-    window.addEventListener(AUTH_SESSION_EXPIRED_EVENT, clearStorageToken);
-    return () => {
-      window.removeEventListener("auth-token-refreshed", syncStorageToken);
-      window.removeEventListener(AUTH_SESSION_EXPIRED_EVENT, clearStorageToken);
-    };
-  }, []);
-
-  useEffect(() => {
     if (isAuthenticated && token && !isJwtExpired(token)) {
       // Đồng bộ user profile theo token hiện tại. Cố ý tách khỏi interceptor:
       // refresh token là concern recover network request, còn /me là concern
@@ -89,11 +75,39 @@ function AuthInitializer() {
     }
   }, [dispatch, isAuthenticated, token]);
 
+  // Mirror every new access token into the frontend-domain gating cookie used by src/proxy.ts.
   useEffect(() => {
-    if (!hasValidToken) return;
+    if (hasValidToken && effectiveToken) {
+      void syncServerSession(effectiveToken);
+    }
+  }, [effectiveToken, hasValidToken]);
+
+  useEffect(() => {
+    if (!hasValidToken || !effectiveToken) return;
 
     if (pathname === "/login" || pathname === "/register") {
-      router.replace(hasAdminRole(effectiveToken) ? "/admin" : "/");
+      // The proxy sends signed-out visitors of /admin or /host here with ?next=. Go back there
+      // only after the gating cookie is set, otherwise the proxy would bounce them to /login.
+      const next = safeNextPath(
+        new URLSearchParams(window.location.search).get("next"),
+      );
+      let cancelled = false;
+      void syncServerSession(effectiveToken).then((synced) => {
+        if (cancelled) return;
+        if (!synced) {
+          // Without the gating cookie the proxy would send /admin or /host straight back here,
+          // looping forever. Land on the public home page instead.
+          toast.error(
+            "Signed in, but the protected area could not be opened. Please try again later.",
+          );
+          router.replace("/");
+          return;
+        }
+        router.replace(next ?? (hasAdminRole(effectiveToken) ? "/admin" : "/"));
+      });
+      return () => {
+        cancelled = true;
+      };
     }
   }, [effectiveToken, hasValidToken, pathname, router]);
 

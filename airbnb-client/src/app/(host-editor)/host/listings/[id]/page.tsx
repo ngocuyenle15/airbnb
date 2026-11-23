@@ -28,14 +28,17 @@ import {
   Wifi,
   X,
 } from "lucide-react";
+import { isAxiosError } from "axios";
+import { format } from "date-fns";
 import Image from "next/image";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import {
   type ElementType,
   type FormEvent,
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { useSelector } from "react-redux";
@@ -44,6 +47,7 @@ import {
   type AvailabilityPayload,
   type HouseRulesPayload,
   type ListingAccessInfoPayload,
+  type ListingAccessInfoResponse,
   type ListingMutationPayload,
   type ListingPhotoResponse,
   type ListingPricingPayload,
@@ -58,7 +62,14 @@ import AmenityPicker from "@/components/listing/AmenityPicker";
 import LocationPickerMap from "@/components/listing/LocationPickerMap";
 import { formatPrice } from "@/contants";
 import { CANCELLATION_POLICY_DETAILS } from "@/lib/cancellation-policy";
-import { hasRealmRole } from "@/lib/jwt";
+import { hasRealmRole, parseJwt } from "@/lib/jwt";
+import {
+  describePhotoFailures,
+  PHOTO_ACCEPT,
+  type PhotoRejection,
+  splitValidPhotos,
+} from "@/lib/photo-upload";
+import { buildPricingPayload } from "@/lib/listing-pricing";
 import type { RootState } from "@/store";
 
 type PanelKey =
@@ -117,14 +128,54 @@ const houseRuleOptions = [
   { field: "childrenAllowed", label: "Children allowed" },
 ] as const;
 
+const SETUP_STEP_HINTS: Record<
+  string,
+  { label: string; hint: string; panel: PanelKey | null }
+> = {
+  amenities: {
+    label: "Amenities",
+    hint: "Choose your amenities and save, then activate the listing.",
+    panel: "amenities",
+  },
+  pricing: {
+    label: "Pricing",
+    hint: "Set a nightly price and save, then activate the listing.",
+    panel: "pricing",
+  },
+  photos: {
+    label: "Photos",
+    hint: "Add at least one photo, then activate the listing.",
+    panel: "photos",
+  },
+  rules: {
+    label: "House rules",
+    hint: "Save your check-in times and house rules, then activate the listing.",
+    panel: "rules",
+  },
+  activate: {
+    label: "Activation",
+    hint: "Everything was saved; use Activate to publish the listing.",
+    panel: null,
+  },
+  unknown: {
+    label: "a setup step",
+    hint: "Review each section, then activate the listing.",
+    panel: null,
+  },
+};
+
+// Tabs for screens below lg, where the aside navigation is hidden. Mirrors the aside entries;
+// the legacy "details" panel is not listed because it renders inside a hidden block.
 const panels: Array<{ key: PanelKey; label: string; icon: ElementType }> = [
-  { key: "details", label: "Listing editor", icon: Pencil },
   { key: "photos", label: "Photo tour", icon: Camera },
-  { key: "amenities", label: "Amenities", icon: Sparkles },
+  { key: "title", label: "Title", icon: Pencil },
+  { key: "property", label: "Property type", icon: Home },
   { key: "pricing", label: "Pricing", icon: CircleDollarSign },
+  { key: "availability", label: "Availability", icon: CalendarDays },
+  { key: "amenities", label: "Amenities", icon: Sparkles },
+  { key: "location", label: "Location", icon: MapPin },
   { key: "rules", label: "House rules", icon: ShieldCheck },
   { key: "access", label: "Access info", icon: KeyRound },
-  { key: "availability", label: "Availability", icon: CalendarDays },
 ];
 
 const fallbackPreview =
@@ -173,11 +224,12 @@ function getApiErrorMessage(error: unknown, fallback: string) {
 }
 
 const defaultPricing: ListingPricingPayload = {
-  basePrice: 100,
-  currency: "USD",
+  // VNPAY settles VND only: a listing priced in USD could never be checked out.
+  basePrice: 500_000,
+  currency: "VND",
   cleaningFee: 0,
-  serviceFeePercentage: 5,
-  weekendPrice: 0,
+  // Empty = no weekend price (sent as 0, which the backend treats as unset).
+  weekendPrice: undefined,
   weeklyDiscount: 0,
   monthlyDiscount: 0,
 };
@@ -200,6 +252,20 @@ const defaultAccessInfo: ListingAccessInfoPayload = {
   keyPickupInstructions: "",
   checkInGuide: [],
 };
+
+function toAccessInfoForm(
+  info: ListingAccessInfoResponse | null | undefined,
+): ListingAccessInfoPayload {
+  return {
+    wifiPassword: info?.wifiPassword ?? "",
+    entryCode: info?.entryCode ?? "",
+    smartLockInstructions: info?.smartLockInstructions ?? "",
+    keyPickupInstructions: info?.keyPickupInstructions ?? "",
+    checkInGuide: [...(info?.checkInGuide ?? [])].sort(
+      (left, right) => (left.stepNumber ?? 0) - (right.stepNumber ?? 0),
+    ),
+  };
+}
 
 function toListingForm(listing: ListingResponse): ListingMutationPayload {
   return {
@@ -294,15 +360,18 @@ function Stepper({
 
 function SaveButton({
   loading,
+  disabled = false,
   children,
 }: {
   loading: boolean;
+  disabled?: boolean;
   children: React.ReactNode;
 }) {
   return (
     <button
       type="submit"
-      disabled={loading}
+      disabled={loading || disabled}
+      aria-busy={loading}
       className="inline-flex h-12 items-center justify-center gap-2 rounded-lg bg-[#ff385c] px-6 text-sm font-medium text-white transition hover:bg-[#e00b41] disabled:bg-[#ffd1da]"
     >
       {loading ? <Loader2 className="size-4 animate-spin" /> : null}
@@ -319,6 +388,14 @@ export default function EditListingPage() {
   const isHost = useMemo(() => !!token && hasRealmRole(token, "HOST"), [token]);
 
   const [activePanel, setActivePanel] = useState<PanelKey>("photos");
+  // Set by the create-listing flow when the listing exists but a later setup step failed.
+  const searchParams = useSearchParams();
+  const [setupIssueDismissed, setSetupIssueDismissed] = useState(false);
+  const setupIssue =
+    !setupIssueDismissed && searchParams.get("setup") === "incomplete"
+      ? (SETUP_STEP_HINTS[searchParams.get("failed") ?? ""] ??
+        SETUP_STEP_HINTS.unknown)
+      : null;
   const [listing, setListing] = useState<ListingResponse | null>(null);
   const [form, setForm] = useState<ListingMutationPayload | null>(null);
   const [pricing, setPricing] = useState<ListingPricingPayload>(defaultPricing);
@@ -332,14 +409,35 @@ export default function EditListingPage() {
   const [photos, setPhotos] = useState<ListingPhotoResponse[]>([]);
   const [photoUrl, setPhotoUrl] = useState("");
   const [availability, setAvailability] = useState<AvailabilityPayload>({
-    date: new Date().toISOString().slice(0, 10),
+    // Local calendar date: the UTC date is "yesterday" in Vietnam before 07:00.
+    date: format(new Date(), "yyyy-MM-dd"),
     isAvailable: true,
     minNights: 1,
     maxNights: 30,
   });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState("");
+  // One mutation at a time. The ref is checked synchronously, so a double click (or a second
+  // save started before React re-renders the disabled button) is ignored instead of sent twice.
+  const savingRef = useRef("");
+  const tryBeginSave = (key: string) => {
+    if (savingRef.current) return false;
+    savingRef.current = key;
+    setSaving(key);
+    return true;
+  };
+  const endSave = () => {
+    savingRef.current = "";
+    setSaving("");
+  };
+  // B2: access info is host-only and NOT part of the public listing payload, so it is loaded
+  // separately. Saving is blocked until it has loaded, otherwise the empty form would overwrite
+  // the stored wifi password, entry code and check-in guide.
+  const [accessInfoStatus, setAccessInfoStatus] = useState<
+    "loading" | "ready" | "error"
+  >("loading");
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const uploadLockRef = useRef(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadLabel, setUploadLabel] = useState("");
   const [error, setError] = useState("");
@@ -353,35 +451,99 @@ export default function EditListingPage() {
     [photos],
   );
 
+  // Each listing fetch takes a new sequence number; a response is applied only if it is still the
+  // latest, so an older (slower) response can never overwrite a newer one.
+  const loadSeqRef = useRef(0);
+
   const loadListing = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     setError("");
     try {
       const response = await listingAPI.getRoomById(listingId);
+      if (seq !== loadSeqRef.current) return;
       const nextListing = unwrapApiData(response.data);
       setListing(nextListing);
       setForm(toListingForm(nextListing));
       setPricing({ ...defaultPricing, ...nextListing.pricing });
       setRules({ ...defaultRules, ...nextListing.houseRules });
-      setAccessInfo({
-        ...defaultAccessInfo,
-        ...nextListing.accessInfo,
-        checkInGuide: nextListing.accessInfo?.checkInGuide ?? [],
-      });
+      // accessInfo is intentionally NOT set here: the public payload never contains it and this
+      // function re-runs after every save, which used to reset the access form to empty (B2).
       setSelectedAmenityNames(
         nextListing.amenities?.map((amenity) => amenity.name) ?? [],
       );
       setPhotos(nextListing.photos ?? []);
     } catch {
+      if (seq !== loadSeqRef.current) return;
       setError("Unable to load listing.");
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) setLoading(false);
     }
   }, [listingId]);
 
   useEffect(() => {
     void loadListing();
+    return () => {
+      loadSeqRef.current += 1;
+    };
   }, [loadListing]);
+
+  // Background refetch after a save whose API returns no data. It never toggles the full-page
+  // `loading` state and never touches `form`, so unsaved edits in other panels survive; `apply`
+  // updates only the state owned by the panel that was saved.
+  const refreshListingSilently = useCallback(
+    async (apply?: (nextListing: ListingResponse) => void) => {
+      const seq = ++loadSeqRef.current;
+      try {
+        const response = await listingAPI.getRoomById(listingId);
+        if (seq !== loadSeqRef.current) return;
+        const nextListing = unwrapApiData(response.data);
+        setListing(nextListing);
+        apply?.(nextListing);
+      } catch {
+        // The save itself succeeded; a failed background refresh only leaves slightly stale data.
+      }
+    },
+    [listingId],
+  );
+
+  // Keyed on the user (JWT sub), not the token string: a silent token refresh must not reload
+  // the access form and wipe what the host is typing. The latest token is read from a ref.
+  const tokenRef = useRef(token);
+  tokenRef.current = token;
+  const userSub = token ? (parseJwt(token)?.sub ?? null) : null;
+  const loadAccessInfo = useCallback(
+    async (signal?: AbortSignal) => {
+      const currentToken = tokenRef.current;
+      if (!userSub || !currentToken) return;
+      setAccessInfoStatus("loading");
+      try {
+        const response = await listingAPI.getAccessInfo(
+          currentToken,
+          listingId,
+        );
+        if (signal?.aborted) return;
+        setAccessInfo(toAccessInfoForm(unwrapApiData(response.data)));
+        setAccessInfoStatus("ready");
+      } catch (error: unknown) {
+        if (signal?.aborted) return;
+        if (isAxiosError(error) && error.response?.status === 404) {
+          // No access info stored yet: an empty form is the real state.
+          setAccessInfo(defaultAccessInfo);
+          setAccessInfoStatus("ready");
+          return;
+        }
+        setAccessInfoStatus("error");
+      }
+    },
+    [listingId, userSub],
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadAccessInfo(controller.signal);
+    return () => controller.abort();
+  }, [loadAccessInfo]);
 
   useEffect(() => {
     listingAPI
@@ -390,9 +552,26 @@ export default function EditListingPage() {
       .catch(() => setAmenities([]));
   }, []);
 
+  // One timer at a time: an older timer must not clear a newer message, and none may fire after
+  // unmount.
+  const successTimerRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (successTimerRef.current !== null) {
+        window.clearTimeout(successTimerRef.current);
+      }
+    },
+    [],
+  );
   const flashSuccess = (message: string) => {
     setSuccess(message);
-    window.setTimeout(() => setSuccess(""), 2500);
+    if (successTimerRef.current !== null) {
+      window.clearTimeout(successTimerRef.current);
+    }
+    successTimerRef.current = window.setTimeout(() => {
+      successTimerRef.current = null;
+      setSuccess("");
+    }, 2500);
   };
 
   const updateForm = <K extends keyof ListingMutationPayload>(
@@ -411,7 +590,7 @@ export default function EditListingPage() {
       return;
     }
 
-    setSaving("listing");
+    if (!tryBeginSave("listing")) return;
     setError("");
     try {
       const response = await listingAPI.updateListing(token, listingId, form);
@@ -422,7 +601,7 @@ export default function EditListingPage() {
     } catch (error: any) {
       setError(error?.response?.data?.message ?? "Unable to update listing.");
     } finally {
-      setSaving("");
+      endSave();
     }
   };
 
@@ -430,16 +609,32 @@ export default function EditListingPage() {
     event.preventDefault();
     if (!token) return;
 
-    setSaving("pricing");
+    // Sends only host-editable fields (`pricing` is seeded from the server response, which also
+    // carries the platform-owned serviceFeePercentage, B3) and validates them like the backend.
+    const built = buildPricingPayload(pricing);
+    if (!built.ok) {
+      setError(built.error);
+      return;
+    }
+
+    if (!tryBeginSave("pricing")) return;
     setError("");
     try {
-      await listingAPI.savePricing(token, listingId, pricing);
+      const response = await listingAPI.savePricing(
+        token,
+        listingId,
+        built.payload,
+      );
+      const savedPricing = unwrapApiData(response.data);
+      setPricing({ ...defaultPricing, ...savedPricing });
+      setListing((current) =>
+        current ? { ...current, pricing: savedPricing } : current,
+      );
       flashSuccess("Pricing saved.");
-      void loadListing();
     } catch (error: any) {
       setError(error?.response?.data?.message ?? "Unable to save pricing.");
     } finally {
-      setSaving("");
+      endSave();
     }
   };
 
@@ -447,27 +642,37 @@ export default function EditListingPage() {
     event.preventDefault();
     if (!token) return;
 
-    setSaving("rules");
+    if (!tryBeginSave("rules")) return;
     setError("");
     try {
-      await listingAPI.saveHouseRules(token, listingId, rules);
+      const response = await listingAPI.saveHouseRules(token, listingId, rules);
+      const savedRules = unwrapApiData(response.data);
+      setRules({ ...defaultRules, ...savedRules });
+      setListing((current) =>
+        current ? { ...current, houseRules: savedRules } : current,
+      );
       flashSuccess("House rules saved.");
-      void loadListing();
     } catch (error: any) {
       setError(error?.response?.data?.message ?? "Unable to save rules.");
     } finally {
-      setSaving("");
+      endSave();
     }
   };
 
   const handleSaveAccessInfo = async (event: FormEvent) => {
     event.preventDefault();
     if (!token) return;
+    if (accessInfoStatus !== "ready") {
+      setError(
+        "Access info has not loaded yet. Reload it before saving so existing details are not erased.",
+      );
+      return;
+    }
 
-    setSaving("access");
+    if (!tryBeginSave("access")) return;
     setError("");
     try {
-      await listingAPI.saveAccessInfo(token, listingId, {
+      const response = await listingAPI.saveAccessInfo(token, listingId, {
         ...accessInfo,
         checkInGuide: (accessInfo.checkInGuide ?? []).map((step, index) => ({
           stepNumber: index + 1,
@@ -476,12 +681,12 @@ export default function EditListingPage() {
           imageUrl: step.imageUrl ?? "",
         })),
       });
+      setAccessInfo(toAccessInfoForm(unwrapApiData(response.data)));
       flashSuccess("Access info saved.");
-      void loadListing();
     } catch (error: unknown) {
       setError(getApiErrorMessage(error, "Unable to save access info."));
     } finally {
-      setSaving("");
+      endSave();
     }
   };
 
@@ -526,7 +731,7 @@ export default function EditListingPage() {
     event.preventDefault();
     if (!token) return;
 
-    setSaving("amenities");
+    if (!tryBeginSave("amenities")) return;
     setError("");
     try {
       await listingAPI.updateListingAmenityNames(
@@ -535,11 +740,15 @@ export default function EditListingPage() {
         selectedAmenityNames,
       );
       flashSuccess("Amenities saved.");
-      void loadListing();
+      void refreshListingSilently((nextListing) =>
+        setSelectedAmenityNames(
+          nextListing.amenities?.map((amenity) => amenity.name) ?? [],
+        ),
+      );
     } catch (error: any) {
       setError(error?.response?.data?.message ?? "Unable to save amenities.");
     } finally {
-      setSaving("");
+      endSave();
     }
   };
 
@@ -547,7 +756,7 @@ export default function EditListingPage() {
     event.preventDefault();
     if (!token || !photoUrl.trim()) return;
 
-    setSaving("photo");
+    if (!tryBeginSave("photo")) return;
     setError("");
     try {
       const response = await listingAPI.addPhoto(token, listingId, {
@@ -560,14 +769,25 @@ export default function EditListingPage() {
     } catch (error: any) {
       setError(error?.response?.data?.message ?? "Unable to add photo.");
     } finally {
-      setSaving("");
+      endSave();
     }
   };
 
   const handleUploadPhotos = async (files?: FileList | null) => {
     if (!files?.length || !token) return;
+    if (uploadLockRef.current) return;
 
-    const selectedFiles = Array.from(files);
+    // Reject wrong types / oversized files before uploading anything.
+    const { valid: selectedFiles, rejected } = splitValidPhotos(
+      Array.from(files),
+    );
+    const failures: PhotoRejection[] = [...rejected];
+    if (selectedFiles.length === 0) {
+      setError(`No photos uploaded. ${describePhotoFailures(failures)}`);
+      return;
+    }
+
+    uploadLockRef.current = true;
     const uploadedBytes = new Array(selectedFiles.length).fill(0);
     const totalBytes =
       selectedFiles.reduce((sum, file) => sum + file.size, 0) || 1;
@@ -580,6 +800,8 @@ export default function EditListingPage() {
     );
     setError("");
     try {
+      // Storage uploads run in parallel; attaching to the listing runs sequentially in the
+      // order the host selected, so photo order is deterministic.
       const uploadResults = await Promise.allSettled(
         selectedFiles.map(async (file, index) => {
           const uploadResponse = await uploadAPI.uploadImage(
@@ -597,26 +819,34 @@ export default function EditListingPage() {
               );
             },
           );
-          uploadedBytes[index] = file.size;
-          const totalUploaded = uploadedBytes.reduce(
-            (sum, loaded) => sum + loaded,
-            0,
-          );
-          setUploadProgress(
-            Math.min(100, Math.round((totalUploaded / totalBytes) * 100)),
-          );
-          const imageUrl = uploadResponse.data.data.url;
-          const addResponse = await listingAPI.addPhoto(token, listingId, {
-            photoUrl: imageUrl,
-            caption: form?.title,
-          });
-          return unwrapApiData(addResponse.data);
+          return uploadResponse.data.data.url;
         }),
       );
-      const uploadedPhotos = uploadResults.flatMap((result) =>
-        result.status === "fulfilled" ? [result.value] : [],
-      );
-      const failedCount = uploadResults.length - uploadedPhotos.length;
+
+      const uploadedPhotos: ListingPhotoResponse[] = [];
+      for (const [index, result] of uploadResults.entries()) {
+        const file = selectedFiles[index];
+        if (result.status === "rejected") {
+          failures.push({
+            file,
+            reason: getApiErrorMessage(result.reason, "upload failed"),
+          });
+          continue;
+        }
+        try {
+          const addResponse = await listingAPI.addPhoto(token, listingId, {
+            photoUrl: result.value,
+            caption: form?.title,
+          });
+          uploadedPhotos.push(unwrapApiData(addResponse.data));
+        } catch (addError: unknown) {
+          failures.push({
+            file,
+            reason: getApiErrorMessage(addError, "could not be added"),
+          });
+        }
+      }
+      setUploadProgress(100);
 
       if (uploadedPhotos.length > 0) {
         setPhotos((current) => [...current, ...uploadedPhotos]);
@@ -626,14 +856,15 @@ export default function EditListingPage() {
             : `${uploadedPhotos.length} photos uploaded.`,
         );
       }
-      if (failedCount > 0) {
+      if (failures.length > 0) {
         setError(
-          `${failedCount} photo${failedCount === 1 ? "" : "s"} failed to upload. Successful uploads were kept.`,
+          `${failures.length} photo${failures.length === 1 ? "" : "s"} not uploaded${
+            uploadedPhotos.length > 0 ? " (successful uploads were kept)" : ""
+          }. ${describePhotoFailures(failures)}`,
         );
       }
-    } catch (error: any) {
-      setError(error?.response?.data?.message ?? "Unable to upload images.");
     } finally {
+      uploadLockRef.current = false;
       setUploadingPhoto(false);
       setUploadProgress(0);
       setUploadLabel("");
@@ -644,26 +875,29 @@ export default function EditListingPage() {
     if (!token) return;
     if (!window.confirm("Delete this photo?")) return;
 
-    setSaving(`delete-photo-${photoId}`);
+    if (!tryBeginSave(`delete-photo-${photoId}`)) return;
     setError("");
     try {
       await listingAPI.deletePhoto(token, listingId, photoId);
       setPhotos((current) =>
         current.filter((photo) => photo.photoId !== photoId),
       );
-      void loadListing();
+      // The server may promote another photo to cover when the cover is deleted.
+      void refreshListingSilently((nextListing) =>
+        setPhotos(nextListing.photos ?? []),
+      );
       flashSuccess("Photo removed.");
     } catch (error: any) {
       setError(error?.response?.data?.message ?? "Unable to delete photo.");
     } finally {
-      setSaving("");
+      endSave();
     }
   };
 
   const handleSetCover = async (photoId: string) => {
     if (!token) return;
 
-    setSaving(`cover-photo-${photoId}`);
+    if (!tryBeginSave(`cover-photo-${photoId}`)) return;
     setError("");
     try {
       await listingAPI.setCoverPhoto(token, listingId, photoId);
@@ -673,14 +907,16 @@ export default function EditListingPage() {
           isCover: photo.photoId === photoId,
         })),
       );
-      void loadListing();
+      void refreshListingSilently((nextListing) =>
+        setPhotos(nextListing.photos ?? []),
+      );
       flashSuccess("Cover photo updated.");
     } catch (error: any) {
       setError(
         error?.response?.data?.message ?? "Unable to update cover photo.",
       );
     } finally {
-      setSaving("");
+      endSave();
     }
   };
 
@@ -688,7 +924,7 @@ export default function EditListingPage() {
     event.preventDefault();
     if (!token) return;
 
-    setSaving("availability");
+    if (!tryBeginSave("availability")) return;
     setError("");
     try {
       await listingAPI.saveAvailability(token, listingId, availability);
@@ -698,14 +934,23 @@ export default function EditListingPage() {
         error?.response?.data?.message ?? "Unable to save availability.",
       );
     } finally {
-      setSaving("");
+      endSave();
     }
   };
 
   const handleStatus = async (next: "activate" | "deactivate") => {
     if (!token) return;
+    if (savingRef.current) return;
+    if (
+      next === "deactivate" &&
+      !window.confirm(
+        "Deactivate this listing? Guests will no longer be able to find or book it.",
+      )
+    ) {
+      return;
+    }
 
-    setSaving("status");
+    if (!tryBeginSave("status")) return;
     setError("");
     try {
       if (next === "activate") {
@@ -716,11 +961,12 @@ export default function EditListingPage() {
       flashSuccess(
         next === "activate" ? "Listing activated." : "Listing deactivated.",
       );
-      void loadListing();
+      // Only the status changed; refresh `listing` without touching any panel's form state.
+      void refreshListingSilently();
     } catch (error: any) {
       setError(error?.response?.data?.message ?? "Unable to update status.");
     } finally {
-      setSaving("");
+      endSave();
     }
   };
 
@@ -767,14 +1013,61 @@ export default function EditListingPage() {
     );
   }
 
+  // listing.hostId is the owner's Keycloak subject. The backend (@CanManageListing) still rejects
+  // saves for other hosts; this only avoids showing an editor whose saves would all fail.
+  const signedInSubject = token ? parseJwt(token)?.sub : null;
+  if (
+    listing?.hostId &&
+    signedInSubject &&
+    // Admins may manage any listing (@CanManageListing allows ROLE_ADMIN).
+    !(token && hasRealmRole(token, "ADMIN")) &&
+    listing.hostId !== signedInSubject
+  ) {
+    return (
+      <main className="mx-auto max-w-xl px-6 py-20 text-center">
+        <h1 className="text-2xl font-semibold">
+          You can&apos;t edit this listing
+        </h1>
+        <p className="mt-3 text-neutral-600">
+          It belongs to another host account.
+        </p>
+      </main>
+    );
+  }
+
   const isListingActive = listing?.status === "ACTIVE";
   const statusAction = isListingActive ? "deactivate" : "activate";
   const StatusIcon = isListingActive ? PowerOff : Power;
+  // Rendered in the mobile top bar and in the desktop aside.
+  const statusControls = (
+    <>
+      <span className="hidden rounded-full bg-[#f7f7f7] px-3 py-1 text-xs font-semibold text-[#222222] sm:inline-flex">
+        {listing?.status ?? "DRAFT"}
+      </span>
+      <button
+        type="button"
+        onClick={() => handleStatus(statusAction)}
+        disabled={saving === "status"}
+        className={`inline-flex h-10 items-center gap-2 rounded-full px-4 text-sm font-medium transition disabled:opacity-60 ${
+          isListingActive
+            ? "border border-[#dddddd] text-[#222222] hover:border-[#222222]"
+            : "bg-[#ff385c] text-white hover:bg-[#e00b41]"
+        }`}
+      >
+        {saving === "status" ? (
+          <Loader2 className="size-4 animate-spin" />
+        ) : (
+          <StatusIcon className="size-4" />
+        )}
+        {isListingActive ? "Deactivate" : "Activate"}
+      </button>
+    </>
+  );
 
   return (
     <main className="min-h-[calc(100vh-96px)] bg-white text-[#222222]">
       <section className="w-full">
-        <div className="hidden items-center justify-between py-5">
+        <div className="flex items-center justify-between px-6 py-5 lg:hidden">
           <button
             type="button"
             onClick={() => router.push("/host/listings")}
@@ -784,28 +1077,7 @@ export default function EditListingPage() {
             Listings
           </button>
 
-          <div className="flex items-center gap-3">
-            <span className="hidden rounded-full bg-[#f7f7f7] px-3 py-1 text-xs font-semibold text-[#222222] sm:inline-flex">
-              {listing?.status ?? "DRAFT"}
-            </span>
-            <button
-              type="button"
-              onClick={() => handleStatus(statusAction)}
-              disabled={saving === "status"}
-              className={`inline-flex h-10 items-center gap-2 rounded-full px-4 text-sm font-medium transition disabled:opacity-60 ${
-                isListingActive
-                  ? "border border-[#dddddd] text-[#222222] hover:border-[#222222]"
-                  : "bg-[#ff385c] text-white hover:bg-[#e00b41]"
-              }`}
-            >
-              {saving === "status" ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                <StatusIcon className="size-4" />
-              )}
-              {isListingActive ? "Deactivate" : "Activate"}
-            </button>
-          </div>
+          <div className="flex items-center gap-3">{statusControls}</div>
         </div>
 
         <div className="grid min-h-[calc(100vh-96px)] lg:grid-cols-[34rem_minmax(0,1fr)]">
@@ -841,6 +1113,41 @@ export default function EditListingPage() {
               </div>
             </div>
 
+            {setupIssue ? (
+              <div
+                role="alert"
+                className="mt-5 flex items-start justify-between gap-3 rounded-[14px] border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"
+              >
+                <div>
+                  <p className="font-semibold">
+                    Your listing was created but is not published yet.
+                  </p>
+                  <p className="mt-1">
+                    Setup stopped at <strong>{setupIssue.label}</strong>.{" "}
+                    {setupIssue.hint}
+                  </p>
+                  {setupIssue.panel ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setupIssue.panel && setActivePanel(setupIssue.panel)
+                      }
+                      className="mt-2 font-semibold underline underline-offset-2"
+                    >
+                      Open {setupIssue.label}
+                    </button>
+                  ) : null}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSetupIssueDismissed(true)}
+                  aria-label="Dismiss"
+                  className="shrink-0 rounded-full p-1 hover:bg-amber-100"
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
+            ) : null}
             {error ? (
               <div className="mt-5 flex items-center gap-3 rounded-[14px] border border-red-100 bg-red-50 p-4 text-sm font-medium text-[#c13515]">
                 <X className="size-4" />
@@ -854,7 +1161,7 @@ export default function EditListingPage() {
               </div>
             ) : null}
 
-            <div className="hidden">
+            <div className="lg:hidden">
               <div className="flex gap-1 overflow-x-auto py-3">
                 {panels.map((panel) => {
                   const Icon = panel.icon;
@@ -906,7 +1213,7 @@ export default function EditListingPage() {
                         )}
                         <input
                           type="file"
-                          accept="image/*"
+                          accept={PHOTO_ACCEPT}
                           multiple
                           disabled={uploadingPhoto}
                           onChange={(event) =>
@@ -1027,7 +1334,7 @@ export default function EditListingPage() {
                       </span>
                       <input
                         type="file"
-                        accept="image/*"
+                        accept={PHOTO_ACCEPT}
                         multiple
                         disabled={uploadingPhoto}
                         onChange={(event) =>
@@ -1217,11 +1524,17 @@ export default function EditListingPage() {
                     <input
                       type="number"
                       min="0"
-                      value={pricing.weekendPrice ?? 0}
+                      placeholder="Same as nightly price"
+                      value={pricing.weekendPrice || ""}
                       onChange={(event) =>
                         setPricing((current) => ({
                           ...current,
-                          weekendPrice: Number(event.target.value),
+                          // Empty means "no weekend price"; Number("") would be 0, which the
+                          // backend rejects.
+                          weekendPrice:
+                            event.target.value === ""
+                              ? undefined
+                              : Number(event.target.value),
                         }))
                       }
                       className="mt-5 w-full border-0 text-3xl font-semibold outline-none"
@@ -1613,6 +1926,32 @@ export default function EditListingPage() {
                     reservations.
                   </p>
 
+                  {accessInfoStatus === "loading" ? (
+                    <p className="mt-6 flex max-w-3xl items-center gap-2 text-sm text-[#6a6a6a]">
+                      <Loader2 className="size-4 animate-spin" />
+                      Loading saved access info...
+                    </p>
+                  ) : null}
+                  {accessInfoStatus === "error" ? (
+                    <div
+                      role="alert"
+                      className="mt-6 flex max-w-3xl flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+                    >
+                      <span>
+                        Could not load the saved access info. Saving is disabled
+                        so existing wifi, entry code and check-in steps are not
+                        erased.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void loadAccessInfo()}
+                        className="rounded-full border border-red-300 px-4 py-1.5 font-medium hover:bg-red-100"
+                      >
+                        Retry
+                      </button>
+                    </div>
+                  ) : null}
+
                   <section className="mt-10 max-w-3xl">
                     <div className="grid gap-4 md:grid-cols-2">
                       <Field label="WiFi password">
@@ -1769,7 +2108,12 @@ export default function EditListingPage() {
                   </section>
 
                   <div className="sticky bottom-0 -mx-6 mt-12 flex justify-end border-t border-[#dddddd] bg-white px-6 py-5">
-                    <SaveButton loading={saving === "access"}>Save</SaveButton>
+                    <SaveButton
+                      loading={saving === "access"}
+                      disabled={accessInfoStatus !== "ready"}
+                    >
+                      Save
+                    </SaveButton>
                   </div>
                 </form>
               ) : null}
@@ -2110,7 +2454,7 @@ export default function EditListingPage() {
                       {uploadingPhoto ? "Uploading" : "Upload photos"}
                       <input
                         type="file"
-                        accept="image/*"
+                        accept={PHOTO_ACCEPT}
                         multiple
                         disabled={uploadingPhoto}
                         onChange={(event) =>
@@ -2309,30 +2653,19 @@ export default function EditListingPage() {
                         className={inputClass}
                       />
                     </Field>
-                    <Field label="Service fee percentage">
-                      <input
-                        type="number"
-                        min="0"
-                        max="100"
-                        value={pricing.serviceFeePercentage ?? 0}
-                        onChange={(event) =>
-                          setPricing((current) => ({
-                            ...current,
-                            serviceFeePercentage: Number(event.target.value),
-                          }))
-                        }
-                        className={inputClass}
-                      />
-                    </Field>
                     <Field label="Weekend price">
                       <input
                         type="number"
                         min="0"
-                        value={pricing.weekendPrice ?? 0}
+                        placeholder="Same as nightly price"
+                        value={pricing.weekendPrice || ""}
                         onChange={(event) =>
                           setPricing((current) => ({
                             ...current,
-                            weekendPrice: Number(event.target.value),
+                            weekendPrice:
+                              event.target.value === ""
+                                ? undefined
+                                : Number(event.target.value),
                           }))
                         }
                         className={inputClass}
@@ -2612,6 +2945,7 @@ export default function EditListingPage() {
                 Listing editor
               </h1>
             </div>
+            <div className="mt-6 flex items-center gap-3">{statusControls}</div>
 
             <div className="mt-9 flex items-center gap-3">
               <div className="flex h-12 rounded-full bg-[#f7f7f7] p-1">

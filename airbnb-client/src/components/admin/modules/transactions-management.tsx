@@ -30,6 +30,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { fetchPagesUntilCovered } from "@/lib/host-income";
 import { cn, formatCurrency } from "@/lib/utils";
 
 const emptyOverview: AdminPaymentOverview = {
@@ -187,6 +188,17 @@ function filterRows(
     });
 }
 
+// booking-service clamps admin reservation pages to 200 rows.
+const ADMIN_RESERVATION_PAGE_SIZE = 200;
+
+/** Keeps only the last 4 digits, e.g. "0123456789" -> "******6789". */
+export function maskAccountNumber(value?: string | null) {
+  const digits = (value ?? "").replace(/\s+/g, "");
+  if (!digits) return "";
+  if (digits.length <= 4) return "*".repeat(digits.length);
+  return `${"*".repeat(digits.length - 4)}${digits.slice(-4)}`;
+}
+
 export function TransactionsManagementModule() {
   const { token } = useAdminToken();
   const [overview, setOverview] = useState<AdminPaymentOverview>(emptyOverview);
@@ -196,6 +208,20 @@ export function TransactionsManagementModule() {
   const [transactions, setTransactions] = useState<AdminTransactionRecord[]>(
     [],
   );
+  // S4: full payout account numbers stay out of the rendered rows until explicitly revealed.
+  const [payoutAccountNumbers, setPayoutAccountNumbers] = useState<
+    Record<string, string>
+  >({});
+  const [revealedPayoutIds, setRevealedPayoutIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const toggleRevealPayout = (id: string) =>
+    setRevealedPayoutIds((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<TransactionTab>("PAYMENTS");
@@ -218,40 +244,72 @@ export function TransactionsManagementModule() {
       getAdminPaymentOverview(token),
       listAdminTransactions(token),
       listAdminHostPayables(token),
-      listAdminReservations(token, { page: 0, size: 200 }),
     ])
-      .then(
-        ([
-          overviewResponse,
-          transactionsResponse,
-          payablesResponse,
-          reservationsResponse,
-        ]) => {
-          if (!active) return;
-          setOverview(overviewResponse.data ?? emptyOverview);
-          const nonPayouts = (transactionsResponse.data ?? []).filter(
-            (item) => !item.type.toUpperCase().includes("PAYOUT"),
-          );
-          const payableRows: AdminTransactionRecord[] = (
-            payablesResponse.data ?? []
-          ).map((item) => ({
-            id: item.id,
-            type: "PAYOUT",
-            bookingId: item.bookingId,
-            customerId: item.hostId,
-            status: item.status,
-            amount: item.hostAmount,
-            currency: item.currency,
-            paymentMethod:
-              `${item.bankCode ?? "BANK"} ${item.accountNumber ?? item.accountNumberMasked ?? ""}`.trim(),
-            description: `${item.accountHolderName ?? "Host"} · ${item.bankName ?? "Bank transfer"}`,
-            providerId: item.bankTransactionReference,
-            createdAt: item.settledAt ?? item.eligibleAt,
-          }));
-          setTransactions([...nonPayouts, ...payableRows]);
-          setReservations(reservationsResponse.data ?? []);
-        },
-      )
+      .then(([overviewResponse, transactionsResponse, payablesResponse]) => {
+        if (!active) return;
+        setOverview(overviewResponse.data ?? emptyOverview);
+        const nonPayouts = (transactionsResponse.data ?? []).filter(
+          (item) => !item.type.toUpperCase().includes("PAYOUT"),
+        );
+        const payableRows: AdminTransactionRecord[] = (
+          payablesResponse.data ?? []
+        ).map((item) => ({
+          id: item.id,
+          type: "PAYOUT",
+          bookingId: item.bookingId,
+          customerId: item.hostId,
+          status: item.status,
+          amount: item.hostAmount,
+          currency: item.currency,
+          // S4: never render the full account number by default (screenshots, screen sharing).
+          paymentMethod:
+            `${item.bankCode ?? "BANK"} ${item.accountNumberMasked || maskAccountNumber(item.accountNumber)}`.trim(),
+          description: `${item.accountHolderName ?? "Host"} · ${item.bankName ?? "Bank transfer"}`,
+          providerId: item.bankTransactionReference,
+          createdAt: item.settledAt ?? item.eligibleAt,
+        }));
+        setTransactions([...nonPayouts, ...payableRows]);
+        // Payouts are manual bank transfers, so the admin can reveal the full number per row.
+        setPayoutAccountNumbers(
+          Object.fromEntries(
+            (payablesResponse.data ?? []).flatMap((item) =>
+              item.accountNumber ? [[item.id, item.accountNumber]] : [],
+            ),
+          ),
+        );
+        setRevealedPayoutIds(new Set());
+        // Names come from reservations. Load every reservation the rows reference, page by
+        // page (backend caps size at 200), instead of only the first 200 bookings.
+        const neededBookingIds = [
+          ...nonPayouts.map((item) => item.bookingId),
+          ...payableRows.map((item) => item.bookingId),
+        ].filter((id): id is string => Boolean(id));
+        void fetchPagesUntilCovered(
+          async (page) => {
+            const response = await listAdminReservations(token, {
+              page,
+              size: ADMIN_RESERVATION_PAGE_SIZE,
+            });
+            const content = response.data ?? [];
+            // Plain list without a total: a full page means there may be another one.
+            return {
+              content,
+              totalPages:
+                content.length === ADMIN_RESERVATION_PAGE_SIZE
+                  ? page + 2
+                  : page + 1,
+            };
+          },
+          (reservation) => reservation.bookingId,
+          neededBookingIds,
+        )
+          .then((loaded) => {
+            if (active) setReservations(loaded);
+          })
+          .catch(() => {
+            // Names fall back to "Guest"/"Host"; the transactions stay visible.
+          });
+      })
       .catch((err) => {
         if (!active) return;
         setOverview(emptyOverview);
@@ -447,9 +505,29 @@ export function TransactionsManagementModule() {
                             </span>
                             <span className="text-[#526680]">
                               {item.type.toUpperCase().includes("PAYOUT")
-                                ? item.paymentMethod
+                                ? revealedPayoutIds.has(item.id) &&
+                                  payoutAccountNumbers[item.id]
+                                  ? payoutAccountNumbers[item.id]
+                                  : item.paymentMethod
                                 : item.paymentMethod || "Gateway"}
                             </span>
+                            {item.type.toUpperCase().includes("PAYOUT") &&
+                            payoutAccountNumbers[item.id] ? (
+                              <button
+                                type="button"
+                                onClick={() => toggleRevealPayout(item.id)}
+                                className="text-xs font-semibold text-[#1a32c8] underline-offset-2 hover:underline"
+                                aria-label={
+                                  revealedPayoutIds.has(item.id)
+                                    ? "Hide account number"
+                                    : "Show full account number"
+                                }
+                              >
+                                {revealedPayoutIds.has(item.id)
+                                  ? "Hide"
+                                  : "Show"}
+                              </button>
+                            ) : null}
                           </div>
                         </TableCell>
                         <TableCell>

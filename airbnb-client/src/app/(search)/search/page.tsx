@@ -37,6 +37,8 @@ interface SearchPageProps {
 type SearchQuery = Awaited<SearchPageProps["searchParams"]>;
 
 const PAGE_SIZE = 12;
+// POST /listings/search/filter returns a plain list capped at limit<=100, with no page/offset and
+// no total count, so paging stays client-side over this window.
 const SEARCH_FETCH_LIMIT = 100;
 
 const destinationAliases: Record<string, string> = {
@@ -169,10 +171,18 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
     : hasNearbySearch
       ? "Places near you"
       : "Places to stay";
+  // Filter prices are entered in VND (see search-header price slider).
+  const hasMinPrice = Number.isFinite(minPrice);
+  const hasMaxPrice = Number.isFinite(maxPrice);
   const priceLabel =
-    Number.isFinite(minPrice) && Number.isFinite(maxPrice)
-      ? `${formatPrice(minPrice as number, "USD")} - ${formatPrice(maxPrice as number, "USD")}`
-      : "Any price";
+    hasMinPrice && hasMaxPrice
+      ? `${formatPrice(minPrice as number, "VND")} - ${formatPrice(maxPrice as number, "VND")}`
+      : hasMinPrice
+        ? `From ${formatPrice(minPrice as number, "VND")}`
+        : hasMaxPrice
+          ? `Up to ${formatPrice(maxPrice as number, "VND")}`
+          : "Any price";
+  const resultsTruncated = listings.length >= SEARCH_FETCH_LIMIT;
   const mapDestination = hasNearbySearch
     ? "Nearby"
     : (query.locationKeyword ?? destination);
@@ -185,7 +195,8 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
           {/* Result meta */}
           <div className="mb-5">
             <p className="text-sm text-neutral-500">
-              {listings.length} stays
+              {resultsTruncated ? `${SEARCH_FETCH_LIMIT}+` : listings.length}{" "}
+              stays
               {pageCount > 1 ? ` · Page ${currentPage} of ${pageCount}` : ""} ·{" "}
               <span className="font-medium text-neutral-700">{priceLabel}</span>
               {maxGuests ? ` · ${maxGuests} guests` : ""}

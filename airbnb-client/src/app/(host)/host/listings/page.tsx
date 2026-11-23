@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSelector } from "react-redux";
 import {
   type ApiResponse as ListingApiResponse,
@@ -30,6 +30,7 @@ import {
   type PropertyType,
   unwrapApiData,
 } from "@/api/endpoints/listing";
+import { useSingleFlight } from "@/hooks/useSingleFlight";
 import { hasRealmRole, parseJwt } from "@/lib/jwt";
 import type { RootState } from "@/store";
 
@@ -300,6 +301,9 @@ export default function HostListingsPage() {
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState("");
   const [error, setError] = useState("");
+  // Incremented per request so a slow response for an old filter/page cannot overwrite a newer one.
+  const requestIdRef = useRef(0);
+  const { run: runMutation } = useSingleFlight();
 
   const isHost = useMemo(() => !!token && hasRealmRole(token, "HOST"), [token]);
   const hostId = useMemo(
@@ -308,6 +312,7 @@ export default function HostListingsPage() {
   );
 
   const loadListings = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
     if (!isHost || !hostId) {
       setLoading(false);
       return;
@@ -322,6 +327,7 @@ export default function HostListingsPage() {
         keyword: keyword || undefined,
         status: statusFilter === "ALL" ? undefined : statusFilter,
       });
+      if (requestId !== requestIdRef.current) return;
       const meta = normalizePageMeta(response.data);
       setItems(normalizeItems(response.data));
       setTotalPages(meta.totalPages);
@@ -331,14 +337,19 @@ export default function HostListingsPage() {
         setPage(meta.totalPages);
       }
     } catch {
+      if (requestId !== requestIdRef.current) return;
       setError("Unable to load your listings.");
     } finally {
-      setLoading(false);
+      if (requestId === requestIdRef.current) setLoading(false);
     }
   }, [hostId, isHost, keyword, page, statusFilter]);
 
   useEffect(() => {
     void loadListings();
+    return () => {
+      // Invalidate the in-flight request when filters change or the page unmounts.
+      requestIdRef.current += 1;
+    };
   }, [loadListings]);
 
   const handleSearch = () => {
@@ -359,19 +370,26 @@ export default function HostListingsPage() {
 
   const handleDelete = async (listingId: string) => {
     if (!token) return;
-    if (!window.confirm("Delete this listing?")) return;
 
-    setSavingId(`delete-${listingId}`);
-    try {
-      await listingAPI.deleteListing(token, listingId);
-      if (items.length === 1 && page > 1) {
-        setPage((current) => current - 1);
-      } else {
-        void loadListings();
+    await runMutation(async () => {
+      if (!window.confirm("Delete this listing?")) return;
+
+      setSavingId(`delete-${listingId}`);
+      try {
+        await listingAPI.deleteListing(token, listingId);
+        if (items.length === 1 && page > 1) {
+          setPage((current) => current - 1);
+        } else {
+          void loadListings();
+        }
+      } catch (error) {
+        window.alert(
+          getActionErrorMessage(error, "Unable to delete this listing."),
+        );
+      } finally {
+        setSavingId("");
       }
-    } finally {
-      setSavingId("");
-    }
+    });
   };
 
   const handleToggleStatus = async (item: HostListingItem) => {
@@ -383,32 +401,34 @@ export default function HostListingsPage() {
       return;
     }
 
-    const nextAction = isListingActive(item) ? "deactivate" : "activate";
-    setSavingId(`${nextAction}-${item.id}`);
-    try {
-      if (nextAction === "activate") {
-        await listingAPI.activateListing(token, item.id);
-      } else {
-        await listingAPI.deactivateListing(token, item.id);
-      }
-      window.alert(
-        nextAction === "activate"
-          ? "Listing activated successfully."
-          : "Listing deactivated successfully.",
-      );
-      void loadListings();
-    } catch (error) {
-      window.alert(
-        getActionErrorMessage(
-          error,
+    await runMutation(async () => {
+      const nextAction = isListingActive(item) ? "deactivate" : "activate";
+      setSavingId(`${nextAction}-${item.id}`);
+      try {
+        if (nextAction === "activate") {
+          await listingAPI.activateListing(token, item.id);
+        } else {
+          await listingAPI.deactivateListing(token, item.id);
+        }
+        window.alert(
           nextAction === "activate"
-            ? "Unable to activate this listing."
-            : "Unable to deactivate this listing.",
-        ),
-      );
-    } finally {
-      setSavingId("");
-    }
+            ? "Listing activated successfully."
+            : "Listing deactivated successfully.",
+        );
+        void loadListings();
+      } catch (error) {
+        window.alert(
+          getActionErrorMessage(
+            error,
+            nextAction === "activate"
+              ? "Unable to activate this listing."
+              : "Unable to deactivate this listing.",
+          ),
+        );
+      } finally {
+        setSavingId("");
+      }
+    });
   };
 
   if (!token) {

@@ -52,6 +52,22 @@ export async function checkout(
   return res.data;
 }
 
+/**
+ * Resume payment of an existing PENDING_PAYMENT booking: returns that booking's own VNPAY link.
+ * Never use `checkout()` for "Pay now" on a held booking, it would create a second booking.
+ */
+export async function resumeBookingPayment(
+  token: string | null,
+  bookingId: string,
+): Promise<CheckoutResponse> {
+  const res = await apiClient.post<CheckoutResponse>(
+    `${prefix}/payments/bookings/${encodeURIComponent(bookingId)}/resume`,
+    {},
+    { headers: { Authorization: `Bearer ${token}` } },
+  );
+  return res.data;
+}
+
 export interface VnpayPaymentStatusResponse {
   paymentId: string;
   bookingId: string;

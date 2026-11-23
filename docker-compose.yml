@@ -128,6 +128,7 @@ services:
       LISTING_DB_URL: jdbc:postgresql://postgres:5432/listing_db
       LISTING_DB_USERNAME: listing_svc
       LISTING_DB_PASSWORD: ${LOCAL_DB_PASSWORD:?}
+      GUEST_SERVICE_FEE_PERCENTAGE: ${GUEST_SERVICE_FEE_PERCENTAGE:-5}
 
   rating-service:
     <<: *service

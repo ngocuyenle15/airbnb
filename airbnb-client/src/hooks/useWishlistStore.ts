@@ -14,6 +14,7 @@ interface ListingWishlistEntry {
 
 type WishlistItemsByCategory = Record<string, WishlistItemResponse[]>;
 type WishlistMapByListingId = Record<string, ListingWishlistEntry>;
+export type RemoveFromCategoryResult = "removed" | "failed" | "busy";
 
 const DEFAULT_COLLECTION_PAYLOAD: CreateWishlistCategoryRequest = {
   name: "Favorites",
@@ -78,6 +79,15 @@ interface WishlistState {
 
   hydrateWishlist: (token: string) => Promise<void>;
   toggleListing: (token: string, listingId: string) => Promise<boolean>;
+  /**
+   * Removes the listing from one specific collection (by that collection's itemId), unlike
+   * toggleListing which acts on listingMap and may hit another collection holding the listing.
+   */
+  removeItemFromCategory: (
+    token: string,
+    categoryId: string,
+    listingId: string,
+  ) => Promise<RemoveFromCategoryResult>;
   reset: () => void;
 }
 
@@ -90,210 +100,279 @@ const initialWishlistState = {
   error: null,
 };
 
-export const useWishlistStore = create<WishlistState>((set, get) => ({
-  ...initialWishlistState,
+// S2: bumped by reset() (logout / session expiry). Every async action captures the generation
+// when it starts and drops its writes if a reset happened meanwhile, so a response for the
+// previous user can never repopulate the store for the next one.
+let storeGeneration = 0;
 
-  fetchCollections: async (token) => {
-    set({ loading: true, error: null });
-    try {
-      const res = await wishlistAPI.getCollections(token);
-      set({ collections: res.data.result });
-    } catch (error) {
-      set({ error: toErrorMessage(error) });
-    } finally {
-      set({ loading: false });
-    }
-  },
-
-  createCollection: async (token, payload) => {
-    try {
-      const res = await wishlistAPI.createCollection(token, payload);
-      const created = res.data.result;
-      set({
-        collections: [created, ...get().collections],
-      });
-      return created;
-    } catch (error) {
-      set({ error: toErrorMessage(error) });
-      return null;
-    }
-  },
-
-  deleteCollection: async (token, categoryId) => {
-    try {
-      await wishlistAPI.deleteCollection(token, categoryId);
-      const nextItems = { ...get().items };
-      delete nextItems[categoryId];
-
-      set({
-        collections: get().collections.filter(
-          (c) => c.categoryId !== categoryId,
-        ),
-        items: nextItems,
-        listingMap: buildListingMap(nextItems),
-      });
-    } catch (error) {
-      set({ error: toErrorMessage(error) });
-    }
-  },
-
-  fetchItems: async (token, categoryId) => {
-    set({ loading: true });
-    try {
-      const res = await wishlistAPI.getItems(token, categoryId);
-      const nextItems = {
-        ...get().items,
-        [categoryId]: res.data.result,
-      };
-
-      set({
-        items: nextItems,
-        listingMap: buildListingMap(nextItems),
-      });
-    } catch (error) {
-      set({ error: toErrorMessage(error) });
-    } finally {
-      set({ loading: false });
-    }
-  },
-
-  addItem: async (token, categoryId, payload) => {
-    try {
-      const res = await wishlistAPI.addItem(token, categoryId, payload);
-
-      const currentItems = get().items[categoryId] || [];
-      const nextItems = {
-        ...get().items,
-        [categoryId]: [...currentItems, res.data.result],
-      };
-
-      set({
-        items: nextItems,
-        listingMap: buildListingMap(nextItems),
-      });
-    } catch (error) {
-      set({ error: toErrorMessage(error) });
-      throw error;
-    }
-  },
-
-  deleteItem: async (token, itemId) => {
-    try {
-      await wishlistAPI.deleteItem(token, itemId);
-
-      const nextItems: WishlistItemsByCategory = Object.fromEntries(
-        Object.entries(get().items).map(([categoryId, categoryItems]) => [
-          categoryId,
-          categoryItems.filter((item) => item.itemId !== itemId),
-        ]),
-      );
-
-      set({
-        items: nextItems,
-        listingMap: buildListingMap(nextItems),
-      });
-    } catch (error) {
-      set({ error: toErrorMessage(error) });
-      throw error;
-    }
-  },
-
-  hydrateWishlist: async (token) => {
-    set({ loading: true, error: null });
-
-    try {
-      const collectionsRes = await wishlistAPI.getCollections(token);
-      const collections = collectionsRes.data.result;
-
-      const itemResults = await Promise.allSettled(
-        collections.map(async (collection) => {
-          const itemsRes = await wishlistAPI.getItems(
-            token,
-            collection.categoryId,
-          );
-          return [collection.categoryId, itemsRes.data.result] as const;
-        }),
-      );
-
-      const successfulItems = itemResults.flatMap((result) =>
-        result.status === "fulfilled" ? [result.value] : [],
-      );
-      const failedCount = itemResults.length - successfulItems.length;
-      const nextItems: WishlistItemsByCategory = Object.fromEntries(
-        collections.map((collection) => [
-          collection.categoryId,
-          successfulItems.find(
-            ([categoryId]) => categoryId === collection.categoryId,
-          )?.[1] ??
-            get().items[collection.categoryId] ??
-            [],
-        ]),
-      );
-
-      set({
-        collections,
-        items: nextItems,
-        listingMap: buildListingMap(nextItems),
-        error:
-          failedCount > 0
-            ? `${failedCount} wishlist collection${failedCount === 1 ? "" : "s"} could not be refreshed.`
-            : null,
-      });
-    } catch (error) {
-      set({ error: toErrorMessage(error) });
-    } finally {
-      set({ loading: false });
-    }
-  },
-
-  toggleListing: async (token, listingId) => {
-    set({
-      pendingByListingId: {
-        ...get().pendingByListingId,
-        [listingId]: true,
+export const useWishlistStore = create<WishlistState>((rawSet, get) => {
+  const guard = () => {
+    const generation = storeGeneration;
+    return {
+      isCurrent: () => generation === storeGeneration,
+      set: (partial: Partial<WishlistState>) => {
+        if (generation === storeGeneration) rawSet(partial);
       },
-      error: null,
-    });
+    };
+  };
 
-    try {
-      const existing = get().listingMap[listingId];
-      if (existing) {
-        await get().deleteItem(token, existing.itemId);
-        return false;
+  return {
+    ...initialWishlistState,
+
+    fetchCollections: async (token) => {
+      const { set } = guard();
+      set({ loading: true, error: null });
+      try {
+        const res = await wishlistAPI.getCollections(token);
+        set({ collections: res.data.result });
+      } catch (error) {
+        set({ error: toErrorMessage(error) });
+      } finally {
+        set({ loading: false });
       }
+    },
 
-      let targetCollection = findTargetCollection(get().collections);
-      if (!targetCollection) {
-        const created = await get().createCollection(
-          token,
-          DEFAULT_COLLECTION_PAYLOAD,
+    createCollection: async (token, payload) => {
+      const { set, isCurrent } = guard();
+      try {
+        const res = await wishlistAPI.createCollection(token, payload);
+        const created = res.data.result;
+        set({
+          collections: [created, ...get().collections],
+        });
+        return isCurrent() ? created : null;
+      } catch (error) {
+        set({ error: toErrorMessage(error) });
+        return null;
+      }
+    },
+
+    deleteCollection: async (token, categoryId) => {
+      const { set } = guard();
+      try {
+        await wishlistAPI.deleteCollection(token, categoryId);
+        const nextItems = { ...get().items };
+        delete nextItems[categoryId];
+
+        set({
+          collections: get().collections.filter(
+            (c) => c.categoryId !== categoryId,
+          ),
+          items: nextItems,
+          listingMap: buildListingMap(nextItems),
+        });
+      } catch (error) {
+        set({ error: toErrorMessage(error) });
+      }
+    },
+
+    fetchItems: async (token, categoryId) => {
+      const { set } = guard();
+      set({ loading: true });
+      try {
+        const res = await wishlistAPI.getItems(token, categoryId);
+        const nextItems = {
+          ...get().items,
+          [categoryId]: res.data.result,
+        };
+
+        set({
+          items: nextItems,
+          listingMap: buildListingMap(nextItems),
+        });
+      } catch (error) {
+        set({ error: toErrorMessage(error) });
+      } finally {
+        set({ loading: false });
+      }
+    },
+
+    addItem: async (token, categoryId, payload) => {
+      const { set } = guard();
+      try {
+        const res = await wishlistAPI.addItem(token, categoryId, payload);
+
+        const currentItems = get().items[categoryId] || [];
+        const nextItems = {
+          ...get().items,
+          [categoryId]: [...currentItems, res.data.result],
+        };
+
+        set({
+          items: nextItems,
+          listingMap: buildListingMap(nextItems),
+        });
+      } catch (error) {
+        set({ error: toErrorMessage(error) });
+        throw error;
+      }
+    },
+
+    deleteItem: async (token, itemId) => {
+      const { set } = guard();
+      try {
+        await wishlistAPI.deleteItem(token, itemId);
+
+        const nextItems: WishlistItemsByCategory = Object.fromEntries(
+          Object.entries(get().items).map(([categoryId, categoryItems]) => [
+            categoryId,
+            categoryItems.filter((item) => item.itemId !== itemId),
+          ]),
         );
-        if (!created) {
-          throw new Error("Cannot create wishlist collection");
-        }
-        targetCollection = created;
-      }
 
-      await get().addItem(token, targetCollection.categoryId, { listingId });
-      void activityAPI.recordActivity(listingId, { eventType: "WISHLIST" });
-      return true;
-    } catch (error) {
-      set({ error: toErrorMessage(error) });
-      return !!get().listingMap[listingId];
-    } finally {
+        set({
+          items: nextItems,
+          listingMap: buildListingMap(nextItems),
+        });
+      } catch (error) {
+        set({ error: toErrorMessage(error) });
+        throw error;
+      }
+    },
+
+    hydrateWishlist: async (token) => {
+      const { set } = guard();
+      set({ loading: true, error: null });
+
+      try {
+        const collectionsRes = await wishlistAPI.getCollections(token);
+        const collections = collectionsRes.data.result;
+
+        const itemResults = await Promise.allSettled(
+          collections.map(async (collection) => {
+            const itemsRes = await wishlistAPI.getItems(
+              token,
+              collection.categoryId,
+            );
+            return [collection.categoryId, itemsRes.data.result] as const;
+          }),
+        );
+
+        const successfulItems = itemResults.flatMap((result) =>
+          result.status === "fulfilled" ? [result.value] : [],
+        );
+        const failedCount = itemResults.length - successfulItems.length;
+        const nextItems: WishlistItemsByCategory = Object.fromEntries(
+          collections.map((collection) => [
+            collection.categoryId,
+            successfulItems.find(
+              ([categoryId]) => categoryId === collection.categoryId,
+            )?.[1] ??
+              get().items[collection.categoryId] ??
+              [],
+          ]),
+        );
+
+        set({
+          collections,
+          items: nextItems,
+          listingMap: buildListingMap(nextItems),
+          error:
+            failedCount > 0
+              ? `${failedCount} wishlist collection${failedCount === 1 ? "" : "s"} could not be refreshed.`
+              : null,
+        });
+      } catch (error) {
+        set({ error: toErrorMessage(error) });
+      } finally {
+        set({ loading: false });
+      }
+    },
+
+    toggleListing: async (token, listingId) => {
+      // S2: a second click (or a second heart for the same listing elsewhere on the page) while a
+      // toggle is in flight would read the not-yet-updated listingMap and add a duplicate item.
+      if (get().pendingByListingId[listingId]) {
+        return !!get().listingMap[listingId];
+      }
+      const { set } = guard();
       set({
         pendingByListingId: {
           ...get().pendingByListingId,
-          [listingId]: false,
+          [listingId]: true,
         },
+        error: null,
       });
-    }
-  },
 
-  reset: () => {
-    // Auth hết hạn phải clear cả cache theo user, không chỉ token. Nếu thiếu
-    // reset này, user tiếp theo trên cùng browser session có thể tạm thấy
-    // wishlist data của user trước đó.
-    set(initialWishlistState);
-  },
-}));
+      try {
+        const existing = get().listingMap[listingId];
+        if (existing) {
+          await get().deleteItem(token, existing.itemId);
+          return false;
+        }
+
+        let targetCollection = findTargetCollection(get().collections);
+        if (!targetCollection) {
+          const created = await get().createCollection(
+            token,
+            DEFAULT_COLLECTION_PAYLOAD,
+          );
+          if (!created) {
+            throw new Error("Cannot create wishlist collection");
+          }
+          targetCollection = created;
+        }
+
+        await get().addItem(token, targetCollection.categoryId, { listingId });
+        void activityAPI
+          .recordActivity(listingId, { eventType: "WISHLIST" })
+          .catch(() => {
+            // tracking is best effort; never surface it as an unhandled rejection
+          });
+        return true;
+      } catch (error) {
+        set({ error: toErrorMessage(error) });
+        return !!get().listingMap[listingId];
+      } finally {
+        set({
+          pendingByListingId: {
+            ...get().pendingByListingId,
+            [listingId]: false,
+          },
+        });
+      }
+    },
+
+    removeItemFromCategory: async (token, categoryId, listingId) => {
+      // Shares the per-listing lock with toggleListing so a double click (or a heart elsewhere)
+      // cannot race this delete.
+      if (get().pendingByListingId[listingId]) return "busy";
+      const { set } = guard();
+      set({
+        pendingByListingId: {
+          ...get().pendingByListingId,
+          [listingId]: true,
+        },
+        error: null,
+      });
+
+      try {
+        const item = (get().items[categoryId] ?? []).find(
+          (candidate) => candidate.listingId === listingId,
+        );
+        // Not in this collection anymore: nothing to delete.
+        if (!item) return "removed";
+        await get().deleteItem(token, item.itemId);
+        return "removed";
+      } catch (error) {
+        set({ error: toErrorMessage(error) });
+        return "failed";
+      } finally {
+        set({
+          pendingByListingId: {
+            ...get().pendingByListingId,
+            [listingId]: false,
+          },
+        });
+      }
+    },
+
+    reset: () => {
+      // Auth hết hạn phải clear cả cache theo user, không chỉ token. Nếu thiếu
+      // reset này, user tiếp theo trên cùng browser session có thể tạm thấy
+      // wishlist data của user trước đó.
+      storeGeneration += 1;
+      rawSet(initialWishlistState);
+    },
+  };
+});

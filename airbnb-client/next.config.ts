@@ -14,9 +14,9 @@ const imageHosts = [
     .filter(Boolean),
 ];
 
-// Security headers. script-src is NOT restricted yet: Next.js inline bootstrap scripts need a
-// per-request nonce (proxy/middleware) before 'unsafe-inline' can be dropped; that change must be
-// tested in a browser with Google Maps. The directives below are safe without nonces.
+// Baseline security headers for every response (incl. static assets and API routes). Pages also
+// get a per-request CSP with a script nonce from src/proxy.ts; browsers enforce both policies.
+// The directives below are safe without nonces.
 const securityHeaders = [
   {
     key: "Content-Security-Policy",

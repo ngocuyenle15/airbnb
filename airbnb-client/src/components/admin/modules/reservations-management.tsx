@@ -2,7 +2,7 @@
 
 import { Ban, CalendarDays, ExternalLink, TicketCheck } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   type AdminReservationDetail,
   type AdminReservationSummary,
@@ -73,6 +73,8 @@ type ReservationFilters = {
   listing: string;
   bookingCode: string;
 };
+
+const RESERVATIONS_PAGE_SIZE = 25;
 
 const initialFilters: ReservationFilters = {
   status: "ALL",
@@ -152,6 +154,17 @@ export function ReservationsManagementModule() {
   const { token } = useAdminToken();
   const [items, setItems] = useState<AdminReservationSummary[]>([]);
   const [filters, setFilters] = useState<ReservationFilters>(initialFilters);
+  // Text filters are debounced so typing a name doesn't fire one request per keystroke.
+  const [queryFilters, setQueryFilters] =
+    useState<ReservationFilters>(initialFilters);
+  const [page, setPage] = useState(0);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setQueryFilters(filters);
+      setPage(0);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [filters]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -159,6 +172,7 @@ export function ReservationsManagementModule() {
     null,
   );
   const [detail, setDetail] = useState<AdminReservationDetail | null>(null);
+  const detailRequestRef = useRef(0);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
 
@@ -168,15 +182,16 @@ export function ReservationsManagementModule() {
     setError(null);
 
     listAdminReservations(token, {
-      statuses: filters.status === "ALL" ? undefined : [filters.status],
-      checkInFrom: filters.checkInFrom || undefined,
-      checkInTo: filters.checkInTo || undefined,
-      guest: filters.guest || undefined,
-      host: filters.host || undefined,
-      listing: filters.listing || undefined,
-      bookingCode: filters.bookingCode || undefined,
-      page: 0,
-      size: 25,
+      statuses:
+        queryFilters.status === "ALL" ? undefined : [queryFilters.status],
+      checkInFrom: queryFilters.checkInFrom || undefined,
+      checkInTo: queryFilters.checkInTo || undefined,
+      guest: queryFilters.guest || undefined,
+      host: queryFilters.host || undefined,
+      listing: queryFilters.listing || undefined,
+      bookingCode: queryFilters.bookingCode || undefined,
+      page,
+      size: RESERVATIONS_PAGE_SIZE,
     })
       .then((response) => {
         if (!active) return;
@@ -199,7 +214,7 @@ export function ReservationsManagementModule() {
     return () => {
       active = false;
     };
-  }, [token, filters]);
+  }, [token, queryFilters, page]);
 
   const metrics = useMemo(() => {
     return {
@@ -224,6 +239,11 @@ export function ReservationsManagementModule() {
   }
 
   function openDetail(item: AdminReservationSummary) {
+    // S7: each open gets a sequence number. A slower response for a booking opened earlier must
+    // not overwrite the drawer of the booking the admin is looking at now.
+    const requestId = ++detailRequestRef.current;
+    const isCurrent = () => detailRequestRef.current === requestId;
+
     setSelected(item);
     setDetail(null);
     setDetailError(null);
@@ -232,9 +252,13 @@ export function ReservationsManagementModule() {
 
     getAdminReservationDetail(token, item.bookingId)
       .then((response) => {
-        setDetail(response.data ?? null);
+        if (!isCurrent()) return;
+        const data = response.data ?? null;
+        // Defence in depth: never show a detail payload for another booking.
+        setDetail(data && data.bookingId === item.bookingId ? data : null);
       })
       .catch((err) => {
+        if (!isCurrent()) return;
         setDetailError(
           getAdminErrorMessage(
             err,
@@ -242,7 +266,9 @@ export function ReservationsManagementModule() {
           ),
         );
       })
-      .finally(() => setDetailLoading(false));
+      .finally(() => {
+        if (isCurrent()) setDetailLoading(false);
+      });
   }
 
   return (
@@ -433,6 +459,28 @@ export function ReservationsManagementModule() {
                   ))}
                 </TableBody>
               </Table>
+            ) : null}
+            {/* The endpoint returns a plain page (no total), so a full page means "maybe more". */}
+            {!loading && !error && (page > 0 || items.length > 0) ? (
+              <div className="flex items-center justify-end gap-3 border-t border-[#ebebeb] px-4 py-3 text-sm text-[#6a6a6a]">
+                <span>Page {page + 1}</span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={page === 0}
+                  onClick={() => setPage((current) => Math.max(0, current - 1))}
+                >
+                  Previous
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={items.length < RESERVATIONS_PAGE_SIZE}
+                  onClick={() => setPage((current) => current + 1)}
+                >
+                  Next
+                </Button>
+              </div>
             ) : null}
           </div>
         </AdminCard>

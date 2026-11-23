@@ -1,53 +1,106 @@
 "use client";
 
+import { isAxiosError } from "axios";
 import React from "react";
 import { useSelector } from "react-redux";
 import { checkout } from "@/api/endpoints/booking";
 import type { BookingIntent } from "@/components/checkout/CheckoutContent";
 import { Button } from "@/components/ui/button";
+import { useSingleFlight } from "@/hooks/useSingleFlight";
+import {
+  type CheckoutIntentKeyParts,
+  forgetCheckoutIdempotencyKey,
+  getCheckoutIdempotencyKey,
+  redirectToPayment,
+} from "@/lib/payment-redirect";
 import type { RootState } from "@/store";
 import { extractApiErrorMessage } from "@/types/api.type";
+
+// VNPAY (and therefore payment-service) only settles VND. Starting a checkout for any other
+// currency creates a calendar hold that the backend immediately has to release.
+export const SUPPORTED_CHECKOUT_CURRENCY = "VND";
 
 type CardFormProps = {
   roomId: string;
   bookingIntent: BookingIntent;
+  /** Pricing currency of the listing; booking-service rejects any other value. */
+  listingCurrency: string;
+  /** False while the intent (dates, guests) is invalid; the button stays disabled. */
+  canSubmit?: boolean;
 };
 
-export default function PaymentForm({ roomId, bookingIntent }: CardFormProps) {
-  const [loading, setLoading] = React.useState(false);
+export default function PaymentForm({
+  roomId,
+  bookingIntent,
+  listingCurrency,
+  canSubmit = true,
+}: CardFormProps) {
   const [error, setError] = React.useState<string | null>(null);
   const token = useSelector((state: RootState) => state.auth.token);
-  const idempotencyKey = React.useRef(crypto.randomUUID());
+  const { run, pending } = useSingleFlight();
+
+  const currency = (listingCurrency || "").trim().toUpperCase();
+  const currencySupported = currency === SUPPORTED_CHECKOUT_CURRENCY;
 
   const handleSubmit = async () => {
-    setLoading(true);
+    if (!token || !currencySupported || !canSubmit) return;
     setError(null);
+
+    const keyParts: CheckoutIntentKeyParts = {
+      roomId,
+      checkin: bookingIntent.checkin,
+      checkout: bookingIntent.checkout,
+      numberOfAdults: bookingIntent.numberOfAdults,
+      numberOfChildren: bookingIntent.numberOfChildren,
+      numberOfInfants: bookingIntent.numberOfInfants,
+      numberOfPets: bookingIntent.numberOfPets,
+    };
+    const request = {
+      roomId,
+      checkInDate: bookingIntent.checkin,
+      checkOutDate: bookingIntent.checkout,
+      numberOfAdults: bookingIntent.numberOfAdults,
+      numberOfChildren: bookingIntent.numberOfChildren,
+      numberOfInfants: bookingIntent.numberOfInfants,
+      numberOfPets: bookingIntent.numberOfPets,
+      currency,
+    };
+
     try {
-      const response = await checkout(
-        token,
-        {
-          roomId,
-          checkInDate: bookingIntent.checkin,
-          checkOutDate: bookingIntent.checkout,
-          numberOfAdults: bookingIntent.numberOfAdults,
-          numberOfChildren: bookingIntent.numberOfChildren,
-          numberOfInfants: bookingIntent.numberOfInfants,
-          numberOfPets: bookingIntent.numberOfPets,
-          currency: "VND",
+      await run(
+        async () => {
+          let response = await checkout(
+            token,
+            request,
+            getCheckoutIdempotencyKey(keyParts),
+          );
+          // The stored key may point at a checkout that is no longer payable (paid, failed,
+          // cancelled). Start over once with a fresh key instead of reopening a dead link.
+          if (response.paymentStatus !== "PAYMENT_PENDING") {
+            forgetCheckoutIdempotencyKey(keyParts);
+            response = await checkout(
+              token,
+              request,
+              getCheckoutIdempotencyKey(keyParts),
+            );
+          }
+          redirectToPayment(response.paymentUrl);
         },
-        idempotencyKey.current,
+        { keepLockedOnSuccess: true },
       );
-      if (!response.paymentUrl)
-        throw new Error("VNPAY payment URL was not returned");
-      window.location.assign(response.paymentUrl);
     } catch (err: unknown) {
+      // The server answered with an error: that attempt is dead, retry with a fresh key. On a
+      // network error/timeout keep the key, the server may already have created the booking and
+      // the retry must get that same booking back instead of a second hold.
+      if (isAxiosError(err) && err.response) {
+        forgetCheckoutIdempotencyKey(keyParts);
+      }
       setError(
         extractApiErrorMessage(
           err,
           "Payment could not be started. Please try again.",
         ),
       );
-      setLoading(false);
     }
   };
 
@@ -57,18 +110,28 @@ export default function PaymentForm({ roomId, bookingIntent }: CardFormProps) {
         Bạn sẽ được chuyển sang VNPAY Sandbox để chọn ngân hàng và hoàn tất
         thanh toán.
       </div>
+      {!currencySupported && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+          Chỗ ở này được định giá bằng {currency || "một loại tiền khác"}. Hiện
+          VNPAY chỉ hỗ trợ thanh toán bằng VND nên chưa thể đặt chỗ ở này.
+        </div>
+      )}
       {error && (
-        <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+        <div
+          role="alert"
+          className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+        >
           {error}
         </div>
       )}
       <Button
         type="button"
         onClick={handleSubmit}
-        disabled={loading || !token}
+        disabled={pending || !token || !currencySupported || !canSubmit}
+        aria-busy={pending}
         className="h-12 w-full rounded-xl bg-gradient-to-r from-[#FF385C] to-[#D70066] text-base font-semibold text-white"
       >
-        {loading ? "Đang chuyển sang VNPAY..." : "Thanh toán với VNPAY"}
+        {pending ? "Đang chuyển sang VNPAY..." : "Thanh toán với VNPAY"}
       </Button>
     </div>
   );

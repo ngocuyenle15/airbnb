@@ -54,7 +54,7 @@ export default function SearchListingCard({ listing }: SearchListingCardProps) {
       ? coverImageUrl
       : fallbackImage;
   const basePrice = listing.pricing?.basePrice ?? 0;
-  const currency = listing.pricing?.currency ?? "USD";
+  const currency = listing.pricing?.currency || "VND";
   const recordClick = () => {
     const token =
       typeof window !== "undefined" ? authStorage.getAccessToken() : null;

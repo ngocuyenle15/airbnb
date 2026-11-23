@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 describe("authStorage", () => {
   beforeEach(() => {
     localStorage.clear();
+    sessionStorage.clear();
     vi.resetModules();
   });
 
@@ -40,6 +41,42 @@ describe("authStorage", () => {
 
     expect(authStorage.getAccessToken()).toBeNull();
     expect(authStorage.getUser()).toBeNull();
+  });
+
+  // S3: user-scoped caches must not outlive the session on a shared computer.
+  it("clearAuth purges notification caches and legacy keys but keeps trip notes", async () => {
+    const { authStorage } = await import("./auth-storage");
+    localStorage.setItem("airbnb:notifications:bell-cache:u1", "{}");
+    sessionStorage.setItem("airbnb:notifications:bell-cache:u1", "{}");
+    localStorage.setItem("temp_username", "alice");
+    localStorage.setItem("airbnb:trip-notes:u1:b1", "door code 1234");
+    localStorage.setItem("unrelated", "keep");
+
+    authStorage.clearAuth();
+
+    expect(
+      localStorage.getItem("airbnb:notifications:bell-cache:u1"),
+    ).toBeNull();
+    expect(
+      sessionStorage.getItem("airbnb:notifications:bell-cache:u1"),
+    ).toBeNull();
+    expect(localStorage.getItem("temp_username")).toBeNull();
+    // A silently expired session must not destroy the user's own notes.
+    expect(localStorage.getItem("airbnb:trip-notes:u1:b1")).toBe(
+      "door code 1234",
+    );
+    expect(localStorage.getItem("unrelated")).toBe("keep");
+  });
+
+  it("an explicit logout purge also removes trip notes", async () => {
+    const { purgeUserScopedStorage } = await import("./auth-storage");
+    localStorage.setItem("airbnb:trip-notes:u1:b1", "door code 1234");
+    localStorage.setItem("unrelated", "keep");
+
+    purgeUserScopedStorage({ includeTripNotes: true });
+
+    expect(localStorage.getItem("airbnb:trip-notes:u1:b1")).toBeNull();
+    expect(localStorage.getItem("unrelated")).toBe("keep");
   });
 
   it("notifies the app when a refreshed token arrives", async () => {

@@ -11,5 +11,8 @@ export const selectIsAuthenticated = (state: RootState) =>
 
 export const selectCurrentUser = (state: RootState) => state.auth.user;
 
+/** S6: "restoring" until the page-load session restore has finished. */
+export const selectAuthStatus = (state: RootState) => state.auth.status;
+
 export const selectRegisterSuccessMessage = (state: RootState) =>
   state.auth.registerSuccessMessage;

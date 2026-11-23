@@ -11,6 +11,7 @@ import {
 } from "@/api/endpoints/notification";
 import { selectIsAuthenticated } from "@/features/auth/authSelectors";
 import { parseJwt } from "@/lib/jwt";
+import { NOTIFICATION_CACHE_KEY_PREFIX } from "@/lib/auth-storage";
 import { cn } from "@/lib/utils";
 import type { RootState } from "@/store";
 import { ScrollArea } from "../ui/scroll-area";
@@ -20,7 +21,6 @@ type CachedBellState = {
   unreadCount: number;
 };
 
-const NOTIFICATION_CACHE_KEY_PREFIX = "airbnb:notifications:bell-cache";
 const SAFE_NOTIFICATION_PATH_PREFIXES = [
   "/admin",
   "/host",
@@ -194,6 +194,7 @@ export default function NotificationBell() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [loading, setLoading] = useState(false);
   const [pageSize, setPageSize] = useState(20);
+  const [hasMore, setHasMore] = useState(false);
   const loadedCacheKeyRef = useRef<string | null>(null);
   const notificationCacheKey = useMemo(() => {
     const subject = token ? parseJwt(token)?.sub : null;
@@ -222,7 +223,9 @@ export default function NotificationBell() {
 
   const readCache = useCallback((): CachedBellState | null => {
     if (typeof window === "undefined" || !notificationCacheKey) return null;
-    const sources = [window.sessionStorage, window.localStorage];
+    // S3: sessionStorage only. The cache holds booking/refund/complaint texts and must not
+    // survive the browser session; localStorage entries from older builds are purged on logout.
+    const sources = [window.sessionStorage];
     for (const source of sources) {
       try {
         const raw = source.getItem(notificationCacheKey);
@@ -252,7 +255,6 @@ export default function NotificationBell() {
       });
       try {
         window.sessionStorage.setItem(notificationCacheKey, payload);
-        window.localStorage.setItem(notificationCacheKey, payload);
       } catch {
         // ignore storage failures
       }
@@ -260,21 +262,37 @@ export default function NotificationBell() {
     [notificationCacheKey],
   );
 
+  // Latest values for callbacks that must not re-run effects: the SSE stream used to be closed
+  // and reopened on every token refresh (minutes) and every "Load more".
+  const pageSizeRef = useRef(pageSize);
+  pageSizeRef.current = pageSize;
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  const unreadRef = useRef(unreadCount);
+  unreadRef.current = unreadCount;
+  // The signed-in identity (JWT sub), stable across token refreshes. The API client and the
+  // stream read the current token themselves.
+  const sessionKey = isAuthenticated ? notificationCacheKey : null;
+
   const refreshNotifications = useCallback(
-    async (limit = pageSize) => {
-      if (!isAuthenticated || !token) return;
+    async (limit: number) => {
+      if (!sessionKey) return;
 
       setLoading(true);
       try {
+        // Ask for one extra item: the list endpoint returns at most `limit`, so this is the only
+        // way to know whether "Load more" has anything to load.
         const listResponse = await notificationAPI.getMyNotifications(
           false,
-          limit,
+          limit + 1,
         );
 
-        const rawItems = listResponse.data.items ?? [];
+        const fetched = listResponse.data.items ?? [];
+        const rawItems = fetched.slice(0, limit);
         const nextUnread = listResponse.data.totalUnread ?? 0;
 
         setItems(rawItems);
+        setHasMore(fetched.length > limit);
         setUnreadCount(nextUnread);
         writeCache(rawItems, nextUnread);
       } catch {
@@ -283,20 +301,21 @@ export default function NotificationBell() {
         setLoading(false);
       }
     },
-    [isAuthenticated, pageSize, token, writeCache],
+    [sessionKey, writeCache],
   );
 
   useEffect(() => {
-    if (!isAuthenticated || !token) {
+    if (!sessionKey) {
       setOpen(false);
       setItems([]);
       setUnreadCount(0);
+      setHasMore(false);
       return;
     }
 
-    if (loadedCacheKeyRef.current !== notificationCacheKey) {
+    if (loadedCacheKeyRef.current !== sessionKey) {
       const cached = readCache();
-      loadedCacheKeyRef.current = notificationCacheKey;
+      loadedCacheKeyRef.current = sessionKey;
       if (cached) {
         setItems(cached.items);
         setUnreadCount(cached.unreadCount);
@@ -304,17 +323,10 @@ export default function NotificationBell() {
     }
 
     void refreshNotifications(pageSize);
-  }, [
-    isAuthenticated,
-    notificationCacheKey,
-    pageSize,
-    readCache,
-    refreshNotifications,
-    token,
-  ]);
+  }, [sessionKey, pageSize, readCache, refreshNotifications]);
 
   useEffect(() => {
-    if (!isAuthenticated || !token) return;
+    if (!sessionKey) return;
 
     const controller = new AbortController();
 
@@ -328,26 +340,26 @@ export default function NotificationBell() {
             onNotification: (notification) => {
               if (!notification.id || notification.type === "MESSAGE") return;
 
-              setItems((currentItems) => {
-                const alreadyPresent = currentItems.some(
-                  (item) => item.id === notification.id,
-                );
-                const nextItems = [
-                  notification,
-                  ...currentItems.filter((item) => item.id !== notification.id),
-                ].slice(0, 100);
+              // Compute next state outside the updaters: side effects inside a state updater
+              // run twice in StrictMode (unread count +2, cache written twice).
+              const currentItems = itemsRef.current;
+              const alreadyPresent = currentItems.some(
+                (item) => item.id === notification.id,
+              );
+              const nextItems = [
+                notification,
+                ...currentItems.filter((item) => item.id !== notification.id),
+              ].slice(0, 100);
+              const nextUnread =
+                alreadyPresent || notification.read
+                  ? unreadRef.current
+                  : unreadRef.current + 1;
 
-                setUnreadCount((currentUnread) => {
-                  const nextUnread =
-                    alreadyPresent || notification.read
-                      ? currentUnread
-                      : currentUnread + 1;
-                  writeCache(nextItems, nextUnread);
-                  return nextUnread;
-                });
-
-                return nextItems;
-              });
+              itemsRef.current = nextItems;
+              unreadRef.current = nextUnread;
+              setItems(nextItems);
+              setUnreadCount(nextUnread);
+              writeCache(nextItems, nextUnread);
             },
           });
           reconnectDelayMs = 1000;
@@ -361,7 +373,7 @@ export default function NotificationBell() {
         }
 
         if (controller.signal.aborted) return;
-        await refreshNotifications(pageSize);
+        await refreshNotifications(pageSizeRef.current);
         await waitForReconnect(reconnectDelayMs, controller.signal);
         reconnectDelayMs = Math.min(reconnectDelayMs * 2, 30000);
       }
@@ -369,7 +381,7 @@ export default function NotificationBell() {
 
     void connect();
     return () => controller.abort();
-  }, [isAuthenticated, pageSize, refreshNotifications, token, writeCache]);
+  }, [sessionKey, refreshNotifications, writeCache]);
 
   useEffect(() => {
     const handleOutsideClick = (event: MouseEvent) => {
@@ -587,7 +599,7 @@ export default function NotificationBell() {
               )}
             </div>
 
-            {sortedItems.length > pageSize ? (
+            {hasMore && pageSize < 100 ? (
               <div className="border-t border-zinc-100 px-4 py-3">
                 <button
                   type="button"

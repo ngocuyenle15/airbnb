@@ -205,6 +205,31 @@ public class PaymentService {
         return candidate.isBefore(floor) ? floor : candidate;
     }
 
+    /**
+     * B1: "Pay now" on a PENDING_PAYMENT booking must reuse that booking's own VNPAY link instead
+     * of going through {@link #checkout}, which would create a second booking/calendar hold.
+     * Only the guest who owns the payment may resume it; other callers get 404 so booking ids
+     * cannot be probed.
+     */
+    @Transactional(readOnly = true)
+    public CheckoutResponse resumeCheckout(UUID bookingId) {
+        // 401/403 for a missing or non-UUID subject, never a 500.
+        UUID guestId = com.paymentservice.security.CallerIdentity.requireUserId(currentJwt());
+        Payment payment = paymentRepository.findByBookingId(bookingId)
+                .filter(existing -> guestId.equals(existing.getGuestId()))
+                .orElseThrow(() -> BusinessException.notFound("Payment not found"));
+        if (payment.getStatus() != PaymentStatus.PAYMENT_PENDING) {
+            throw BusinessException.conflict("This booking is not awaiting payment");
+        }
+        if (payment.getPaymentUrl() == null || payment.getPaymentUrl().isBlank()
+                || payment.getExpiresAt() == null || !payment.getExpiresAt().isAfter(LocalDateTime.now())) {
+            throw BusinessException.conflict("The payment link for this booking has expired");
+        }
+        CheckoutResponse response = toCheckoutResponse(payment);
+        response.setMessage("Existing payment link returned for this booking.");
+        return response;
+    }
+
     private CheckoutResponse toCheckoutResponse(Payment payment) {
         return CheckoutResponse.builder()
                 .bookingId(payment.getBookingId())
@@ -364,7 +389,13 @@ public class PaymentService {
 
     @Transactional(readOnly = true)
     public PaymentStatusResponse getPaymentStatus(UUID paymentId) {
+        // Only the guest, the host or an admin may read a payment; everyone else gets 404 so
+        // payment ids cannot be probed.
+        Jwt jwt = currentJwt();
+        UUID caller = com.paymentservice.security.CallerIdentity.requireUserId(jwt);
+        boolean admin = com.paymentservice.security.CallerIdentity.isAdmin(jwt);
         Payment payment = paymentRepository.findById(paymentId)
+                .filter(found -> admin || caller.equals(found.getGuestId()) || caller.equals(found.getHostId()))
                 .orElseThrow(() -> BusinessException.notFound("Payment not found"));
         return PaymentStatusResponse.builder()
                 .paymentId(payment.getId())

@@ -32,7 +32,12 @@ function loadGoogleMaps() {
     script.async = true;
     script.defer = true;
     script.onload = () => resolve();
-    script.onerror = () => reject(new Error("Google Maps failed to load"));
+    script.onerror = () => {
+      // Don't cache a failed load: drop the promise and the dead tag so a later mount retries.
+      window.googleMapsPromise = undefined;
+      script.remove();
+      reject(new Error("Google Maps failed to load"));
+    };
     document.head.appendChild(script);
   });
 
@@ -51,7 +56,9 @@ export default function LocationPickerMap({
   const clickListenerRef = useRef<any>(null);
   const onChangeRef = useRef(onChange);
   const positionRef = useRef({ lat: latitude, lng: longitude });
-  const lastGeocodedAddressRef = useRef("");
+  // Seeded with the address at mount so only edits made after mount are geocoded. Geocoding the
+  // initial address would move a pin the host placed by hand (and the next save would persist it).
+  const lastGeocodedAddressRef = useRef(address?.trim() ?? "");
   const geocodeRequestRef = useRef(0);
   const [loadFailed, setLoadFailed] = useState(false);
 

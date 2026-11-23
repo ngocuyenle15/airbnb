@@ -20,7 +20,8 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { notFound, useParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useSelector } from "react-redux";
 
 import { activityAPI } from "@/api/endpoints/activity";
 import { getListingUnavailableDates } from "@/api/endpoints/booking";
@@ -44,6 +45,7 @@ import {
   setCachedProfileIdentity,
 } from "@/lib/profile-identity-cache";
 import { authStorage } from "@/lib/auth-storage";
+import type { RootState } from "@/store";
 
 type RatingRecord = {
   id?: string;
@@ -565,16 +567,21 @@ export default function RoomDetail() {
     };
   }, [id]);
 
+  // Record one VIEW per listing for signed-in users. On a direct link / F5 the session is restored
+  // after mount, so wait for auth status "ready" instead of checking the token only once.
+  const authStatus = useSelector((state: RootState) => state.auth.status);
+  const authToken = useSelector((state: RootState) => state.auth.token);
+  const recordedViewRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!listing?.listingId) return;
+    const listingId = listing?.listingId;
+    if (!listingId || authStatus !== "ready" || !authToken) return;
+    if (recordedViewRef.current === listingId) return;
+    recordedViewRef.current = listingId;
 
-    const token = authStorage.getAccessToken();
-    if (!token) return;
-
-    void activityAPI.recordActivity(listing.listingId, {
-      eventType: "VIEW",
+    activityAPI.recordActivity(listingId, { eventType: "VIEW" }).catch(() => {
+      // tracking is best effort
     });
-  }, [listing?.listingId]);
+  }, [listing?.listingId, authStatus, authToken]);
 
   const hostDisplayName =
     listing?.host?.fullName?.trim() ?? host?.fullName?.trim() ?? "";

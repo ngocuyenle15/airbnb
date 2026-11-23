@@ -3,9 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import { useEffect, useState } from "react";
 import { useSelector } from "react-redux";
-import { authStorage } from "@/lib/auth-storage";
+import { selectAuthStatus } from "@/features/auth/authSelectors";
 import { hasRealmRole, isJwtExpired } from "@/lib/jwt";
 import type { RootState } from "@/store";
 
@@ -19,18 +18,19 @@ export function HostRouteGuard({
   allowOnboarding?: boolean;
 }) {
   const pathname = usePathname();
-  const reduxToken = useSelector((state: RootState) => state.auth.token);
-  const [storageToken, setStorageToken] = useState<string | null>(null);
-  const [checkedStorage, setCheckedStorage] = useState(false);
+  // Redux mirrors the in-memory access token; it is the single source of truth.
+  const token = useSelector((state: RootState) => state.auth.token);
+  const authStatus = useSelector(selectAuthStatus);
 
-  useEffect(() => {
-    setStorageToken(authStorage.getAccessToken());
-    setCheckedStorage(true);
-  }, []);
-
-  const token = reduxToken ?? storageToken;
-  if (!checkedStorage && !reduxToken) {
-    return <div className="min-h-[50vh] animate-pulse bg-neutral-50" />;
+  // S6: after a reload the session is restored from the refresh cookie. Until that finishes the
+  // user is not "signed out", so show a skeleton instead of the sign-in prompt.
+  if (!token && authStatus === "restoring") {
+    return (
+      <div
+        className="min-h-[50vh] animate-pulse bg-neutral-50"
+        aria-busy="true"
+      />
+    );
   }
 
   if (!token || isJwtExpired(token)) {

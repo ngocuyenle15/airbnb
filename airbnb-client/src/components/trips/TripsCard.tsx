@@ -19,15 +19,13 @@ import { ReservationStatusBadge } from "./ReservationStatusBadge";
 import { PaymentCountdownTimer } from "./PaymentCountdownTimer";
 import { usePaymentCountdown } from "./usePaymentCountdown";
 import { BookingStatus, BookingTripsResponse } from "@/types/booking.type";
-import { useRouter } from "next/navigation";
+import { useResumePayment } from "@/hooks/useResumePayment";
 
 interface TripsCardProps {
   trip: BookingTripsResponse;
 }
 
 export function TripsCard({ trip }: TripsCardProps) {
-  const router = useRouter();
-
   const nights = getNights(trip.checkInDate, trip.checkOutDate);
 
   const totalGuests = trip.numAdults + trip.numChildren;
@@ -66,26 +64,12 @@ export function TripsCard({ trip }: TripsCardProps) {
       ? "border-amber-200 bg-amber-50/60"
       : "border-slate-100 bg-white";
 
-  const handlePayNow = () => {
-    const params = new URLSearchParams({
-      checkin: trip.checkInDate,
-      checkout: trip.checkOutDate,
-
-      numberOfAdults: String(trip.numAdults),
-
-      numberOfChildren: String(trip.numChildren),
-
-      numberOfInfants: String(trip.numInfants),
-
-      numberOfPets: String(trip.numPets),
-
-      guestCurrency: trip.currency,
-
-      bookingId: trip.bookingId,
-    });
-
-    router.push(`/checkout/${trip.listingId}?${params.toString()}`);
-  };
+  // B1: resume this booking's own payment; going through /checkout would create a new booking.
+  const {
+    resume: handlePayNow,
+    pending: payNowPending,
+    error: payNowError,
+  } = useResumePayment(trip.bookingId);
 
   return (
     <div
@@ -194,13 +178,22 @@ export function TripsCard({ trip }: TripsCardProps) {
         </div>
 
         {showPayNow && (
-          <button
-            type="button"
-            onClick={handlePayNow}
-            className="mt-4 w-full inline-flex items-center justify-center gap-2 rounded-xl border border-amber-200 bg-white text-amber-700 text-sm font-medium py-2.5 hover:bg-amber-50 transition-colors"
-          >
-            Pay now
-          </button>
+          <>
+            <button
+              type="button"
+              onClick={handlePayNow}
+              disabled={payNowPending}
+              aria-busy={payNowPending}
+              className="mt-4 w-full inline-flex items-center justify-center gap-2 rounded-xl border border-amber-200 bg-white text-amber-700 text-sm font-medium py-2.5 hover:bg-amber-50 transition-colors disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {payNowPending ? "Redirecting to VNPAY..." : "Pay now"}
+            </button>
+            {payNowError && (
+              <p role="alert" className="mt-2 text-sm text-red-600">
+                {payNowError}
+              </p>
+            )}
+          </>
         )}
       </div>
     </div>

@@ -1,9 +1,16 @@
 "use client";
 import { useEffect, useState } from "react";
+import {
+  parseBackendInstant,
+  serverNow,
+  syncServerClock,
+} from "@/lib/server-clock";
 
 const getRemainingMs = (expiresAt?: string) => {
   if (!expiresAt) return 0;
-  return Math.max(0, new Date(expiresAt).getTime() - Date.now());
+  const expiresAtMs = parseBackendInstant(expiresAt);
+  if (!Number.isFinite(expiresAtMs)) return 0;
+  return Math.max(0, expiresAtMs - serverNow());
 };
 
 export function usePaymentCountdown(expiresAt?: string) {
@@ -17,10 +24,18 @@ export function usePaymentCountdown(expiresAt?: string) {
       return;
     }
 
+    let active = true;
     const tick = () => setRemainingMs(getRemainingMs(expiresAt));
     tick();
+    // Re-evaluate once the server clock offset is known.
+    void syncServerClock().then(() => {
+      if (active) tick();
+    });
     const interval = setInterval(tick, 1000);
-    return () => clearInterval(interval);
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
   }, [expiresAt]);
 
   const minutes = Math.max(0, Math.floor(remainingMs / 60000));

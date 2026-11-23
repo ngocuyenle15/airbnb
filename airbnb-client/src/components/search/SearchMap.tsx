@@ -106,7 +106,10 @@ function centerMapByDestination(
     ) => {
       const location = results?.[0]?.geometry?.location;
 
-      if (shouldIgnoreResult() || status !== "OK" || !location) {
+      // A late callback from an old search must not drag the map away from the newer view.
+      if (shouldIgnoreResult()) return;
+
+      if (status !== "OK" || !location) {
         map.setCenter({ lat: fallback.lat, lng: fallback.lng });
         map.setZoom(fallback.zoom);
         return;
@@ -147,7 +150,12 @@ function loadGoogleMaps() {
     script.async = true;
     script.defer = true;
     script.onload = () => resolve();
-    script.onerror = () => reject(new Error("Google Maps failed to load"));
+    script.onerror = () => {
+      // Don't cache a failed load: drop the promise and the dead tag so a later mount retries.
+      window.googleMapsPromise = undefined;
+      script.remove();
+      reject(new Error("Google Maps failed to load"));
+    };
     document.head.appendChild(script);
   });
 

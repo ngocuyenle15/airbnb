@@ -10,6 +10,7 @@ import com.listingservice.mapper.IListingPricingMapper;
 import com.listingservice.repository.ListingPricingRepository;
 import com.listingservice.repository.ListingRepository;
 import com.listingservice.service.IListingPricingService;
+import com.listingservice.service.pricing.GuestServiceFeePolicy;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
@@ -28,6 +29,7 @@ public class ListingPricingService implements IListingPricingService {
     ListingPricingRepository listingPricingRepository;
     ListingRepository listingRepository;
     IListingPricingMapper listingPricingMapper;
+    GuestServiceFeePolicy guestServiceFeePolicy;
     
     @Override
     @Transactional
@@ -43,6 +45,8 @@ public class ListingPricingService implements IListingPricingService {
                         .build());
         
         listingPricingMapper.updateEntity(pricing, request);
+        // B3: the platform owns the guest service fee; the host cannot set it.
+        pricing.setServiceFeePercentage(guestServiceFeePolicy.percentage());
         
         ListingPricing savedPricing = listingPricingRepository.save(pricing);
         log.info("Pricing created/updated for listing: {}", listingId);

@@ -253,7 +253,8 @@ export interface ListingPricingPayload {
   basePrice: number;
   currency: string;
   cleaningFee?: number;
-  serviceFeePercentage?: number;
+  // No serviceFeePercentage: the guest service fee is a platform setting the host cannot change
+  // (B3). The server ignores it if sent.
   weekendPrice?: number;
   weeklyDiscount?: number;
   monthlyDiscount?: number;
@@ -522,6 +523,21 @@ export const listingAPI = {
     return apiClient.post(
       `${prefix}/listings/${listingId}/house-rules`,
       payload,
+      withAuth(token),
+    );
+  },
+
+  /**
+   * Host-only access info (wifi, entry code, check-in guide). The public listing endpoint never
+   * returns it, so the editor must load it from here before allowing a save (B2). Answers 404 when
+   * the listing has no access info yet.
+   */
+  getAccessInfo: (
+    token: string | null,
+    listingId: string,
+  ): Promise<AxiosResponse<ApiResponse<ListingAccessInfoResponse>>> => {
+    return apiClient.get(
+      `${prefix}/listings/${listingId}/access-info`,
       withAuth(token),
     );
   },

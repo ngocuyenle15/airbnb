@@ -1,6 +1,6 @@
 "use client";
 
-import { differenceInDays, format, parseISO } from "date-fns";
+import { format, parseISO } from "date-fns";
 import { vi } from "date-fns/locale";
 import { ArrowLeft, ShieldCheck } from "lucide-react";
 import Image from "next/image";
@@ -22,7 +22,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { formatPrice } from "@/contants";
-import { getCancellationPolicyDetail } from "@/lib/cancellation-policy";
+import {
+  findCancellationPolicyDetail,
+  UNCONFIRMED_CANCELLATION_POLICY_TEXT,
+} from "@/lib/cancellation-policy";
+import { countNights, validateCheckoutIntent } from "@/lib/checkout-intent";
 
 // ────────────────────────────────────────────────────────────
 // Types — khớp với response của listingAPI.getRoomById
@@ -333,10 +337,9 @@ export default function CheckoutContent({
   const [guestDialogOpen, setGuestDialogOpen] = useState(false);
 
   // ── Tính giá từ data server — không thể fake ─────────────
-  const nights = differenceInDays(
-    parseISO(currentIntent.checkout),
-    parseISO(currentIntent.checkin),
-  );
+  const rawNights = countNights(currentIntent.checkin, currentIntent.checkout);
+  // Never price a negative or NaN stay; submission is blocked by intentValid anyway.
+  const nights = rawNights > 0 ? rawNights : 0;
   const { basePrice, cleaningFee, serviceFeePercentage, currency } =
     room.pricing;
   const subtotal = basePrice * nights;
@@ -347,9 +350,15 @@ export default function CheckoutContent({
     room.checkInEndTime ?? room.houseRules?.checkInTo,
   );
   const petsAllowed = !!room.houseRules?.petsAllowed;
-  const cancellationPolicy = getCancellationPolicyDetail(
+  const cancellationPolicy = findCancellationPolicyDetail(
     room.cancellationPolicyCode,
   );
+  const intentErrors = validateCheckoutIntent(currentIntent, {
+    maxGuests: room.maxGuests,
+    petsAllowed,
+    currency,
+  });
+  const intentValid = intentErrors.length === 0;
 
   const updateIntent = (nextIntent: BookingIntent) => {
     setCurrentIntent(nextIntent);
@@ -531,7 +540,19 @@ export default function CheckoutContent({
                 key={`${currentIntent.checkin}-${currentIntent.checkout}-${currentIntent.numberOfAdults}-${currentIntent.numberOfChildren}-${currentIntent.numberOfInfants}-${currentIntent.numberOfPets}`}
                 roomId={room.listingId}
                 bookingIntent={currentIntent}
+                listingCurrency={currency}
+                canSubmit={intentValid}
               />
+              {!intentValid && (
+                <ul
+                  role="alert"
+                  className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+                >
+                  {intentErrors.map((error) => (
+                    <li key={error}>{error}</li>
+                  ))}
+                </ul>
+              )}
               {/*</div>*/}
             </div>
 
@@ -587,18 +608,28 @@ export default function CheckoutContent({
 
             {/* Cancellation policy */}
             <div className="mx-6 rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3 text-sm leading-relaxed text-zinc-700">
-              <p className="font-semibold text-zinc-900">
-                {cancellationPolicy.label} cancellation
-              </p>
-              <p className="mt-1 text-zinc-600">{cancellationPolicy.summary}</p>
-              <ul className="mt-2 space-y-1 text-zinc-600">
-                {cancellationPolicy.rules.map((rule) => (
-                  <li key={rule} className="flex gap-2">
-                    <span className="mt-2 size-1 shrink-0 rounded-full bg-zinc-400" />
-                    <span>{rule}</span>
-                  </li>
-                ))}
-              </ul>
+              {cancellationPolicy ? (
+                <>
+                  <p className="font-semibold text-zinc-900">
+                    {cancellationPolicy.label} cancellation
+                  </p>
+                  <p className="mt-1 text-zinc-600">
+                    {cancellationPolicy.summary}
+                  </p>
+                  <ul className="mt-2 space-y-1 text-zinc-600">
+                    {cancellationPolicy.rules.map((rule) => (
+                      <li key={rule} className="flex gap-2">
+                        <span className="mt-2 size-1 shrink-0 rounded-full bg-zinc-400" />
+                        <span>{rule}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : (
+                <p className="text-zinc-600">
+                  {UNCONFIRMED_CANCELLATION_POLICY_TEXT}
+                </p>
+              )}
             </div>
 
             <div className="mx-6 border-t border-zinc-200">

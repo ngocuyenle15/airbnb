@@ -1,12 +1,8 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-
 import { AuthCard, AuthPageShell, LoginForm } from "@/components/auth";
 
 export default function LoginPage() {
-  const router = useRouter();
-
   return (
     <AuthPageShell>
       <AuthCard
@@ -14,7 +10,9 @@ export default function LoginPage() {
         className="max-w-[420px]"
         contentClassName="sm:p-8"
       >
-        <LoginForm mode="page" onSuccess={() => router.push("/")} />
+        {/* Redirect after login is done by AuthInitializer (provider.tsx): it honours ?next=
+            from the proxy and waits until the server-side session cookie is set. */}
+        <LoginForm mode="page" />
       </AuthCard>
     </AuthPageShell>
   );

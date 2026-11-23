@@ -15,7 +15,7 @@ import {
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import type { ReactNode } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -35,7 +35,7 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { logoutThunk } from "@/features/auth/authSlice";
-import { authStorage } from "@/lib/auth-storage";
+import { selectAuthStatus } from "@/features/auth/authSelectors";
 import { hasRealmRole, isJwtExpired, parseJwt } from "@/lib/jwt";
 import { cn } from "@/lib/utils";
 import type { AppDispatch, RootState } from "@/store";
@@ -86,24 +86,16 @@ const navItems = [
 ];
 
 function useEffectiveToken() {
-  const reduxToken = useSelector((state: RootState) => state.auth.token);
-  const [storageToken, setStorageToken] = useState<string | null>(null);
-  const [hydrated, setHydrated] = useState(false);
-
-  useEffect(() => {
-    const sync = () => {
-      setStorageToken(authStorage.getAccessToken());
-      setHydrated(true);
-    };
-
-    sync();
-    window.addEventListener("auth-token-refreshed", sync);
-    return () => window.removeEventListener("auth-token-refreshed", sync);
-  }, []);
+  // Redux mirrors the in-memory access token. The previous `reduxToken ?? storageToken` kept a
+  // stale token alive after logout (Redux cleared, local state not), so the admin UI stayed open.
+  const token = useSelector((state: RootState) => state.auth.token);
+  const authStatus = useSelector(selectAuthStatus);
 
   return {
-    token: reduxToken ?? storageToken,
-    hydrated,
+    token,
+    // S6: not "hydrated" while the page-load session restore is still running, so the guard
+    // shows a skeleton instead of "Admin access requires sign in".
+    hydrated: Boolean(token) || authStatus === "ready",
   };
 }
 

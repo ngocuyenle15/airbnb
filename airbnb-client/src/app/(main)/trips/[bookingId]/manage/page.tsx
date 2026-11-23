@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { useSelector } from "react-redux";
 import {
@@ -30,7 +30,10 @@ import { PaymentCountdownTimer } from "@/components/trips/PaymentCountdownTimer"
 import { ReservationStatusBadge } from "@/components/trips/ReservationStatusBadge";
 import { TripDetailSkeleton } from "@/components/trips/SkeletonLoader";
 import { usePaymentCountdown } from "@/components/trips/usePaymentCountdown";
+import { useResumePayment } from "@/hooks/useResumePayment";
+import { useSingleFlight } from "@/hooks/useSingleFlight";
 import { formatCurrency, formatDate } from "@/lib/utils";
+import { TRIP_NOTES_KEY_PREFIX } from "@/lib/auth-storage";
 import { parseJwt } from "@/lib/jwt";
 import type { RootState } from "@/store";
 import { extractApiErrorMessage } from "@/types/api.type";
@@ -40,12 +43,14 @@ import type {
   ComplaintType,
   GuestCancellationQuoteResponse,
 } from "@/types/booking.type";
+import { parseBackendInstant } from "@/lib/server-clock";
 
 const fallbackImage = "/header/home.png";
 
 function tripNotesStorageKey(token: string, bookingId: string) {
   const subject = parseJwt(token)?.sub;
-  return subject ? `airbnb:trip-notes:${subject}:${bookingId}` : null;
+  // Prefix shared with purgeUserScopedStorage, which removes notes on explicit logout (S3).
+  return subject ? `${TRIP_NOTES_KEY_PREFIX}${subject}:${bookingId}` : null;
 }
 
 function getApiErrorMessage(error: unknown) {
@@ -108,8 +113,13 @@ function locationLabel(booking: BookingDetailResponse) {
 
 export default function ManageReservationPage() {
   const params = useParams<{ bookingId: string }>();
-  const router = useRouter();
   const token = useSelector((state: RootState) => state.auth.token);
+  // B1: resume this booking's own payment; going through /checkout would create a new booking.
+  const {
+    resume: resumePayment,
+    pending: resumePending,
+    error: resumeError,
+  } = useResumePayment(params.bookingId);
   const [booking, setBooking] = useState<BookingDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -126,6 +136,8 @@ export default function ManageReservationPage() {
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [quoteError, setQuoteError] = useState<string | null>(null);
   const [cancelSubmitting, setCancelSubmitting] = useState(false);
+  const quoteFlight = useSingleFlight();
+  const cancelFlight = useSingleFlight();
   const [complaintType, setComplaintType] =
     useState<ComplaintType>("NOT_AS_DESCRIBED");
   const [complaintDescription, setComplaintDescription] = useState("");
@@ -189,10 +201,13 @@ export default function ManageReservationPage() {
     : (booking?.status ?? "PENDING_PAYMENT");
   const paymentStatus = booking ? mapPaymentStatus(booking) : "pending";
   const expiresTime = booking?.expiresAt
-    ? new Date(booking.expiresAt).toLocaleTimeString("en-US", {
-        hour: "numeric",
-        minute: "2-digit",
-      })
+    ? new Date(parseBackendInstant(booking.expiresAt)).toLocaleTimeString(
+        "en-US",
+        {
+          hour: "numeric",
+          minute: "2-digit",
+        },
+      )
     : null;
 
   const totalAmount = useMemo(
@@ -219,27 +234,31 @@ export default function ManageReservationPage() {
     }
   };
 
-  const loadCancellationQuote = async () => {
-    if (!booking) return;
+  const loadCancellationQuote = () =>
+    quoteFlight.run(async () => {
+      if (!booking) return;
 
-    try {
-      setQuoteLoading(true);
-      setQuoteError(null);
-      const response = await requestCancellationQuote(token, booking.bookingId);
-      setCancellationQuote(response.data);
-    } catch (err) {
-      console.error("Failed to load cancellation quote", err);
-      setQuoteError(
-        extractApiErrorMessage(
-          err,
-          "Could not calculate the cancellation quote. Try again.",
-        ),
-      );
-      setCancellationQuote(null);
-    } finally {
-      setQuoteLoading(false);
-    }
-  };
+      try {
+        setQuoteLoading(true);
+        setQuoteError(null);
+        const response = await requestCancellationQuote(
+          token,
+          booking.bookingId,
+        );
+        setCancellationQuote(response.data);
+      } catch (err) {
+        console.error("Failed to load cancellation quote", err);
+        setQuoteError(
+          extractApiErrorMessage(
+            err,
+            "Could not calculate the cancellation quote. Try again.",
+          ),
+        );
+        setCancellationQuote(null);
+      } finally {
+        setQuoteLoading(false);
+      }
+    });
 
   const openCancellationModal = () => {
     setCancelOpen(true);
@@ -247,61 +266,68 @@ export default function ManageReservationPage() {
     void loadCancellationQuote();
   };
 
-  const handleCancelPendingHold = async () => {
-    if (!booking) return;
+  const handleCancelPendingHold = () =>
+    cancelFlight.run(async () => {
+      if (!booking) return;
 
-    try {
-      await cancelBooking(
-        token,
-        booking.bookingId,
-        "Guest abandoned unpaid hold",
-      );
-      setBooking((current) =>
-        current
-          ? {
-              ...current,
-              status: "EXPIRED",
-              statusDisplayName: "Expired",
-            }
-          : current,
-      );
-      setCancelRequestSent(true);
-    } catch (err) {
-      console.error("Failed to expire pending booking", err);
-      setQuoteError(
-        extractApiErrorMessage(err, "Cancellation failed. Please try again."),
-      );
-    }
-  };
+      try {
+        await cancelBooking(
+          token,
+          booking.bookingId,
+          "Guest abandoned unpaid hold",
+        );
+        setBooking((current) =>
+          current
+            ? {
+                ...current,
+                status: "EXPIRED",
+                statusDisplayName: "Expired",
+              }
+            : current,
+        );
+        setCancelRequestSent(true);
+      } catch (err) {
+        console.error("Failed to expire pending booking", err);
+        setQuoteError(
+          extractApiErrorMessage(err, "Cancellation failed. Please try again."),
+        );
+      }
+    });
 
-  const handleCancelReservation = async (reason: string, quoteId: string) => {
-    if (!booking) return;
+  const handleCancelReservation = (reason: string, quoteId: string) =>
+    cancelFlight.run(async () => {
+      if (!booking) return;
 
-    try {
-      setCancelSubmitting(true);
-      await confirmCancellationQuote(token, booking.bookingId, quoteId, reason);
-      setBooking((current) =>
-        current
-          ? {
-              ...current,
-              status: "CANCELLED_BY_GUEST",
-              statusDisplayName: "Cancelled by guest",
-            }
-          : current,
-      );
-      setCancelRequestSent(true);
-      setCancelOpen(false);
-      setCancellationQuote(null);
-    } catch (err) {
-      console.error("Failed to cancel booking", err);
-      setQuoteError(
-        getApiErrorMessage(err) ??
-          "Cancellation failed. Request a new quote and try again.",
-      );
-    } finally {
-      setCancelSubmitting(false);
-    }
-  };
+      try {
+        setCancelSubmitting(true);
+        await confirmCancellationQuote(
+          token,
+          booking.bookingId,
+          quoteId,
+          reason,
+        );
+        setBooking((current) =>
+          current
+            ? {
+                ...current,
+                status: "CANCELLED_BY_GUEST",
+                statusDisplayName: "Cancelled by guest",
+              }
+            : current,
+        );
+        setCancelRequestSent(true);
+        setCancelOpen(false);
+        setCancellationQuote(null);
+      } catch (err) {
+        console.error("Failed to cancel booking", err);
+        setQuoteError(
+          getApiErrorMessage(err) ??
+            "Cancellation failed. Request a new quote and try again.",
+        );
+      } finally {
+        setCancelSubmitting(false);
+      }
+    });
 
   const submitComplaint = async () => {
     if (!booking || !complaintDescription.trim()) return;
@@ -465,25 +491,20 @@ export default function ManageReservationPage() {
                 <div className="mt-4 flex flex-wrap gap-2">
                   <button
                     type="button"
-                    onClick={() => {
-                      const checkoutParams = new URLSearchParams({
-                        checkin: booking.checkInDate,
-                        checkout: booking.checkOutDate,
-                        numberOfAdults: String(booking.numAdults),
-                        numberOfChildren: String(booking.numChildren),
-                        numberOfInfants: String(booking.numInfants),
-                        numberOfPets: String(booking.numPets),
-                        guestCurrency: booking.currency,
-                        bookingId: booking.bookingId,
-                      });
-                      router.push(
-                        `/checkout/${booking.listingId}?${checkoutParams.toString()}`,
-                      );
-                    }}
-                    className="inline-flex justify-center rounded-full bg-rose-500 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-rose-600"
+                    onClick={resumePayment}
+                    disabled={resumePending}
+                    aria-busy={resumePending}
+                    className="inline-flex justify-center rounded-full bg-rose-500 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-rose-600 disabled:cursor-not-allowed disabled:opacity-60"
                   >
-                    Complete payment
+                    {resumePending
+                      ? "Redirecting to VNPAY..."
+                      : "Complete payment"}
                   </button>
+                  {resumeError ? (
+                    <p role="alert" className="w-full text-sm text-red-600">
+                      {resumeError}
+                    </p>
+                  ) : null}
                 </div>
               ) : null}
             </div>
@@ -752,27 +773,55 @@ export default function ManageReservationPage() {
               <p className="mb-4 text-sm text-slate-500">
                 {booking.cancellationPolicy?.description}
               </p>
-              <div className="mb-4 flex items-center justify-between rounded-xl bg-slate-50 p-3">
-                <span className="text-sm text-slate-600">Potential refund</span>
-                <span
-                  className={`font-bold ${
-                    booking.cancellationPolicy?.refundable
-                      ? "text-emerald-600"
-                      : "text-red-500"
-                  }`}
-                >
-                  {booking.cancellationPolicy?.refundable
-                    ? formatCurrency(totalAmount, booking.currency)
-                    : "No refund"}
-                </span>
-              </div>
+              {booking.status === "CONFIRMED" ? (
+                // S8: only the server quote knows the real refund (policy + timing); never guess it here.
+                cancellationQuote ? (
+                  <div className="mb-4 rounded-xl bg-slate-50 p-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm text-slate-600">
+                        Refund if you cancel now
+                      </span>
+                      <span className="font-bold text-emerald-600">
+                        {formatCurrency(
+                          Number(cancellationQuote.refundAmount),
+                          cancellationQuote.currency,
+                        )}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-slate-500">
+                      Quote valid until{" "}
+                      {new Date(
+                        parseBackendInstant(cancellationQuote.expiresAt),
+                      ).toLocaleTimeString("en-US", {
+                        hour: "numeric",
+                        minute: "2-digit",
+                      })}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="mb-4 rounded-xl bg-slate-50 p-3 text-sm text-slate-600">
+                    <p>
+                      Refund amount is calculated when you request cancellation.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void loadCancellationQuote()}
+                      disabled={quoteLoading}
+                      className="mt-2 font-medium text-slate-900 underline underline-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {quoteLoading ? "Calculating..." : "See refund amount"}
+                    </button>
+                  </div>
+                )
+              ) : null}
               <button
                 type="button"
                 onClick={
                   booking.status === "PENDING_PAYMENT"
-                    ? handleCancelPendingHold
+                    ? () => void handleCancelPendingHold()
                     : openCancellationModal
                 }
+                disabled={cancelFlight.pending}
                 className="w-full rounded-xl border border-red-200 py-2.5 text-sm font-medium text-red-600 transition-all hover:bg-red-50"
               >
                 Cancel this reservation
@@ -801,8 +850,10 @@ export default function ManageReservationPage() {
         quoteError={quoteError}
         submitting={cancelSubmitting}
         onClose={() => setCancelOpen(false)}
-        onRetryQuote={loadCancellationQuote}
-        onConfirm={handleCancelReservation}
+        onRetryQuote={() => void loadCancellationQuote()}
+        onConfirm={(reason, quoteId) =>
+          void handleCancelReservation(reason, quoteId)
+        }
       />
     </div>
   );

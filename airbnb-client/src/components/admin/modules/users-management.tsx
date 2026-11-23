@@ -31,6 +31,16 @@ import {
   getAdminErrorMessage,
   TextStatusPill,
 } from "@/components/admin/admin-ui";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -41,6 +51,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { useSingleFlight } from "@/hooks/useSingleFlight";
 import { parseJwt } from "@/lib/jwt";
 
 function getInitials(name?: string | null) {
@@ -95,6 +106,12 @@ export function UsersManagementModule() {
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [updatingUserId, setUpdatingUserId] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
+  const { run: runBlockAction, pending: blockActionPending } =
+    useSingleFlight();
+  const [pendingBlock, setPendingBlock] = useState<{
+    item: AdminUserRecord;
+    blocked: boolean;
+  } | null>(null);
 
   const loadUsers = useCallback(
     (active: () => boolean = () => true) => {
@@ -157,36 +174,38 @@ export function UsersManagementModule() {
       return;
     }
 
-    setUpdatingUserId(item.keycloakUserId);
-    setActionMessage(null);
-    try {
-      if (blocked) {
-        await blockAdminUser(token, item.keycloakUserId);
-      } else {
-        await unblockAdminUser(token, item.keycloakUserId);
+    await runBlockAction(async () => {
+      setUpdatingUserId(item.keycloakUserId);
+      setActionMessage(null);
+      try {
+        if (blocked) {
+          await blockAdminUser(token, item.keycloakUserId);
+        } else {
+          await unblockAdminUser(token, item.keycloakUserId);
+        }
+        setItems((current) =>
+          current.map((user) =>
+            user.keycloakUserId === item.keycloakUserId
+              ? { ...user, enabled: !blocked }
+              : user,
+          ),
+        );
+        setActionMessage(
+          blocked
+            ? `${item.fullName || "User"} has been blocked.`
+            : `${item.fullName || "User"} has been unblocked.`,
+        );
+      } catch (err) {
+        setActionMessage(
+          getAdminErrorMessage(
+            err,
+            blocked ? "Block user failed." : "Unblock user failed.",
+          ),
+        );
+      } finally {
+        setUpdatingUserId(null);
       }
-      setItems((current) =>
-        current.map((user) =>
-          user.keycloakUserId === item.keycloakUserId
-            ? { ...user, enabled: !blocked }
-            : user,
-        ),
-      );
-      setActionMessage(
-        blocked
-          ? `${item.fullName || "User"} has been blocked.`
-          : `${item.fullName || "User"} has been unblocked.`,
-      );
-    } catch (err) {
-      setActionMessage(
-        getAdminErrorMessage(
-          err,
-          blocked ? "Block user failed." : "Unblock user failed.",
-        ),
-      );
-    } finally {
-      setUpdatingUserId(null);
-    }
+    });
   }
 
   async function syncKeycloakUsers() {
@@ -346,9 +365,15 @@ export function UsersManagementModule() {
                                   : "destructive"
                               }
                               size="sm"
-                              disabled={updatingUserId === item.keycloakUserId}
+                              disabled={
+                                blockActionPending ||
+                                updatingUserId === item.keycloakUserId
+                              }
                               onClick={() =>
-                                updateUserBlocked(item, item.enabled !== false)
+                                setPendingBlock({
+                                  item,
+                                  blocked: item.enabled !== false,
+                                })
                               }
                               className="gap-2"
                             >
@@ -408,6 +433,46 @@ export function UsersManagementModule() {
           </div>
         </AdminCard>
       </div>
+      <AlertDialog
+        open={pendingBlock !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingBlock(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {pendingBlock?.blocked ? "Block" : "Unblock"}{" "}
+              {pendingBlock?.item.fullName || "this user"}?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Keycloak account {pendingBlock?.item.keycloakUserId}.{" "}
+              {pendingBlock?.blocked
+                ? "The account will be disabled in Keycloak and the user will not be able to sign in until an admin unblocks it."
+                : "The account will be re-enabled in Keycloak and the user will be able to log in again."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={blockActionPending}>
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction
+              variant={pendingBlock?.blocked ? "destructive" : "default"}
+              disabled={blockActionPending}
+              onClick={() => {
+                if (pendingBlock) {
+                  void updateUserBlocked(
+                    pendingBlock.item,
+                    pendingBlock.blocked,
+                  );
+                }
+              }}
+            >
+              {pendingBlock?.blocked ? "Block user" : "Unblock user"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }

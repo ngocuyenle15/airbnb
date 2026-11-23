@@ -68,12 +68,14 @@ export function BookingCard({
   const nightCount =
     date?.from && date?.to ? differenceInDays(date.to, date.from) : 0;
 
-  const subtotal = pricing.basePrice * (nightCount || 1);
+  // No fake night: a range with from === to is 0 nights and cannot be reserved.
+  const canReserve = nightCount >= 1;
+  const subtotal = pricing.basePrice * nightCount;
   const serviceFee = (subtotal * pricing.serviceFeePercentage) / 100;
   const total = subtotal + pricing.cleaningFee + serviceFee;
 
   const handleReserve = () => {
-    if (!date?.from || !date?.to) return;
+    if (!date?.from || !date?.to || !canReserve) return;
 
     const params = new URLSearchParams({
       checkin: format(date.from, "yyyy-MM-dd"),
@@ -179,13 +181,17 @@ export function BookingCard({
 
       <Button
         onClick={handleReserve}
-        disabled={!availabilityReady}
+        disabled={
+          !availabilityReady || Boolean(date?.from && date?.to && !canReserve)
+        }
         className="mt-4 h-12 w-full rounded-full bg-[#ff385c] text-base font-semibold text-white hover:bg-[#e61e4d]"
       >
         {!availabilityReady
           ? "Availability unavailable"
           : date?.from && date?.to
-            ? "Reserve"
+            ? canReserve
+              ? "Reserve"
+              : "Select at least 1 night"
             : "Check availability"}
       </Button>
 

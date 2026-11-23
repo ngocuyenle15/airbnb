@@ -10,6 +10,7 @@ import {
   AUTH_SESSION_EXPIRED_EVENT,
   SESSION_EXPIRED_MESSAGE,
 } from "@/lib/auth-session";
+import { clearServerSession } from "@/lib/server-session";
 import type { AppDispatch } from "@/store";
 
 export function AuthSessionHandler() {
@@ -35,6 +36,7 @@ export function AuthSessionHandler() {
        */
       dispatch(logout());
       useWishlistStore.getState().reset();
+      void clearServerSession();
 
       toast.warning(SESSION_EXPIRED_MESSAGE, {
         id: AUTH_SESSION_EXPIRED_EVENT,

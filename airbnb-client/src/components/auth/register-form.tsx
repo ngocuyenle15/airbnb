@@ -59,7 +59,6 @@ export function RegisterForm({
 
       if (registerThunk.fulfilled.match(result)) {
         reset();
-        localStorage.setItem("temp_username", data.username);
         onSuccess?.(data);
       }
     } catch (err) {

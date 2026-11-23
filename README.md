@@ -37,6 +37,28 @@ sh run-local.sh                                        # chờ từng service tr
 cd airbnb-client && cp .env.example .env.local && npm ci && npm run dev
 ```
 
+## Biến môi trường
+
+Backend đọc `.env` ở thư mục gốc (mẫu: `.env.example`, mọi secret đều bắt buộc). Frontend đọc `airbnb-client/.env.local` (mẫu: `airbnb-client/.env.example`). Các biến dưới đây thêm ở đợt sửa 23/11/2026; danh sách đầy đủ nằm trong hai file mẫu.
+
+**Backend (`.env` gốc)**
+
+| Biến | Mặc định | Ý nghĩa |
+|---|---|---|
+| `GUEST_SERVICE_FEE_PERCENTAGE` | `5` | Phí dịch vụ của khách (% tiền phòng), listing-service. Host không đặt được. **Mỗi lần khởi động, mọi listing được đồng bộ về giá trị này**, kể cả listing đang lưu 0%. |
+
+**Frontend (`airbnb-client/.env.local`)**
+
+| Biến | Bắt buộc | Ý nghĩa |
+|---|---|---|
+| `NEXT_PUBLIC_API_BASE_URL` | Có, **lúc build** | Gateway, ví dụ `http://localhost:8888`. Ngoài gọi API, proxy dùng origin này cho `connect-src` của CSP; thiếu thì trình duyệt chặn mọi lời gọi API. |
+| `SESSION_COOKIE_SECRET` | Nên có | ≥ 32 ký tự ngẫu nhiên (`openssl rand -base64 48`). Ký cookie phiên dùng để chặn `/admin`, `/host` phía server. **Thiếu thì việc chặn này tắt**: chỉ còn guard phía client và phân quyền ở backend. |
+| `KEYCLOAK_ISSUER_URI` | Có khi bật chặn route | Phải khớp claim `iss` của access token (URL realm mà trình duyệt thấy), mặc định `http://localhost:8080/realms/airbnb`. |
+| `KEYCLOAK_JWKS_URI` | Không | JWKS theo địa chỉ mà **server Next.js** gọi được, ví dụ khi frontend chạy trong Docker. Mặc định `${KEYCLOAK_ISSUER_URI}/protocol/openid-connect/certs`. |
+| `NEXT_PUBLIC_BACKEND_TIME_ZONE` | Không, mặc định `UTC` | Múi giờ của JVM backend. Backend trả và nhận `LocalDateTime` không kèm múi giờ (hạn giữ chỗ, hạn báo giá huỷ, hạn suspend). Docker chạy UTC; nếu chạy `run-local.sh` trên máy giờ Việt Nam thì đặt `Asia/Ho_Chi_Minh`, nếu không đồng hồ đếm ngược thanh toán lệch 7 giờ. |
+
+Chặn route phía server hoạt động thế nào: sau khi đăng nhập, client gửi access token tới `/api/session`; server Next.js verify chữ ký qua JWKS của Keycloak rồi đặt cookie HttpOnly chỉ chứa `sub`, roles và hạn dùng. `airbnb-client/src/proxy.ts` đọc cookie này để chặn `/admin`, `/host`, đồng thời gắn CSP có nonce cho mọi trang (vì vậy mọi trang đều render động).
+
 ## Kiểm tra trước khi tạo PR
 
 ```bash
@@ -78,3 +100,10 @@ Role `SERVICE_*` chỉ gán cho service account, người dùng không thể có
    git push --force-with-lease
    ```
 5. **rating-service** trước đây dùng `listing_db`; nếu dùng Neon, tạo `rating_db` riêng, chuyển bảng `ratings` sang rồi đổi `RATING_DB_URL`.
+6. **Listing đang định giá bằng USD không đặt được** (VNPay chỉ nhận VND). Chọn tỷ giá, sao lưu DB, chạy dry-run rồi mới áp dụng:
+   ```bash
+   cd listing-service
+   psql "$LISTING_DB_URL" -v rate=25500 -f scripts/sql/migrate-usd-to-vnd.sql                # xem trước
+   psql "$LISTING_DB_URL" -v rate=25500 -v apply=true -f scripts/sql/migrate-usd-to-vnd.sql   # áp dụng
+   ```
+   Hoàn tác: `scripts/sql/rollback-usd-to-vnd.sql`. Chi tiết ở đầu file script.

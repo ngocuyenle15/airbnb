@@ -38,12 +38,14 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn, formatCurrency, formatDate } from "@/lib/utils";
 import type { RootState } from "@/store";
+import { zonedDateTimeToInstant } from "@/lib/zoned-time";
 import type {
   BookingStatus,
   HostCancellationQuoteResponse,
   HostCancellationReasonCode,
   HostReservationDetailResponse,
 } from "@/types/booking.type";
+import { parseBackendInstant } from "@/lib/server-clock";
 
 const fallbackImage = "/header/home.png";
 const overviewSkeletonKeys = [
@@ -214,7 +216,8 @@ function timeValue(value?: string | null, fallback = "00:00") {
 }
 
 function dateAtTime(dateValue: string, time: string) {
-  return new Date(`${dateValue}T${time}:00`);
+  // Listing times are wall-clock times in the business zone, not in the browser zone.
+  return zonedDateTimeToInstant(dateValue, time);
 }
 
 function scheduledCheckInAt(reservation: HostReservationDetailResponse) {
@@ -1382,10 +1385,12 @@ export default function HostReservationDetailPage() {
                 </div>
                 <p className="text-xs text-[#6a6a6a]">
                   Quote expires at{" "}
-                  {new Date(cancellationQuote.expiresAt).toLocaleTimeString(
-                    "en-US",
-                    { hour: "numeric", minute: "2-digit" },
-                  )}
+                  {new Date(
+                    parseBackendInstant(cancellationQuote.expiresAt),
+                  ).toLocaleTimeString("en-US", {
+                    hour: "numeric",
+                    minute: "2-digit",
+                  })}
                   .
                 </p>
               </div>

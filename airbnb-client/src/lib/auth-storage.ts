@@ -20,6 +20,49 @@ if (isBrowser()) {
   }
 }
 
+// S3: browser storage written on behalf of the signed-in user. Notification titles/bodies
+// (bookings, refunds, complaints) and private trip notes must not outlive the session on a
+// shared computer.
+export const NOTIFICATION_CACHE_KEY_PREFIX = "airbnb:notifications:bell-cache";
+export const TRIP_NOTES_KEY_PREFIX = "airbnb:trip-notes:";
+// Checkout idempotency keys (sessionStorage) are random UUIDs, not personal data, and are kept:
+// dropping them on a session expiry would let the re-logged-in guest create a duplicate hold.
+const LEGACY_USER_KEYS = ["temp_username"];
+
+function removeKeys(storage: Storage, shouldRemove: (key: string) => boolean) {
+  const keys: string[] = [];
+  for (let index = 0; index < storage.length; index += 1) {
+    const key = storage.key(index);
+    if (key && shouldRemove(key)) keys.push(key);
+  }
+  for (const key of keys) storage.removeItem(key);
+}
+
+/**
+ * Removes user-scoped data from localStorage and sessionStorage.
+ *
+ * Trip notes are only removed on an explicit logout (`includeTripNotes`): they are the user's own
+ * content, and losing them because the session silently expired would be data loss.
+ */
+export function purgeUserScopedStorage({
+  includeTripNotes = false,
+}: {
+  includeTripNotes?: boolean;
+} = {}) {
+  if (!isBrowser()) return;
+  const isUserScoped = (key: string) =>
+    key.startsWith(NOTIFICATION_CACHE_KEY_PREFIX) ||
+    LEGACY_USER_KEYS.includes(key) ||
+    (includeTripNotes && key.startsWith(TRIP_NOTES_KEY_PREFIX));
+  for (const storage of [window.localStorage, window.sessionStorage]) {
+    try {
+      removeKeys(storage, isUserScoped);
+    } catch {
+      // storage unavailable (private mode): nothing persisted to purge
+    }
+  }
+}
+
 type StoredAuthValue = string | number | boolean | null | undefined;
 
 export type StoredAuthUser = {
@@ -142,5 +185,6 @@ export const authStorage = {
     // gọi API đó trước khi clear UI state local.
     accessTokenInMemory = null;
     localStorage.removeItem(AUTH_USER_KEY);
+    purgeUserScopedStorage();
   },
 };

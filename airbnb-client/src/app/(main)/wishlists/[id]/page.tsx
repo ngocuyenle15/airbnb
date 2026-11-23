@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { useSelector } from "react-redux";
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
+import { toast } from "sonner";
 import {
   listingAPI,
   type HomeListingCardResponse,
@@ -69,9 +70,8 @@ export default function WishlistCollectionDetailPage() {
     items,
     fetchCollections,
     fetchItems,
-    toggleListing,
+    removeItemFromCategory,
     pendingByListingId,
-    listingMap,
   } = useWishlistStore();
 
   const [loading, setLoading] = useState(true);
@@ -117,10 +117,19 @@ export default function WishlistCollectionDetailPage() {
     [collections, categoryId],
   );
 
-  const handleToggleWishlist = async (listingId: string) => {
+  // M4: un-hearting here removes the item from THIS collection only, and the card is dropped
+  // only after the server confirmed the delete.
+  const handleRemoveFromCollection = async (listingId: string) => {
     if (!token) return;
-    await toggleListing(token, listingId);
-    setCards((prev) => prev.filter((c) => c.listingId !== listingId));
+    const result = await removeItemFromCategory(token, categoryId, listingId);
+    if (result === "removed") {
+      setCards((prev) => prev.filter((c) => c.listingId !== listingId));
+    } else if (result === "failed") {
+      toast.error(
+        useWishlistStore.getState().error ??
+          "Could not remove this listing. Please try again.",
+      );
+    }
   };
 
   if (!token) {
@@ -162,9 +171,11 @@ export default function WishlistCollectionDetailPage() {
             <ListingCard
               key={listing.listingId}
               listing={listing}
-              wished={!!listingMap[listing.listingId]}
+              wished
               wishlistLoading={!!pendingByListingId[listing.listingId]}
-              onToggleWishlist={() => handleToggleWishlist(listing.listingId)}
+              onToggleWishlist={() =>
+                handleRemoveFromCollection(listing.listingId)
+              }
             />
           ))}
         </section>

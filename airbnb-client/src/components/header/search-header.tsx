@@ -24,6 +24,16 @@ import {
   selectIsAuthenticated,
 } from "@/features/auth/authSelectors";
 import { hasRealmRole } from "@/lib/jwt";
+import {
+  applySearchFilters,
+  DIALOG_AMENITY_LABELS,
+  EMPTY_SEARCH_FILTERS,
+  FILTER_PRICE_MAX,
+  FILTER_PRICE_MIN,
+  FILTER_PRICE_STEP,
+  parseSearchFilters,
+  type SearchFilterState,
+} from "@/lib/search-filters";
 import { cn } from "@/lib/utils";
 import type { RootState } from "@/store";
 import Logo from "../logo";
@@ -90,16 +100,7 @@ function FiltersButton({ onClick }: { onClick: () => void }) {
 
 // ─── Filter Dialog ────────────────────────────────────────────────────────────
 
-type FilterState = {
-  recommended: string[];
-  placeTypes: Array<"room" | "entire">;
-  priceMin: number;
-  priceMax: number;
-  bedrooms: number | null;
-  beds: number | null;
-  bathrooms: number | null;
-  amenities: string[];
-};
+type FilterState = SearchFilterState;
 
 function StepperControl({
   label,
@@ -150,25 +151,21 @@ const RECOMMENDED_FILTERS = [
 ];
 
 const AMENITIES = [
-  { id: "ac", label: "Air conditioning", icon: "❄️" },
-  { id: "wifi", label: "Wifi", icon: "📶" },
-  { id: "tv", label: "TV", icon: "📺" },
-  { id: "pool", label: "Pool", icon: "🏊" },
-  { id: "kitchen", label: "Kitchen", icon: "🍳" },
-  { id: "beachfront", label: "Beachfront", icon: "🏖️" },
+  { id: "ac", label: DIALOG_AMENITY_LABELS.ac, icon: "❄️" },
+  { id: "wifi", label: DIALOG_AMENITY_LABELS.wifi, icon: "📶" },
+  { id: "tv", label: DIALOG_AMENITY_LABELS.tv, icon: "📺" },
+  { id: "pool", label: DIALOG_AMENITY_LABELS.pool, icon: "🏊" },
+  { id: "kitchen", label: DIALOG_AMENITY_LABELS.kitchen, icon: "🍳" },
+  { id: "beachfront", label: DIALOG_AMENITY_LABELS.beachfront, icon: "🏖️" },
 ];
 
 const PRICE_HISTOGRAM_BARS = Array.from({ length: 40 }, (_, index) => ({
   id: `price-bar-${index}`,
   height: Math.max(10, ((index * 37) % 91) + 10),
 }));
-const PRICE_MIN = 0;
-const PRICE_MAX = 50000000;
-const PRICE_STEP = 100000;
-const RECOMMENDED_AMENITY_LABELS: Record<string, string> = {
-  washer: "Washing machine",
-  parking: "Free parking",
-};
+const PRICE_MIN = FILTER_PRICE_MIN;
+const PRICE_MAX = FILTER_PRICE_MAX;
+const PRICE_STEP = FILTER_PRICE_STEP;
 
 const QUICK_FILTERS = [
   { label: "Washer", type: "amenity", value: "Washing machine" },
@@ -280,16 +277,21 @@ function FilterDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const router = useRouter();
-  const [filters, setFilters] = useState<FilterState>({
-    recommended: [],
-    placeTypes: [],
-    priceMin: PRICE_MIN,
-    priceMax: PRICE_MAX,
-    bedrooms: null,
-    beds: null,
-    bathrooms: null,
-    amenities: [],
-  });
+  const searchParams = useSearchParams();
+  const [filters, setFilters] = useState<FilterState>(() =>
+    parseSearchFilters(new URLSearchParams(searchParams.toString())),
+  );
+  // Re-read the URL every time the dialog opens so it reflects filters set elsewhere (quick chips,
+  // back/forward). Adjusting state during render avoids a flash of stale values.
+  const [syncedOpen, setSyncedOpen] = useState(open);
+  if (open !== syncedOpen) {
+    setSyncedOpen(open);
+    if (open) {
+      setFilters(
+        parseSearchFilters(new URLSearchParams(searchParams.toString())),
+      );
+    }
+  }
 
   const toggleRecommended = (id: string) => {
     setFilters((f) => ({
@@ -356,84 +358,13 @@ function FilterDialog({
     }));
   };
 
-  const clearAll = () =>
-    setFilters({
-      recommended: [],
-      placeTypes: [],
-      priceMin: PRICE_MIN,
-      priceMax: PRICE_MAX,
-      bedrooms: null,
-      beds: null,
-      bathrooms: null,
-      amenities: [],
-    });
+  const clearAll = () => setFilters(EMPTY_SEARCH_FILTERS);
 
   const applyFilters = () => {
-    const params = new URLSearchParams(window.location.search);
-
-    const roomTypes = filters.placeTypes
-      .map((type) => (type === "room" ? "PRIVATE_ROOM" : "ENTIRE_PLACE"))
-      .join(",");
-
-    if (roomTypes) {
-      params.set("roomType", roomTypes);
-    } else {
-      params.delete("roomType");
-    }
-
-    if (filters.bedrooms !== null) {
-      params.set("bedrooms", String(filters.bedrooms));
-    } else {
-      params.delete("bedrooms");
-    }
-
-    if (filters.beds !== null) {
-      params.set("beds", String(filters.beds));
-    } else {
-      params.delete("beds");
-    }
-
-    if (filters.bathrooms !== null) {
-      params.set("bathrooms", String(filters.bathrooms));
-    } else {
-      params.delete("bathrooms");
-    }
-
-    if (filters.priceMin !== PRICE_MIN || filters.priceMax !== PRICE_MAX) {
-      params.set("minPrice", String(filters.priceMin));
-      params.set("maxPrice", String(filters.priceMax));
-    } else {
-      params.delete("minPrice");
-      params.delete("maxPrice");
-    }
-
-    if (filters.recommended.includes("pets")) {
-      params.set("petsAllowed", "true");
-    } else {
-      params.delete("petsAllowed");
-    }
-
-    if (filters.recommended.includes("free_cancel")) {
-      params.set("freeCancellation", "true");
-    } else {
-      params.delete("freeCancellation");
-    }
-
-    const selectedAmenities = [
-      ...filters.amenities
-        .map((id) => AMENITIES.find((item) => item.id === id)?.label)
-        .filter((label): label is string => Boolean(label)),
-      ...filters.recommended
-        .map((id) => RECOMMENDED_AMENITY_LABELS[id])
-        .filter((label): label is string => Boolean(label)),
-    ];
-    const uniqueAmenities = Array.from(new Set(selectedAmenities));
-
-    if (uniqueAmenities.length > 0) {
-      params.set("amenities", uniqueAmenities.join(","));
-    } else {
-      params.delete("amenities");
-    }
+    const params = applySearchFilters(
+      new URLSearchParams(window.location.search),
+      filters,
+    );
 
     const queryString = params.toString();
     router.replace(`/search${queryString ? `?${queryString}` : ""}`, {
@@ -591,7 +522,8 @@ function FilterDialog({
               <div className="flex-1 rounded-xl border border-gray-300 px-4 py-3">
                 <p className="text-xs text-gray-500">Maximum</p>
                 <p className="text-sm font-semibold text-gray-900">
-                  {formatPrice(filters.priceMax)}+
+                  {formatPrice(filters.priceMax)}
+                  {filters.priceMax >= PRICE_MAX ? "+" : ""}
                 </p>
               </div>
             </div>

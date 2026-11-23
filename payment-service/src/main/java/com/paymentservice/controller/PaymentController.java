@@ -49,6 +49,12 @@ public class PaymentController {
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
+    /** B1: resume payment of an existing PENDING_PAYMENT booking without creating a new hold. */
+    @PostMapping("/bookings/{bookingId}/resume")
+    public ResponseEntity<CheckoutResponse> resumeCheckout(@PathVariable UUID bookingId) {
+        return ResponseEntity.ok(paymentService.resumeCheckout(bookingId));
+    }
+
     @GetMapping("/vnpay/ipn")
     public ResponseEntity<Map<String, String>> handleVnpayIpn(@RequestParam Map<String, String> params) {
         return ResponseEntity.ok(paymentService.handleVnpayIpn(params));

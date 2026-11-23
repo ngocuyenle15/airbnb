@@ -4,58 +4,32 @@ import { useMemo, useState } from "react";
 import { Star } from "lucide-react";
 import { useRouter } from "next/navigation";
 
+import { useSelector } from "react-redux";
 import { ratingAPI } from "@/api/endpoints/rating";
 import { Button } from "@/components/ui/button";
+import { useSingleFlight } from "@/hooks/useSingleFlight";
 import { cn } from "@/lib/utils";
+import type { RootState } from "@/store";
 import {
   ratingCategoryConfig,
   type RatingCategoryKey,
 } from "./ratingCategories";
 
-function readCurrentUserProfile() {
-  if (typeof window === "undefined") {
-    return null;
-  }
-
-  try {
-    const raw = localStorage.getItem("auth_user");
-    if (!raw) {
-      return null;
-    }
-
-    const parsed = JSON.parse(raw);
-    const id = typeof parsed?.id === "string" ? parsed.id : null;
-    const keycloakUserId =
-      typeof parsed?.keycloakUserId === "string" &&
-      parsed.keycloakUserId.trim().length > 0
-        ? parsed.keycloakUserId.trim()
-        : null;
-    if (!id) {
-      return null;
-    }
-
-    const fullName =
-      typeof parsed?.fullName === "string" && parsed.fullName.trim().length > 0
-        ? parsed.fullName.trim()
-        : typeof parsed?.name === "string" && parsed.name.trim().length > 0
-          ? parsed.name.trim()
-          : null;
-
-    const avatarUrl =
-      typeof parsed?.avatarUrl === "string" &&
-      parsed.avatarUrl.trim().length > 0
-        ? parsed.avatarUrl.trim()
-        : null;
-
-    return {
-      id,
-      keycloakUserId,
-      fullName,
-      avatarUrl,
-    };
-  } catch {
-    return null;
-  }
+// Identity comes from the Redux auth user (kept in sync with the session), not from a raw
+// localStorage read that can outlive a logout.
+function toReviewerProfile(user: RootState["auth"]["user"]) {
+  const id = typeof user?.id === "string" ? user.id : null;
+  if (!id) return null;
+  const fullName = (user?.fullName || user?.name || "").trim() || null;
+  const avatarUrl =
+    typeof user?.avatarUrl === "string" && user.avatarUrl.trim()
+      ? user.avatarUrl.trim()
+      : null;
+  const keycloakUserId =
+    typeof user?.keycloakUserId === "string" && user.keycloakUserId.trim()
+      ? user.keycloakUserId.trim()
+      : null;
+  return { id, keycloakUserId, fullName, avatarUrl };
 }
 
 function StarInput({
@@ -92,13 +66,15 @@ export function ListingRatingForm({
 }: {
   listingId: string;
   hostId?: string;
-  bookingId?: string;
+  /** Required: a review is tied to a completed booking, never to the listing id. */
+  bookingId: string;
   showForm?: boolean;
 }) {
   const router = useRouter();
   const [overallRating, setOverallRating] = useState(5);
   const [review, setReview] = useState("");
-  const [loading, setLoading] = useState(false);
+  const authUser = useSelector((state: RootState) => state.auth.user);
+  const { run: runSubmit, pending: loading } = useSingleFlight();
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [scores, setScores] = useState<Record<RatingCategoryKey, number>>({
@@ -121,7 +97,7 @@ export function ListingRatingForm({
     setError(null);
     setSuccess(null);
 
-    const profile = readCurrentUserProfile();
+    const profile = toReviewerProfile(authUser);
     if (!profile) {
       setError("Please sign in before submitting a review.");
       return;
@@ -133,40 +109,39 @@ export function ListingRatingForm({
     }
 
     try {
-      setLoading(true);
-      await ratingAPI.createRating({
-        bookingId: bookingId ?? listingId,
-        overallRating,
-        cleanliness: scores.cleanliness,
-        accuracy: scores.accuracy,
-        checkIn: scores.checkIn,
-        communication: scores.communication,
-        location: scores.location,
-        value: scores.value,
-        review: review.trim(),
-      });
+      await runSubmit(async () => {
+        await ratingAPI.createRating({
+          bookingId,
+          overallRating,
+          cleanliness: scores.cleanliness,
+          accuracy: scores.accuracy,
+          checkIn: scores.checkIn,
+          communication: scores.communication,
+          location: scores.location,
+          value: scores.value,
+          review: review.trim(),
+        });
 
-      setSuccess("Your review has been submitted.");
-      setReview("");
-      setOverallRating(5);
-      setScores({
-        cleanliness: 5,
-        accuracy: 5,
-        checkIn: 5,
-        communication: 5,
-        location: 5,
-        value: 5,
-      });
+        setSuccess("Your review has been submitted.");
+        setReview("");
+        setOverallRating(5);
+        setScores({
+          cleanliness: 5,
+          accuracy: 5,
+          checkIn: 5,
+          communication: 5,
+          location: 5,
+          value: 5,
+        });
 
-      router.refresh();
+        router.refresh();
+      });
     } catch (submitError: any) {
       const message =
         submitError?.response?.data?.message ||
         submitError?.message ||
         "Failed to submit review.";
       setError(message);
-    } finally {
-      setLoading(false);
     }
   };
 

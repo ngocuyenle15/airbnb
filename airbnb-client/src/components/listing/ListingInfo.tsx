@@ -5,7 +5,10 @@ import {
   MapPin,
   Sparkles,
 } from "lucide-react";
-import { getCancellationPolicyDetail } from "@/lib/cancellation-policy";
+import {
+  findCancellationPolicyDetail,
+  UNCONFIRMED_CANCELLATION_POLICY_TEXT,
+} from "@/lib/cancellation-policy";
 
 interface ListingData {
   propertyType: string;
@@ -26,7 +29,7 @@ export function ListingInfo({
 }) {
   const displayPropertyType =
     data.propertyType.charAt(0) + data.propertyType.slice(1).toLowerCase();
-  const cancellationPolicy = getCancellationPolicyDetail(
+  const cancellationPolicy = findCancellationPolicyDetail(
     data.cancellationPolicyCode,
   );
   const hasHostName = Boolean(hostName?.trim());
@@ -81,13 +84,17 @@ export function ListingInfo({
           <Calendar className="h-6 w-6 text-[#222222]" />
           <div>
             <h4 className="mt-3 text-sm font-semibold text-[#222222]">
-              {cancellationPolicy.label} cancellation
+              {cancellationPolicy
+                ? `${cancellationPolicy.label} cancellation`
+                : "Cancellation policy"}
             </h4>
             <p className="mt-1 text-sm leading-6 text-zinc-500">
-              {cancellationPolicy.summary}
+              {/* S8: never guess a (generous) policy when the listing has none. */}
+              {cancellationPolicy?.summary ??
+                UNCONFIRMED_CANCELLATION_POLICY_TEXT}
             </p>
             <ul className="mt-2 space-y-1 text-sm leading-5 text-zinc-500">
-              {cancellationPolicy.rules.map((rule) => (
+              {(cancellationPolicy?.rules ?? []).map((rule) => (
                 <li key={rule} className="flex gap-2">
                   <span className="mt-2 size-1 shrink-0 rounded-full bg-zinc-400" />
                   <span>{rule}</span>

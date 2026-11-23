@@ -1,20 +1,21 @@
 # Danh sách những gì đã sửa
 
-Đối chiếu với `BaoCao_Review_DoAn_Airbnb.docx` (commit gốc `75ae54b`). Cập nhật 21/11/2026. **Chưa commit.**
+Đối chiếu với `BaoCao_Review_DoAn_Airbnb.docx` (commit gốc `75ae54b`). Cập nhật 21/11/2026; bổ sung đợt 3 (review adversarial `airbnb-client`) ngày 23/11/2026, xem [mục 12](#12-đợt-3-review-adversarial-airbnb-client-23112026); trong [KE_HOACH_SUA_LOI.md](KE_HOACH_SUA_LOI.md) là mục 18, mã lỗi có tiền tố `FE-`. **Chưa commit.**
 Trạng thái chi tiết từng mã lỗi và phần còn tồn đọng: [KE_HOACH_SUA_LOI.md](KE_HOACH_SUA_LOI.md), mục 17.
 
 ## Kết quả kiểm tra cuối
 
 | Phần | Lệnh | Kết quả |
 |---|---|---|
-| 10 service backend | `mvn -B verify` trong từng service | **335 test pass, 0 lỗi** (trước khi sửa: khoảng 130, và các test `contextLoads` nối vào DB thật) |
-| Frontend | `npm run format:check`, `lint`, `typecheck`, `test`, `build` | Tất cả pass; Vitest 8/8 (trước khi sửa: 0 test) |
-| Mutation test | Cố ý làm hỏng từng guard rồi chạy lại test | Khoảng 110 lần đều có test fail; 1 ngoại lệ (thứ tự sắp xếp khi hai phòng tạo cùng thời điểm) |
+| 10 service backend | `mvn -B verify` trong từng service | **351 test pass, 0 lỗi** (trước khi sửa: khoảng 130, và các test `contextLoads` nối vào DB thật) |
+| Frontend | `npm run format:check`, `lint`, `typecheck`, `test`, `build` | Tất cả pass; lint 0 lỗi (còn 107 cảnh báo có từ trước); Vitest 87/87 (trước khi sửa: 0 test) |
+| Mutation test | Cố ý làm hỏng từng guard rồi chạy lại test | Đợt 1–2: khoảng 110 lần đều có test fail, 1 ngoại lệ (thứ tự sắp xếp khi hai phòng tạo cùng thời điểm). Đợt 3: 15 lần, 14 có test fail; ngoại lệ là kiểm tra revision ở S1, vốn đã được kiểm tra `sub` che phủ |
+| Smoke test frontend | `next start` + curl | CSP có nonce trên mọi `<script>`; `/admin`, `/host` chưa đăng nhập bị chuyển về `/login?next=`; cookie giả mạo bị từ chối |
 
 | Service | Test trước → sau |
 |---|---|
-| listing-service | 31 → 99 |
-| payment-service | 7 → 51 |
+| listing-service | 31 → 108 |
+| payment-service | 7 → 58 |
 | booking-service | ~20 → 44 |
 | user-service | 14 → 42 |
 | api-gateway | 3 → 29 |
@@ -159,6 +160,96 @@ Test: `PublicEndpointsMatcherTest`, `AuthRateLimitFilterTest`, `EurekaSecurityTe
 - `docs/state-machines.md`: bảng chuyển trạng thái Booking, Listing và outbox hoàn tiền.
 - `KE_HOACH_SUA_LOI.md`: kế hoạch theo module và trạng thái từng mã lỗi.
 
+## 12. Đợt 3: review adversarial `airbnb-client` (23/11/2026)
+
+Review toàn bộ frontend (và các API backend frontend gọi tới), sau đó sửa theo mức độ: chặn merge (B), bảo mật/dữ liệu (S), Medium, Low, middleware/CSP. Mã lỗi khớp với báo cáo review trong phiên làm việc. Cuối đợt có một lần review lại toàn bộ diff; 7 lỗi phát hiện thêm đã sửa (mục 12.7).
+
+**Quy ước chung mới:**
+- `src/hooks/useSingleFlight.ts`: khoá đồng bộ bằng ref, mọi nút gây thay đổi dữ liệu đều chặn double click. Khoá được mở lại khi trang khôi phục từ bfcache.
+- Response về muộn bị bỏ qua (request id, cờ `cancelled` hoặc AbortController).
+- Logic thuần được tách ra `src/lib/*` và có test.
+
+### 12.1 Chặn merge (B1–B6)
+
+| Mã | Lỗi | Đã sửa | File chính |
+|---|---|---|---|
+| B1 | "Pay now" của booking đang giữ chỗ tạo booking mới (khoá lịch hai lần) | Endpoint mới `POST /payments/bookings/{bookingId}/resume`: trả lại link VNPay còn hạn của đúng booking, chỉ chủ booking gọi được (người khác 404). Cả 3 nút "Pay now" dùng endpoint này. Idempotency key giữ theo intent trong sessionStorage. Chỉ chuyển hướng tới `https://*.vnpayment.vn` / `*.vnpay.vn` | `PaymentService.resumeCheckout`, `useResumePayment.ts`, `payment-redirect.ts`, `payment-form.tsx` |
+| B2 | Lưu Access info xoá wifi, mã cửa, hướng dẫn check-in | Tải từ `GET /listings/{id}/access-info` (endpoint public không trả trường này). Khoá Save đến khi tải xong; lỗi thì có nút Retry. Form không bị reset khi lưu panel khác hoặc refresh token | `host/listings/[id]/page.tsx` |
+| B3 | Host tự đặt `serviceFeePercentage` (0 = nền tảng mất phí, 100 = khách trả gấp đôi) | Bỏ trường khỏi request. Phí là cấu hình nền tảng `GUEST_SERVICE_FEE_PERCENTAGE` (mặc định 5). Khi khởi động, đồng bộ các listing đã lưu giá trị khác | `GuestServiceFeePolicy`, `GuestServiceFeeAlignment`, `ListingPricingRequest` |
+| B4 | Admin gửi `refundAmount` kèm cả quyết định không hoàn tiền | Chỉ gửi khi `PARTIAL_REFUND`, phải là số nguyên dương; đổi quyết định thì xoá số; có hộp xác nhận. Backend vốn đã bỏ qua giá trị này, nên đây là lỗi giao diện | `complaints-management.tsx` |
+| B5 | `currency: "VND"` viết cứng, listing tiền tệ khác bị 400 khi checkout | Gửi đúng tiền tệ của listing; listing không định giá bằng VND bị khoá nút kèm thông báo | `payment-form.tsx` |
+| B6 | Nhấn Enter ở bước Photos là đăng luôn listing | Enter chỉ chuyển bước; chỉ nút "Publish" mới đăng, và kiểm tra lại đủ mọi bước | `host/listings/new/page.tsx` |
+
+### 12.2 Bảo mật và dữ liệu (S1–S8)
+
+| Mã | Đã sửa |
+|---|---|
+| S1 | `/me` trả về sau khi logout hoặc đổi người dùng không còn ghi lại hồ sơ vào Redux/localStorage |
+| S2 | Wishlist có bộ đếm thế hệ, response của người dùng trước bị bỏ qua; bấm tim hai lần không tạo item trùng |
+| S3 | Logout/hết phiên xoá cache thông báo và `temp_username`; bấm Đăng xuất xoá thêm ghi chú chuyến đi; chuông thông báo chỉ dùng sessionStorage |
+| S4 | Admin mặc định chỉ thấy số tài khoản đã che (`******6789`), có nút Show/Hide từng dòng |
+| S5 | Khôi phục phiên và interceptor dùng chung một lần gọi `/refresh` (`refreshAccessTokenOnce`) |
+| S6 | Trạng thái `auth.status: "restoring" \| "ready"`: sau F5 trang host/admin hiện skeleton thay vì "Sign-in required". Guard chỉ đọc token từ Redux (guard admin cũ vẫn mở sau logout) |
+| S7 | Drawer chi tiết reservation của admin bỏ qua response của booking mở trước |
+| S8 | Không còn hứa hoàn 100% sai: số tiền hoàn chỉ hiện từ báo giá của server; listing thiếu mã chính sách không còn bị coi là FLEXIBLE |
+
+### 12.3 Medium
+
+| Khu vực | Đã sửa |
+|---|---|
+| Editor của host | Lưu một panel không tải lại cả trang hay xoá thay đổi ở panel khác; bản đồ không tự dời ghim khi mở; nút Activate/Deactivate và thanh chuyển panel hiện trên mobile, Deactivate có xác nhận |
+| Giá cuối tuần | Để trống gửi 0 = "không có giá cuối tuần". Backend `ListingPricingRequest.weekendPrice` đổi sang `@DecimalMin("0.0")` (cho phép 0) để xoá được giá đã lưu |
+| Trang listings / giao dịch của host | Chặn response cũ; xoá listing lỗi có báo lỗi; tải reservation theo trang 100 dòng; tổng tiền tách theo tiền tệ; refresh token không đưa về trang 1 |
+| Checkout | Kiểm tra tham số URL (ngày hợp lệ, không ở quá khứ, ≥ 1 đêm, số khách nguyên và không vượt sức chứa, thú cưng phải được phép); sai thì hiện trang lỗi (`checkout-intent.ts`) |
+| Trips, hồ sơ, wishlist | Trips không bị response cũ đè; form hồ sơ không reset khi refresh token; bỏ tim trong collection chỉ xoá item của đúng collection, lỗi thì không xoá card |
+| Admin | Block/unblock user, suspend/unsuspend listing có hộp xác nhận; hạn suspend đổi sang múi giờ backend (`NEXT_PUBLIC_BACKEND_TIME_ZONE`), không chọn được ngày quá khứ |
+| Tìm kiếm | Dialog lọc đọc lại filter từ URL và không xoá filter khác; chỉ gửi `minPrice`/`maxPrice` khi khác mặc định; card hiện đúng tiền tệ (mặc định VND) |
+
+### 12.4 Low
+
+| Lỗi | Đã sửa |
+|---|---|
+| `GET /payments/{id}/status` ai có id cũng đọc được | Chỉ khách, host hoặc admin; người khác 404 (payment-service) |
+| Đồng hồ đếm ngược thanh toán dùng giờ máy khách | Route `/api/time` cùng domain, đo lệch giờ một lần (`server-clock.ts`). **Phát hiện thêm:** `expiresAt` là `LocalDateTime` không múi giờ, trình duyệt đọc theo giờ Việt Nam, nên khi backend chạy UTC đồng hồ lệch 7 giờ. Nay đọc theo `NEXT_PUBLIC_BACKEND_TIME_ZONE` ở mọi chỗ |
+| Lệch ngày | Ngày `yyyy-MM-dd` đọc theo ngày địa phương; ngày mặc định của lịch trống không còn lùi theo UTC; giờ check-in dự phòng của host tính theo `Asia/Ho_Chi_Minh` (`zoned-time.ts`) |
+| Đặt 0 đêm, huỷ chỗ giữ, báo giá hết hạn | Khoá Reserve khi < 1 đêm; huỷ chỗ giữ có xác nhận và chặn double click; modal huỷ tự khoá nút khi báo giá hết hạn |
+| Upload ảnh | Kiểm tra trước JPEG/PNG/WebP và ≤ 5 MB (giới hạn của user-service), báo lý do từng file, giữ thứ tự ảnh |
+| Editor | Banner khi tạo listing dở dang (`?setup=incomplete&failed=<bước>`); chặn sửa listing của host khác (admin vẫn sửa được); timer thông báo được clear |
+| Chuông thông báo | "Load more" hiện đúng; hết bị cộng đôi số chưa đọc ở StrictMode; stream không mở lại mỗi lần refresh token |
+| Bản đồ | Callback geocode đến muộn không kéo bản đồ về tâm cũ; Maps tải lỗi thì lần sau thử lại |
+| Admin | Reservation có debounce 300 ms và phân trang; trang giao dịch tải đủ reservation được tham chiếu để hiện tên |
+| Khác | Ghi lượt xem sau khi khôi phục phiên; URL ảnh review chỉ nhận host trong `remotePatterns`; `ListingRatingForm` bắt buộc `bookingId` và lấy người dùng từ Redux |
+
+### 12.5 Chặn route phía server và CSP nonce
+
+| Phần | Đã làm |
+|---|---|
+| Cookie phiên trên domain frontend | `POST /api/session`: verify access token RS256 qua JWKS của Keycloak (Web Crypto, không thêm dependency), đặt cookie `airstay_session` HttpOnly, SameSite=Strict, ký HMAC, chỉ chứa `sub`, roles, hạn dùng (tối đa 12 giờ). `DELETE` khi đăng xuất. Request đặt cookie đang chạy bị huỷ khi đăng xuất |
+| `src/proxy.ts` | `/admin` cần role ADMIN, `/host` cần HOST (`/host/become` chỉ cần đăng nhập); chưa đăng nhập → `/login?next=…`. Nonce mới mỗi request, CSP `script-src 'nonce-…' 'strict-dynamic'` (Google Maps vẫn chạy) |
+| Sau đăng nhập | Quay lại `?next=` (chỉ đường dẫn nội bộ) sau khi cookie đã đặt; đặt cookie thất bại thì về `/`, tránh chuyển hướng vô hạn |
+| Đánh đổi | Mọi trang render động (cần cho nonce); `style-src` vẫn `'unsafe-inline'` |
+
+### 12.6 Lỗi phát hiện thêm khi sửa
+
+- **Listing tạo mới luôn lưu USD** trong khi thanh toán chỉ nhận VND: mọi listing mới không đặt được. Trang tạo listing và editor nay mặc định VND, 500.000 ₫.
+- **Script migrate dữ liệu cũ:** `listing-service/scripts/sql/migrate-usd-to-vnd.sql` và `rollback-usd-to-vnd.sql`. Mặc định dry-run; dừng nếu tràn `numeric(10,2)`; lưu giá cũ vào bảng backup; đổi cả `custom_pricing`. Test trên H2: `UsdToVndMigrationScriptTest`.
+- Filter thú cưng và miễn phí huỷ ở trang tìm kiếm không có tác dụng (backend không nhận): **chưa sửa**.
+
+### 12.7 Review lại toàn bộ diff (đã sửa)
+
+Form Access info bị reset khi refresh token; vòng lặp `/login` ↔ `/admin` khi không đặt được cookie phiên; editor mặc định USD; cookie phiên bị đặt lại sau khi đã đăng xuất; admin bị chặn sửa listing; nút "Pay now" kẹt sau khi bấm Back từ VNPay; `resumeCheckout` trả 500 với token có `sub` không phải UUID.
+
+### 12.8 Biến môi trường mới
+
+| Biến | Nơi | Ý nghĩa |
+|---|---|---|
+| `GUEST_SERVICE_FEE_PERCENTAGE` | listing-service | Phí dịch vụ của khách, mặc định 5 |
+| `SESSION_COOKIE_SECRET` | frontend (server) | ≥ 32 ký tự; thiếu thì tắt chặn route phía server |
+| `KEYCLOAK_ISSUER_URI` | frontend (server) | Phải khớp claim `iss` |
+| `KEYCLOAK_JWKS_URI` | frontend (server) | Tuỳ chọn, khi server không gọi được Keycloak qua địa chỉ trình duyệt (Docker) |
+| `NEXT_PUBLIC_BACKEND_TIME_ZONE` | frontend | Múi giờ của JVM backend, mặc định `UTC`; chạy `run-local.sh` trên máy giờ VN thì đặt `Asia/Ho_Chi_Minh` |
+| `NEXT_PUBLIC_API_BASE_URL` | frontend | Phải có lúc build: proxy dùng để đặt `connect-src` |
+
 ---
 
 ## Chưa xong, phải làm tay
@@ -177,10 +268,19 @@ Test: `PublicEndpointsMatcherTest`, `AuthRateLimitFilterTest`, `EurekaSecurityTe
    - Flyway (cần schema thật).
    - Tách `BookingService` và các trang React lớn.
    - Chuẩn lỗi RFC 9457.
-   - Siết `script-src` trong CSP.
    - E2E Playwright.
    - SSE chạy nhiều instance.
+   - Backend nhận thời gian kèm múi giờ (`Instant`/`OffsetDateTime`) thay vì `LocalDateTime`, để bỏ `NEXT_PUBLIC_BACKEND_TIME_ZONE`.
+   - Phân trang phía server cho tìm kiếm (backend trả tối đa 100 kết quả, không có tổng số).
+   - Filter thú cưng / miễn phí huỷ ở trang tìm kiếm (backend chưa nhận).
+   - Nút tim ở trang chủ và trang phòng khi một listing nằm trong nhiều collection.
 7. **Chưa kiểm chứng:**
    - Build image Docker và `docker compose up` (daemon Docker không chạy).
    - CI trên GitHub.
    - Chạy end-to-end với Keycloak, VNPay và Postgres thật.
+   - Đợt 3 chưa thử trên trình duyệt: đăng nhập rồi F5 vào `/admin`, `/host`; đăng xuất rồi vào lại `/admin`; "Pay now" rồi bấm Back từ VNPay; bản đồ ở trang tìm kiếm và trang tạo listing; Console không có lỗi CSP.
+   - Lệnh meta của psql trong script migrate (máy không có `psql`); chạy dry-run trên bản sao DB trước.
+8. **Đợt 3, trước khi deploy:**
+   - Đặt các biến ở mục 12.8 (quan trọng nhất: `SESSION_COOKIE_SECRET`, `NEXT_PUBLIC_API_BASE_URL` lúc build).
+   - Chọn tỷ giá và chạy `migrate-usd-to-vnd.sql` cho các listing USD đã có; báo cho host.
+   - Lần khởi động đầu, mọi listing có phí dịch vụ khác `GUEST_SERVICE_FEE_PERCENTAGE` bị đổi về giá trị này (kể cả listing đang 0%).

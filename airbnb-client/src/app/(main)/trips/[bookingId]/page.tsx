@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useSelector } from "react-redux";
 import {
@@ -42,6 +42,18 @@ import { ReviewCard } from "@/components/trips/ReviewCard";
 import { TripDetailSkeleton } from "@/components/trips/SkeletonLoader";
 import { TripTimeline } from "@/components/trips/TripTimeline";
 import { usePaymentCountdown } from "@/components/trips/usePaymentCountdown";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { useResumePayment } from "@/hooks/useResumePayment";
+import { useSingleFlight } from "@/hooks/useSingleFlight";
 import { formatDate, getNights } from "@/lib/utils";
 import type { RootState } from "@/store";
 import { extractApiErrorMessage } from "@/types/api.type";
@@ -211,8 +223,13 @@ function RuleItem({ label, value }: { label: string; value: string }) {
 
 export default function BookingDetailPage() {
   const params = useParams<{ bookingId: string }>();
-  const router = useRouter();
   const token = useSelector((state: RootState) => state.auth.token);
+  // B1: resume this booking's own payment; going through /checkout would create a new booking.
+  const {
+    resume: handlePayNow,
+    pending: payNowPending,
+    error: payNowError,
+  } = useResumePayment(params.bookingId);
 
   const [booking, setBooking] = useState<BookingDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -226,7 +243,8 @@ export default function BookingDetailPage() {
     useState<GuestCancellationQuoteResponse | null>(null);
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [quoteError, setQuoteError] = useState<string | null>(null);
-  const [cancelSubmitting, setCancelSubmitting] = useState(false);
+  const { run: runCancel, pending: cancelSubmitting } = useSingleFlight();
+  const [abandonConfirmOpen, setAbandonConfirmOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -367,21 +385,6 @@ export default function BookingDetailPage() {
     setGalleryOpen(true);
   };
 
-  const handlePayNow = () => {
-    const query = new URLSearchParams({
-      checkin: booking.checkInDate,
-      checkout: booking.checkOutDate,
-      numberOfAdults: String(booking.numAdults),
-      numberOfChildren: String(booking.numChildren),
-      numberOfInfants: String(booking.numInfants),
-      numberOfPets: String(booking.numPets),
-      guestCurrency: booking.currency,
-      bookingId: booking.bookingId,
-    });
-
-    router.push(`/checkout/${booking.listingId}?${query.toString()}`);
-  };
-
   const loadCancellationQuote = async () => {
     if (!booking) return;
 
@@ -412,23 +415,25 @@ export default function BookingDetailPage() {
 
   const handleAbandonPendingHold = async () => {
     if (!booking) return;
+    const bookingId = booking.bookingId;
 
     try {
-      await cancelBooking(
-        token,
-        booking.bookingId,
-        "Guest abandoned unpaid hold",
-      );
-      setBooking((current) =>
-        current
-          ? {
-              ...current,
-              status: "EXPIRED",
-              statusDisplayName: "Expired",
-            }
-          : current,
-      );
-      setCancelRequestSent(true);
+      // One cancel at a time: a double click used to send a second request that failed and
+      // showed "Cancellation failed" although the hold was already released.
+      await runCancel(async () => {
+        await cancelBooking(token, bookingId, "Guest abandoned unpaid hold");
+        setBooking((current) =>
+          current
+            ? {
+                ...current,
+                status: "EXPIRED",
+                statusDisplayName: "Expired",
+              }
+            : current,
+        );
+        setCancelRequestSent(true);
+        setAbandonConfirmOpen(false);
+      });
     } catch (err) {
       console.error("Failed to expire pending booking", err);
       setQuoteError(
@@ -440,21 +445,24 @@ export default function BookingDetailPage() {
   const handleCancelReservation = async (reason: string, quoteId: string) => {
     if (!booking) return;
 
+    const bookingId = booking.bookingId;
+
     try {
-      setCancelSubmitting(true);
-      await confirmCancellationQuote(token, booking.bookingId, quoteId, reason);
-      setBooking((current) =>
-        current
-          ? {
-              ...current,
-              status: "CANCELLED_BY_GUEST",
-              statusDisplayName: "Cancelled by guest",
-            }
-          : current,
-      );
-      setCancelRequestSent(true);
-      setCancelOpen(false);
-      setCancellationQuote(null);
+      await runCancel(async () => {
+        await confirmCancellationQuote(token, bookingId, quoteId, reason);
+        setBooking((current) =>
+          current
+            ? {
+                ...current,
+                status: "CANCELLED_BY_GUEST",
+                statusDisplayName: "Cancelled by guest",
+              }
+            : current,
+        );
+        setCancelRequestSent(true);
+        setCancelOpen(false);
+        setCancellationQuote(null);
+      });
     } catch (err) {
       console.error("Failed to cancel booking", err);
       setQuoteError(
@@ -463,8 +471,6 @@ export default function BookingDetailPage() {
           "Cancellation failed. Request a new quote and try again.",
         ),
       );
-    } finally {
-      setCancelSubmitting(false);
     }
   };
 
@@ -527,9 +533,18 @@ export default function BookingDetailPage() {
                 isCritical={countdown.isCritical}
                 expiresAt={booking.expiresAt}
                 onPayNow={handlePayNow}
-                onCancel={handleAbandonPendingHold}
+                payNowPending={payNowPending}
+                onCancel={() => setAbandonConfirmOpen(true)}
               />
             )}
+            {payNowError ? (
+              <div
+                role="alert"
+                className="mt-3 rounded-xl border border-red-100 bg-red-50 p-3 text-sm font-medium text-red-700"
+              >
+                {payNowError}
+              </div>
+            ) : null}
             {quoteError && !cancelOpen ? (
               <div className="mt-3 rounded-xl border border-red-100 bg-red-50 p-3 text-sm font-medium text-red-700">
                 {quoteError}
@@ -966,6 +981,38 @@ export default function BookingDetailPage() {
         onRetryQuote={loadCancellationQuote}
         onConfirm={handleCancelReservation}
       />
+
+      <AlertDialog
+        open={abandonConfirmOpen}
+        onOpenChange={(open) => {
+          if (!cancelSubmitting) setAbandonConfirmOpen(open);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Cancel this reservation?</AlertDialogTitle>
+            <AlertDialogDescription>
+              The dates held for you are released immediately and you
+              haven&apos;t been charged. This cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={cancelSubmitting}>
+              Keep reservation
+            </AlertDialogCancel>
+            <AlertDialogAction
+              disabled={cancelSubmitting}
+              onClick={(event) => {
+                // Keep the dialog open until the request finishes.
+                event.preventDefault();
+                void handleAbandonPendingHold();
+              }}
+            >
+              {cancelSubmitting ? "Cancelling..." : "Cancel reservation"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

@@ -1,0 +1,51 @@
+import type { SessionClaims } from "@/lib/session-cookie";
+
+export type RouteDecision =
+  | { action: "allow" }
+  | { action: "login" }
+  | { action: "forbidden" };
+
+/** Same normalisation as the client guards (src/lib/jwt.ts hasRealmRole). */
+export function hasRole(roles: string[], role: string) {
+  const wanted = role.toUpperCase();
+  return roles.some((current) => {
+    const normalized = current.toUpperCase();
+    return normalized === wanted || normalized === `ROLE_${wanted}`;
+  });
+}
+
+/**
+ * Server-side gate for protected areas. Data is authorised by the backend regardless; this keeps
+ * the admin/host UI (and its bundles) from being served to the wrong visitors.
+ */
+export function decideRouteAccess(
+  pathname: string,
+  session: SessionClaims | null,
+): RouteDecision {
+  const isAdmin = pathname === "/admin" || pathname.startsWith("/admin/");
+  const isHost = pathname === "/host" || pathname.startsWith("/host/");
+  if (!isAdmin && !isHost) return { action: "allow" };
+  if (!session) return { action: "login" };
+
+  if (isAdmin) {
+    return hasRole(session.roles, "ADMIN")
+      ? { action: "allow" }
+      : { action: "forbidden" };
+  }
+  // Host onboarding only needs a signed-in user; the payout account belongs to that user.
+  if (pathname === "/host/become") return { action: "allow" };
+  return hasRole(session.roles, "HOST")
+    ? { action: "allow" }
+    : { action: "forbidden" };
+}
+
+/** Only same-site relative paths may be used as a post-login destination. */
+export function safeNextPath(value: string | null | undefined): string | null {
+  if (!value || !value.startsWith("/") || value.startsWith("//")) return null;
+  if (value.includes("\\")) return null;
+  // No control characters (e.g. "/\t/evil.example" is treated as "//evil.example" by browsers).
+  for (const char of value) {
+    if (char.charCodeAt(0) < 0x20) return null;
+  }
+  return value;
+}

@@ -1,10 +1,15 @@
 // app/checkout/[roomId]/page.tsx
 import { Suspense } from "react";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import CheckoutContent, {
   type RoomDetail,
 } from "@/components/checkout/CheckoutContent";
+import Link from "next/link";
 import { listingAPI, unwrapApiData } from "@/api/endpoints/listing";
+import {
+  parseCheckoutIntent,
+  validateCheckoutIntent,
+} from "@/lib/checkout-intent";
 
 interface CheckoutPageProps {
   params: Promise<{ roomId: string }>;
@@ -16,6 +21,7 @@ interface CheckoutPageProps {
     numberOfInfants?: string;
     numberOfPets?: string;
     guestCurrency?: string;
+    bookingId?: string;
   }>;
 }
 
@@ -27,6 +33,12 @@ export default async function CheckoutPage({
   const { roomId } = await params;
 
   const query = await searchParams;
+
+  // B1: old "Pay now" links carried the held booking's id. Paying from this page would create a
+  // second booking, so send the guest to the trip page, whose "Pay now" resumes that booking.
+  if (query.bookingId) {
+    redirect(`/trips/${encodeURIComponent(query.bookingId)}`);
+  }
 
   // Validate required params
   if (!query.checkin || !query.checkout) {
@@ -52,16 +64,37 @@ export default async function CheckoutPage({
     notFound();
   }
 
-  // Parse booking intent từ URL
-  const bookingIntent = {
-    checkin: query.checkin,
-    checkout: query.checkout,
-    numberOfAdults: Number(query.numberOfAdults ?? 1),
-    numberOfChildren: Number(query.numberOfChildren ?? 0),
-    numberOfInfants: Number(query.numberOfInfants ?? 0),
-    numberOfPets: Number(query.numberOfPets ?? 0),
-    guestCurrency: query.guestCurrency ?? room.pricing.currency,
+  // Parse + validate booking intent từ URL (M1: never render negative nights / NaN guests)
+  const roomLimits = {
+    maxGuests: room.maxGuests,
+    petsAllowed: !!room.houseRules?.petsAllowed,
+    currency: room.pricing.currency,
   };
+  const bookingIntent = parseCheckoutIntent(query, roomLimits);
+  const intentErrors = validateCheckoutIntent(bookingIntent, roomLimits);
+
+  if (intentErrors.length > 0) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-white px-6">
+        <div className="w-full max-w-md rounded-3xl border border-zinc-200 p-8 text-center">
+          <h1 className="text-2xl font-semibold text-zinc-900">
+            Thông tin đặt phòng không hợp lệ
+          </h1>
+          <ul className="mt-4 space-y-1 text-sm text-zinc-600">
+            {intentErrors.map((error) => (
+              <li key={error}>{error}</li>
+            ))}
+          </ul>
+          <Link
+            href={`/rooms/${encodeURIComponent(roomId)}`}
+            className="mt-6 inline-block rounded-full bg-zinc-900 px-6 py-3 text-sm font-semibold text-white hover:bg-zinc-700"
+          >
+            Quay lại chỗ ở
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <Suspense

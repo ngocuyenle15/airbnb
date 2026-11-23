@@ -136,6 +136,26 @@ const refreshAccessToken = async () => {
   return token;
 };
 
+/**
+ * The ONLY way to call /users/auth/refresh. Session restore on page load and the 401 interceptor
+ * both go through this single-flight promise (S5): two concurrent refreshes would each rotate the
+ * refresh-token cookie, and with Keycloak refresh-token revocation the loser gets 401 and logs a
+ * perfectly valid user out.
+ */
+export const refreshAccessTokenOnce = (): Promise<string | null> => {
+  if (!refreshPromise) {
+    refreshPromise = refreshAccessToken().finally(() => {
+      // Dọn lock sau cả success lẫn failure để session tương lai vẫn có thể
+      // thử refresh lại. Nếu giữ một rejected Promise ở đây, mọi request 401
+      // sau đó sẽ fail ngay mà không gọi /refresh.
+      refreshPromise = null;
+    });
+  }
+  return refreshPromise;
+};
+
+export { AuthRefreshCancelledError };
+
 apiClient.interceptors.request.use((config) => {
   const requestConfig = config as RetryableRequestConfig;
 
@@ -188,18 +208,9 @@ apiClient.interceptors.response.use(
     originalRequest._retry = true;
 
     try {
-      // Request 401 đầu tiên sẽ bắt đầu refresh. Các request 401 đến sau chỉ
-      // await cùng Promise này; đây chính là queue mechanism của implementation.
-      if (!refreshPromise) {
-        refreshPromise = refreshAccessToken().finally(() => {
-          // Dọn lock sau cả success lẫn failure để session tương lai vẫn có thể
-          // thử refresh lại. Nếu giữ một rejected Promise ở đây, mọi request 401
-          // sau đó sẽ fail ngay mà không gọi /refresh.
-          refreshPromise = null;
-        });
-      }
-
-      const token = await refreshPromise;
+      // Request 401 đầu tiên sẽ bắt đầu refresh. Các request 401 đến sau (và
+      // restoreSessionThunk) chỉ await cùng Promise này.
+      const token = await refreshAccessTokenOnce();
 
       if (!token) {
         // Không có token nghĩa là refresh fail, cookie refresh bị thiếu/hết hạn,

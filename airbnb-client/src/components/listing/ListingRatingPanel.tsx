@@ -1,6 +1,7 @@
 import { MessageSquare, Star } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
+import { toSafeImageUrl } from "@/lib/safe-image-url";
 
 import { ratingCategoryConfig } from "./ratingCategories";
 
@@ -189,11 +190,12 @@ export function ListingRatingPanel({
         <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
           {previewReviews.map((rating, index) => {
             const displayDate = toDisplayDate(rating.createdAt);
-            const reviewPhotos = (rating.photos ?? []).filter(
-              (photo): photo is RatingPhotoRecord & { imageUrl: string } =>
-                typeof photo.imageUrl === "string" &&
-                photo.imageUrl.trim().length > 0,
-            );
+            // Only photos on allowed image hosts reach <Image> and the link.
+            const reviewPhotos = (rating.photos ?? []).flatMap((photo) => {
+              const imageUrl = toSafeImageUrl(photo.imageUrl);
+              return imageUrl ? [{ ...photo, imageUrl }] : [];
+            });
+            const avatarUrl = toSafeImageUrl(rating.reviewerAvatarUrl);
             const visiblePhotos = reviewPhotos.slice(0, 4);
             const hiddenPhotoCount = Math.max(
               0,
@@ -206,9 +208,9 @@ export function ListingRatingPanel({
                 className="rounded-[16px] border border-[#ebebeb] bg-white p-4"
               >
                 <div className="flex items-center gap-3">
-                  {rating.reviewerAvatarUrl ? (
+                  {avatarUrl ? (
                     <Image
-                      src={rating.reviewerAvatarUrl}
+                      src={avatarUrl}
                       alt={toGuestLabel(rating)}
                       width={40}
                       height={40}

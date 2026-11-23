@@ -37,6 +37,11 @@ spring:
           jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8080/realms/airbnb/protocol/openid-connect/certs}
 
 
+# B3: guest service fee (% of the nightly subtotal) is a platform setting, not a host field.
+# Changing it realigns every listing's stored pricing on the next startup.
+pricing:
+  guest-service-fee-percentage: ${GUEST_SERVICE_FEE_PERCENTAGE:5}
+
 clients:
   rating-service:
     base-url: ${RATING_SERVICE_BASE_URL:http://localhost:8888}

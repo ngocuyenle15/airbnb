@@ -36,6 +36,9 @@ export default function TripsPage() {
   const token = useSelector((state: RootState) => state.auth.token);
 
   useEffect(() => {
+    // getMyBookings takes no AbortSignal, so ignore responses from a superseded tab/token.
+    let cancelled = false;
+
     async function fetchBookings() {
       try {
         setLoading(true);
@@ -45,8 +48,9 @@ export default function TripsPage() {
 
         const response = await getMyBookings(token, activeTab);
 
-        setTrips(response.data);
+        if (!cancelled) setTrips(response.data);
       } catch (error) {
+        if (cancelled) return;
         console.error("Failed to fetch bookings", error);
         setErrorMessage(
           extractApiErrorMessage(
@@ -55,11 +59,15 @@ export default function TripsPage() {
           ),
         );
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     }
 
     fetchBookings();
+
+    return () => {
+      cancelled = true;
+    };
   }, [activeTab, token]);
 
   const counts = useMemo(() => {

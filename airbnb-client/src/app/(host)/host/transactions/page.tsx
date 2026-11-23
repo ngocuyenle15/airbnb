@@ -10,7 +10,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSelector } from "react-redux";
 import { getHostReservations } from "@/api/endpoints/booking";
 import {
@@ -21,12 +21,20 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { authStorage } from "@/lib/auth-storage";
+import {
+  type CurrencyTotal,
+  fetchPagesUntilCovered,
+  sumByCurrency,
+} from "@/lib/host-income";
 import { hasRealmRole, parseJwt } from "@/lib/jwt";
 import { cn, formatCurrency } from "@/lib/utils";
 import type { RootState } from "@/store";
 import type { HostReservationResponse } from "@/types/booking.type";
 
 const PAGE_SIZE = 8;
+// booking-service clamps host reservation page size to 100.
+const RESERVATIONS_PAGE_SIZE = 100;
+const MAX_RESERVATION_PAGES = 10;
 const loadingRows = Array.from({ length: 6 }, (_, index) => index);
 const loadingColumns = ["amount", "listing", "method", "date", "status"];
 
@@ -67,6 +75,13 @@ function isPending(transaction: HostIncomeTransaction) {
   return ["PENDING_CHECKIN", "SCHEDULED", "PROCESSING", "RETRY"].includes(
     transaction.status?.toUpperCase(),
   );
+}
+
+function formatCurrencyTotals(totals: CurrencyTotal[]) {
+  if (totals.length === 0) return formatCurrency(0, "USD");
+  return totals
+    .map((total) => formatCurrency(total.amount, total.currency))
+    .join(" · ");
 }
 
 function SummaryCard({
@@ -119,6 +134,13 @@ export default function HostTransactionsPage() {
     () => (effectiveToken ? parseJwt(effectiveToken)?.sub : undefined),
     [effectiveToken],
   );
+  const hasToken = !!effectiveToken;
+  // Token refreshes change the token string but not the user. Read the latest token from a ref so
+  // a refresh does not refetch everything and reset the table to page 1.
+  const tokenRef = useRef(effectiveToken);
+  useEffect(() => {
+    tokenRef.current = effectiveToken;
+  }, [effectiveToken]);
 
   useEffect(() => {
     const syncStorageToken = () => {
@@ -138,7 +160,8 @@ export default function HostTransactionsPage() {
     let active = true;
 
     async function loadTransactions() {
-      if (!effectiveToken || !isHost || !hostId) {
+      const token = tokenRef.current;
+      if (!hasToken || !token || !isHost || !hostId) {
         if (!authStorageChecked) return;
         setLoading(false);
         return;
@@ -147,16 +170,26 @@ export default function HostTransactionsPage() {
       setLoading(true);
       setError("");
       try {
-        const [incomeData, reservationsResponse] = await Promise.all([
-          listHostIncomeTransactions(effectiveToken, hostId),
-          getHostReservations(effectiveToken, {
-            page: 0,
-            size: 500,
-          }),
-        ]);
+        const incomeData = await listHostIncomeTransactions(token, hostId);
+        if (!active) return;
+        const reservationData = await fetchPagesUntilCovered(
+          async (reservationPage) => {
+            const response = await getHostReservations(
+              tokenRef.current ?? token,
+              { page: reservationPage, size: RESERVATIONS_PAGE_SIZE },
+            );
+            return {
+              content: response.data?.content ?? [],
+              totalPages: response.data?.totalPages ?? 0,
+            };
+          },
+          (reservation) => reservation.reservationId,
+          incomeData.map((transaction) => transaction.bookingId),
+          MAX_RESERVATION_PAGES,
+        );
         if (!active) return;
         setTransactions(incomeData);
-        setReservations(reservationsResponse.data?.content ?? []);
+        setReservations(reservationData);
         setPage(1);
       } catch {
         if (!active) return;
@@ -173,16 +206,10 @@ export default function HostTransactionsPage() {
     return () => {
       active = false;
     };
-  }, [authStorageChecked, effectiveToken, hostId, isHost]);
+  }, [authStorageChecked, hasToken, hostId, isHost]);
 
-  const currency =
-    transactions.find((transaction) => transaction.currency)?.currency ?? "USD";
-  const completedIncome = transactions
-    .filter(isCompleted)
-    .reduce((sum, transaction) => sum + Number(transaction.amount ?? 0), 0);
-  const pendingIncome = transactions
-    .filter(isPending)
-    .reduce((sum, transaction) => sum + Number(transaction.amount ?? 0), 0);
+  const completedIncome = sumByCurrency(transactions.filter(isCompleted));
+  const pendingIncome = sumByCurrency(transactions.filter(isPending));
   const failedCount = transactions.filter((transaction) =>
     ["FAILED", "CANCELLED"].includes(transaction.status?.toUpperCase()),
   ).length;
@@ -247,13 +274,13 @@ export default function HostTransactionsPage() {
         <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           <SummaryCard
             label="Completed income"
-            value={formatCurrency(completedIncome, currency)}
+            value={formatCurrencyTotals(completedIncome)}
             detail="Paid out to your connected account"
             icon={CircleDollarSign}
           />
           <SummaryCard
             label="Pending income"
-            value={formatCurrency(pendingIncome, currency)}
+            value={formatCurrencyTotals(pendingIncome)}
             detail="Waiting for check-in, schedule, or retry"
             icon={CalendarDays}
           />
