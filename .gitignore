@@ -73,6 +73,12 @@ coverage/
 
 # Ignore local generated files
 *.orig
+**/kafka/logs/
+**/kafka/**/logs/
+run-local/infras-local/kafka/logs/
+run-local/infras-local/kafka/kafka_*/logs/
+**/kafka/data/
+run-local/infras-local/kafka/data/
 
 
 
