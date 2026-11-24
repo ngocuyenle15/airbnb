@@ -29,30 +29,6 @@ public class SecurityConfig {
     @Value("${app.cors.allowed-origin-patterns:http://localhost:5173,http://localhost:3000,http://localhost:3001}")
     String allowedOriginPatterns;
 
-    /**
-     * Cách cũ khi token hết hạn thì khi vào các api public cũng bị chặn
-     */
-//    @Bean
-//    public SecurityWebFilterChain securityFilterChain(ServerHttpSecurity http) {
-//
-//        http
-//                .csrf(ServerHttpSecurity.CsrfSpec::disable)
-//                .cors(Customizer.withDefaults())
-//                .authorizeExchange(exchange -> exchange
-//                        .pathMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-//                        .pathMatchers(HttpMethod.GET, prefix + "/profile/**").permitAll()
-//                        .pathMatchers(prefix + "/users/auth/**").permitAll()
-//                        .pathMatchers(prefix + "/listings/**").permitAll()
-//                        .pathMatchers(prefix + "/ratings/**").permitAll()
-//                        .anyExchange().authenticated()
-//                )
-//                .oauth2ResourceServer(oauth ->
-//                        oauth.jwt(Customizer.withDefaults())
-//                );
-//
-//        return http.build();
-//    }
-
     // =========================
     // 1. ADMIN LISTING API (JWT REQUIRED)
     // =========================
@@ -127,7 +103,6 @@ public class SecurityConfig {
                 )
                 .oauth2ResourceServer(oauth ->
                         oauth
-//                                .bearerTokenConverter(bearerTokenConverter())
                                 .jwt(Customizer.withDefaults())
                 )
                 .build();
@@ -158,64 +133,4 @@ public class SecurityConfig {
                 .toList();
     }
 
-//    @Bean
-//    public ServerAuthenticationConverter bearerTokenConverter() {
-//
-//        return exchange -> {
-//
-//            // Header trước
-//            String authHeader = exchange.getRequest()
-//                    .getHeaders()
-//                    .getFirst(HttpHeaders.AUTHORIZATION);
-//
-//            if (StringUtils.hasText(authHeader)
-//                    && authHeader.startsWith("Bearer ")) {
-//
-//                String token = authHeader.substring(7);
-//
-//                return Mono.just(
-//                        new BearerTokenAuthenticationToken(token)
-//                );
-//            }
-//
-//            // Cookie sau
-//            HttpCookie cookie = exchange.getRequest()
-//                    .getCookies()
-//                    .getFirst("accessToken");
-//
-//            if (cookie == null) {
-//                return Mono.empty();
-//            }
-//
-//            return Mono.just(
-//                    new BearerTokenAuthenticationToken(cookie.getValue())
-//            );
-//        };
-//    }
-
-//    @Bean
-//    public BearerTokenResolver cookieTokenResolver() {
-//        return request -> {
-//
-//            // 1. ưu tiên Authorization header
-//            String authHeader = request.getHeader(HttpHeaders.AUTHORIZATION);
-//
-//            if (StringUtils.hasText(authHeader) &&
-//                    authHeader.startsWith("Bearer ")) {
-//
-//                return authHeader.substring(7);
-//            }
-//
-//            // 2. lấy từ cookie
-//            if (request.getCookies() != null) {
-//                for (Cookie cookie : request.getCookies()) {
-//                    if ("accessToken".equals(cookie.getName())) {
-//                        return cookie.getValue();
-//                    }
-//                }
-//            }
-//
-//            return null;
-//        };
-//    }
 }
