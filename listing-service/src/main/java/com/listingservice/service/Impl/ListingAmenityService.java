@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -99,30 +100,7 @@ public class ListingAmenityService implements IListingAmenityService {
                                 .orElseThrow(() -> new AppException(ErrorCode.AMENITY_NOT_FOUND)))
                         .toList();
 
-        Set<UUID> desiredAmenityIds = desiredAmenities.stream()
-                .map(Amenity::getAmenityId)
-                .collect(java.util.stream.Collectors.toSet());
-        List<ListingAmenity> existingAmenities =
-                listingAmenityRepository.findByListingListingId(listingId);
-        Set<UUID> existingAmenityIds = existingAmenities.stream()
-                .map(link -> link.getAmenity().getAmenityId())
-                .collect(java.util.stream.Collectors.toSet());
-
-        existingAmenities.stream()
-                .filter(link -> !desiredAmenityIds.contains(link.getAmenity().getAmenityId()))
-                .forEach(link -> listingAmenityRepository
-                        .deleteByListingListingIdAndAmenityAmenityId(
-                                listingId,
-                                link.getAmenity().getAmenityId()));
-
-        desiredAmenities.stream()
-                .filter(amenity -> !existingAmenityIds.contains(amenity.getAmenityId()))
-                .map(amenity -> ListingAmenity.builder()
-                        .listing(listing)
-                        .amenity(amenity)
-                        .build())
-                .forEach(listingAmenityRepository::save);
-
+        syncListingAmenities(listing, desiredAmenities);
         log.info("Listing amenities updated");
     }
 
@@ -134,37 +112,39 @@ public class ListingAmenityService implements IListingAmenityService {
         Listing listing = listingRepository.findById(listingId)
                 .orElseThrow(() -> new AppException(ErrorCode.LISTING_NOT_FOUND));
 
-        if (amenityNames == null || amenityNames.isEmpty()) {
-            listingAmenityRepository.deleteByListingListingId(listingId);
-            return;
-        }
+        List<Amenity> desiredAmenities = amenityNames == null
+                ? List.of()
+                : amenityNames.stream()
+                        .filter(java.util.Objects::nonNull)
+                        .map(String::trim)
+                        .filter(name -> !name.isBlank())
+                        .collect(LinkedHashMap<String, String>::new,
+                                (names, name) -> names.putIfAbsent(name.toLowerCase(), name),
+                                Map::putAll)
+                        .values()
+                        .stream()
+                        .map(this::findOrCreateAmenity)
+                        .toList();
 
-        List<Amenity> desiredAmenities = amenityNames.stream()
-                .filter(java.util.Objects::nonNull)
-                .map(String::trim)
-                .filter(name -> !name.isBlank())
-                .collect(LinkedHashMap<String, String>::new,
-                        (names, name) -> names.putIfAbsent(name.toLowerCase(), name),
-                        Map::putAll)
-                .values()
-                .stream()
-                .map(this::findOrCreateAmenity)
-                .toList();
+        syncListingAmenities(listing, desiredAmenities);
+        log.info("Listing amenity names updated");
+    }
 
+    /**
+     * Mutates the managed Listing.listingAmenities collection directly so Hibernate
+     * orphanRemoval=true handles deletions cleanly alongside CascadeType.ALL.
+     */
+    private void syncListingAmenities(Listing listing, List<Amenity> desiredAmenities) {
         Set<UUID> desiredAmenityIds = desiredAmenities.stream()
                 .map(Amenity::getAmenityId)
-                .collect(java.util.stream.Collectors.toSet());
+                .collect(Collectors.toSet());
 
-        List<ListingAmenity> existingAmenities = listingAmenityRepository.findByListingListingId(listingId);
-        existingAmenities.stream()
-                .filter(link -> !desiredAmenityIds.contains(link.getAmenity().getAmenityId()))
-                .forEach(link -> listingAmenityRepository.deleteByListingListingIdAndAmenityAmenityId(
-                        listingId,
-                        link.getAmenity().getAmenityId()));
+        Set<ListingAmenity> currentLinks = listing.getListingAmenities();
+        currentLinks.removeIf(link -> !desiredAmenityIds.contains(link.getAmenity().getAmenityId()));
 
-        Set<UUID> existingAmenityIds = existingAmenities.stream()
+        Set<UUID> existingAmenityIds = currentLinks.stream()
                 .map(link -> link.getAmenity().getAmenityId())
-                .collect(java.util.stream.Collectors.toSet());
+                .collect(Collectors.toSet());
 
         desiredAmenities.stream()
                 .filter(amenity -> !existingAmenityIds.contains(amenity.getAmenityId()))
@@ -172,9 +152,9 @@ public class ListingAmenityService implements IListingAmenityService {
                         .listing(listing)
                         .amenity(amenity)
                         .build())
-                .forEach(listingAmenityRepository::save);
+                .forEach(currentLinks::add);
 
-        log.info("Listing amenity names updated");
+        listingRepository.save(listing);
     }
 
     private Amenity findOrCreateAmenity(String name) {

@@ -16,7 +16,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-import static org.mockito.Mockito.never;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -49,16 +50,33 @@ class ListingAmenityServiceTest {
                 .listing(listing)
                 .amenity(amenity)
                 .build();
+        listing.getListingAmenities().add(existingLink);
 
         when(listingRepository.findById(listingId)).thenReturn(Optional.of(listing));
         when(amenityRepository.findById(amenityId)).thenReturn(Optional.of(amenity));
-        when(listingAmenityRepository.findByListingListingId(listingId))
-                .thenReturn(List.of(existingLink));
 
         listingAmenityService.updateListingAmenities(listingId, List.of(amenityId));
 
-        verify(listingAmenityRepository, never())
-                .deleteByListingListingIdAndAmenityAmenityId(listingId, amenityId);
-        verify(listingAmenityRepository, never()).save(org.mockito.ArgumentMatchers.any());
+        assertEquals(1, listing.getListingAmenities().size());
+        verify(listingRepository).save(listing);
+    }
+
+    @Test
+    void updateListingAmenityNames_clearsCollectionWhenEmptyListPassed() {
+        UUID listingId = UUID.randomUUID();
+        Listing listing = new Listing();
+        Amenity amenity = new Amenity();
+        amenity.setAmenityId(UUID.randomUUID());
+        listing.getListingAmenities().add(com.listingservice.entity.ListingAmenity.builder()
+                .listing(listing)
+                .amenity(amenity)
+                .build());
+
+        when(listingRepository.findById(listingId)).thenReturn(Optional.of(listing));
+
+        listingAmenityService.updateListingAmenityNames(listingId, List.of());
+
+        assertTrue(listing.getListingAmenities().isEmpty());
+        verify(listingRepository).save(listing);
     }
 }
