@@ -117,4 +117,31 @@ class ListingPhotoServiceOwnershipTest {
         service.deletePhoto(LISTING_A, coverOfA.getPhotoId());
         verify(listingPhotoRepository).deleteById(coverOfA.getPhotoId());
     }
+
+    @Test
+    void reorderPhotos_prioritizesGivenIdsAndShiftsRemainingPhotosAfter() {
+        Listing listingA = Listing.builder().listingId(LISTING_A).build();
+        ListingPhoto photo2 = ListingPhoto.builder()
+                .photoId(UUID.randomUUID())
+                .listing(listingA)
+                .displayOrder(2)
+                .build();
+        ListingPhoto photo3 = ListingPhoto.builder()
+                .photoId(UUID.randomUUID())
+                .listing(listingA)
+                .displayOrder(3)
+                .build();
+        coverOfA.setDisplayOrder(1);
+
+        when(listingPhotoRepository.findById(photo2.getPhotoId())).thenReturn(Optional.of(photo2));
+        when(listingPhotoRepository.findByListingListingIdOrderByDisplayOrderAsc(LISTING_A))
+                .thenReturn(List.of(coverOfA, photo2, photo3));
+
+        service.reorderPhotos(LISTING_A, List.of(photo2.getPhotoId()));
+
+        org.junit.jupiter.api.Assertions.assertEquals(1, photo2.getDisplayOrder());
+        org.junit.jupiter.api.Assertions.assertEquals(2, coverOfA.getDisplayOrder());
+        org.junit.jupiter.api.Assertions.assertEquals(3, photo3.getDisplayOrder());
+        verify(listingPhotoRepository).saveAll(List.of(photo2, coverOfA, photo3));
+    }
 }

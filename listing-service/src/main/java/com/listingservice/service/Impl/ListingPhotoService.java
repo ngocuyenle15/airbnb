@@ -17,7 +17,10 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -145,18 +148,38 @@ public class ListingPhotoService implements IListingPhotoService {
     @Transactional
     public void reorderPhotos(UUID listingId, List<UUID> photoIds) {
         log.info("Reordering photos for listing: {}", listingId);
-        
+
         if (!listingRepository.existsById(listingId)) {
             throw new AppException(ErrorCode.LISTING_NOT_FOUND);
         }
-        
-        for (int i = 0; i < photoIds.size(); i++) {
-            UUID photoId = photoIds.get(i);
-            ListingPhoto photo = findPhotoOfListing(listingId, photoId);
-            photo.setDisplayOrder(i + 1);
-            listingPhotoRepository.save(photo);
+        if (photoIds == null || photoIds.isEmpty()) {
+            return;
         }
-        
+
+        // Verify ownership first and deduplicate while preserving client-requested order.
+        Map<UUID, ListingPhoto> prioritizedById = new LinkedHashMap<>();
+        for (UUID photoId : photoIds) {
+            if (photoId == null || prioritizedById.containsKey(photoId)) {
+                continue;
+            }
+            prioritizedById.put(photoId, findPhotoOfListing(listingId, photoId));
+        }
+
+        List<ListingPhoto> allPhotos = listingPhotoRepository
+                .findByListingListingIdOrderByDisplayOrderAsc(listingId);
+
+        List<ListingPhoto> reordered = new ArrayList<>(prioritizedById.values());
+        for (ListingPhoto existing : allPhotos) {
+            if (!prioritizedById.containsKey(existing.getPhotoId())) {
+                reordered.add(existing);
+            }
+        }
+
+        for (int i = 0; i < reordered.size(); i++) {
+            reordered.get(i).setDisplayOrder(i + 1);
+        }
+        listingPhotoRepository.saveAll(reordered);
+
         log.info("Photos reordered for listing: {}", listingId);
     }
 
