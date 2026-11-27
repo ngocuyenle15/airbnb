@@ -85,6 +85,7 @@ class AuthRateLimitFilterTest {
     void nonAuthPathsAreNotLimited() {
         for (int i = 0; i < 10; i++) {
             assertThat(call("/api/v1/listings/search/filter", "10.0.0.5", null)).isNull();
+            assertThat(call("/api/v1/users/auth/me", "10.0.0.5", null)).isNull();
         }
     }
 }

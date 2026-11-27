@@ -10,9 +10,9 @@ gateway:
   downstream:
     connect-timeout-ms: ${GATEWAY_DOWNSTREAM_CONNECT_TIMEOUT_MS:3000}
     response-timeout-seconds: ${GATEWAY_DOWNSTREAM_RESPONSE_TIMEOUT_SECONDS:15}
-    pending-acquire-timeout-seconds: ${GATEWAY_DOWNSTREAM_PENDING_ACQUIRE_TIMEOUT_SECONDS:5}
+    pending-acquire-timeout-ms: ${GATEWAY_DOWNSTREAM_PENDING_ACQUIRE_TIMEOUT_MS:5000}
   rate-limit:
-    # Per client IP, fixed 1-minute window, for /users/auth/** (login, register -> sends e-mail).
+    # Per client IP, fixed 1-minute window, for /users/auth/{login,register,refresh}.
     auth-requests-per-minute: ${GATEWAY_AUTH_RATE_LIMIT_PER_MINUTE:20}
 spring:
   application:
@@ -34,7 +34,7 @@ spring:
             connect-timeout: ${gateway.downstream.connect-timeout-ms}
             response-timeout: ${gateway.downstream.response-timeout-seconds}s
             pool:
-              acquire-timeout: ${GATEWAY_DOWNSTREAM_PENDING_ACQUIRE_TIMEOUT_MS:5000}
+              acquire-timeout: ${gateway.downstream.pending-acquire-timeout-ms}
           globalcors:
             add-to-simple-url-handler-mapping: true
             cors-configurations:
@@ -69,11 +69,22 @@ spring:
                 - Path=${app.api-prefix}/users/**
               filters:
                 - StripPrefix=2
-#                - PrefixPath=/users
             - id: listing_service
               uri: lb://listing-service
               predicates:
                 - Path=${app.api-prefix}/listings/**
+              filters:
+                - StripPrefix=2
+            - id: amenity_service
+              uri: lb://listing-service
+              predicates:
+                - Path=${app.api-prefix}/amenities/**
+              filters:
+                - StripPrefix=2
+            - id: activity_service
+              uri: lb://activity-service
+              predicates:
+                - Path=${app.api-prefix}/activities/**, ${app.api-prefix}/recommendations/**
               filters:
                 - StripPrefix=2
             - id: rating_service
@@ -94,6 +105,15 @@ spring:
                 - Path=${app.api-prefix}/payments/**
               filters:
                 - StripPrefix=2
+            - id: notification_stream_service
+              uri: lb://notification-service
+              predicates:
+                - Path=${app.api-prefix}/notifications/me/stream
+              filters:
+                - StripPrefix=2
+                - PrefixPath=/notification
+              metadata:
+                response-timeout: -1
             - id: notification_service
               uri: lb://notification-service
               predicates:
@@ -101,12 +121,6 @@ spring:
               filters:
                 - StripPrefix=2
                 - PrefixPath=/notification
-            - id: notification_email_service
-              uri: lb://notification-service
-              predicates:
-                - Path=${app.api-prefix}/notification/**
-              filters:
-                - StripPrefix=2
             - id: booking_service
               uri: lb://booking-service
               predicates:

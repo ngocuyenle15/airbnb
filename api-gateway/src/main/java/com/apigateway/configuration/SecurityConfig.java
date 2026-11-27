@@ -30,22 +30,31 @@ public class SecurityConfig {
     String allowedOriginPatterns;
 
     // =========================
-    // 1. ADMIN LISTING API (JWT REQUIRED)
+    // 1. PROTECTED SUBPATHS UNDER PUBLIC PREFIXES (JWT REQUIRED)
     // =========================
     @Bean
     @Order(1)
-    public SecurityWebFilterChain listingAdminChain(ServerHttpSecurity http) {
+    public SecurityWebFilterChain protectedOverrideChain(ServerHttpSecurity http) {
 
         return http
-                .securityMatcher(ServerWebExchangeMatchers.pathMatchers(
-                        prefix + "/listings/admin",
-                        prefix + "/listings/admin/**"
-                ))
+                .securityMatcher(protectedOverrideEndpoints(prefix))
                 .csrf(ServerHttpSecurity.CsrfSpec::disable)
                 .cors(Customizer.withDefaults())
                 .authorizeExchange(ex -> ex.anyExchange().authenticated())
                 .oauth2ResourceServer(oauth -> oauth.jwt(Customizer.withDefaults()))
                 .build();
+    }
+
+    static ServerWebExchangeMatcher protectedOverrideEndpoints(String prefix) {
+        return new OrServerWebExchangeMatcher(
+                ServerWebExchangeMatchers.pathMatchers(
+                        prefix + "/listings/admin",
+                        prefix + "/listings/admin/**"
+                ),
+                ServerWebExchangeMatchers.pathMatchers(HttpMethod.GET,
+                        prefix + "/ratings/bookings/**"
+                )
+        );
     }
 
     // =========================
@@ -65,24 +74,32 @@ public class SecurityConfig {
 
     /**
      * Requests the gateway forwards WITHOUT requiring a JWT. Method-specific on purpose:
-     * previously every method on /listings/** and /ratings/** skipped gateway authentication.
-     * Mirrors the anonymous rules of listing-service and rating-service; everything else falls
+     * mirrors the anonymous rules of downstream services; everything else falls
      * through to the secure chain.
      */
     static ServerWebExchangeMatcher publicEndpoints(String prefix) {
         return new OrServerWebExchangeMatcher(
-                ServerWebExchangeMatchers.pathMatchers(prefix + "/users/auth/**"),
                 ServerWebExchangeMatchers.pathMatchers(HttpMethod.GET,
                         prefix + "/listings",
                         prefix + "/listings/**",
+                        prefix + "/amenities",
+                        prefix + "/amenities/**",
+                        prefix + "/bookings/availability",
                         prefix + "/bookings/availability/**",
                         prefix + "/ratings/**",
                         prefix + "/profile/**",
+                        prefix + "/users/public/**",
                         prefix + "/payments/vnpay/ipn",
                         prefix + "/payments/vnpay/return"),
                 ServerWebExchangeMatchers.pathMatchers(HttpMethod.POST,
+                        prefix + "/users/auth/register",
+                        prefix + "/users/auth/login",
+                        prefix + "/users/auth/refresh",
+                        prefix + "/users/auth/logout",
+                        prefix + "/users/public/batch",
                         prefix + "/listings/batch",
                         prefix + "/listings/search/filter",
+                        prefix + "/bookings/availability/batch",
                         prefix + "/ratings/listings/summary")
         );
     }

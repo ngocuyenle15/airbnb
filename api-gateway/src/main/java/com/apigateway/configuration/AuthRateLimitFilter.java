@@ -14,11 +14,13 @@ import reactor.core.publisher.Mono;
 import java.net.InetSocketAddress;
 import java.time.Clock;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Fixed-window rate limit per client IP for {@code {prefix}/users/auth/**}
+ * Fixed-window rate limit per client IP for public auth endpoints
+ * ({@code {prefix}/users/auth/login}, {@code /register}, {@code /refresh})
  * (each registration sends an e-mail; login is a password-guessing target).
  * <p>
  * Keyed on the TCP remote address, NOT on X-Forwarded-For (which the client controls).
@@ -31,7 +33,7 @@ public class AuthRateLimitFilter implements WebFilter {
 
     private static final long WINDOW_MILLIS = 60_000;
 
-    private final String authPathPrefix;
+    private final Set<String> rateLimitedPaths;
     private final int limitPerWindow;
     private final Clock clock;
     private final Map<String, Window> windows = new ConcurrentHashMap<>();
@@ -50,7 +52,11 @@ public class AuthRateLimitFilter implements WebFilter {
         if (limitPerWindow < 1) {
             throw new IllegalArgumentException("gateway.rate-limit.auth-requests-per-minute must be >= 1");
         }
-        this.authPathPrefix = prefix + "/users/auth/";
+        this.rateLimitedPaths = Set.of(
+                prefix + "/users/auth/login",
+                prefix + "/users/auth/register",
+                prefix + "/users/auth/refresh"
+        );
         this.limitPerWindow = limitPerWindow;
         this.clock = clock;
     }
@@ -58,7 +64,7 @@ public class AuthRateLimitFilter implements WebFilter {
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {
         String path = exchange.getRequest().getPath().pathWithinApplication().value();
-        if (!path.startsWith(authPathPrefix)) {
+        if (!rateLimitedPaths.contains(path)) {
             return chain.filter(exchange);
         }
         if (!tryAcquire(clientKey(exchange))) {
