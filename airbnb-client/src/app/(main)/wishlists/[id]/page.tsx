@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { useSelector } from "react-redux";
 import Link from "next/link";
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeft, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   listingAPI,
@@ -24,21 +24,33 @@ interface RoomResult {
   basePrice?: number;
   currency?: string;
   rating?: number;
+  maxGuests?: number;
   pricing?: {
     basePrice?: number;
     currency?: string;
   };
-  photos?: Array<{ url?: string; photoUrl?: string } | string>;
+  photos?: Array<
+    { url?: string; photoUrl?: string; isCover?: boolean } | string
+  >;
 }
+
+type WishlistCardEntry =
+  | { kind: "available"; listing: HomeListingCardResponse }
+  | { kind: "unavailable"; listingId: string; itemId: string };
 
 const mapRoomToCard = (room: RoomResult): HomeListingCardResponse | null => {
   if (!room?.listingId) return null;
 
   let cover = room.coverImageUrl || "";
   if (!cover && Array.isArray(room.photos) && room.photos.length > 0) {
-    const first = room.photos[0];
+    const preferred =
+      room.photos.find(
+        (photo) => typeof photo !== "string" && Boolean(photo?.isCover),
+      ) ?? room.photos[0];
     cover =
-      typeof first === "string" ? first : first?.url || first?.photoUrl || "";
+      typeof preferred === "string"
+        ? preferred
+        : preferred?.photoUrl || preferred?.url || "";
   }
 
   return {
@@ -52,7 +64,10 @@ const mapRoomToCard = (room: RoomResult): HomeListingCardResponse | null => {
     basePrice: room.basePrice || room.pricing?.basePrice || 0,
     currency: room.currency || room.pricing?.currency || "USD",
     rating: room.rating || 0,
-    maxGuests: 2,
+    maxGuests:
+      typeof room.maxGuests === "number" && room.maxGuests > 0
+        ? room.maxGuests
+        : 2,
   };
 };
 
@@ -76,7 +91,7 @@ export default function WishlistCollectionDetailPage() {
   } = useWishlistStore();
 
   const [loading, setLoading] = useState(true);
-  const [cards, setCards] = useState<HomeListingCardResponse[]>([]);
+  const [entries, setEntries] = useState<WishlistCardEntry[]>([]);
 
   useEffect(() => {
     if (authStatus !== "ready") return;
@@ -99,21 +114,31 @@ export default function WishlistCollectionDetailPage() {
         useWishlistStore.getState().items[categoryId] || []
       ).slice();
 
-      const listingCards = (
-        await Promise.all(
-          categoryItems.map(async (item) => {
-            try {
-              const res = await listingAPI.getRoomById(item.listingId);
-              return mapRoomToCard(unwrapApiData(res.data));
-            } catch {
-              return null;
+      const resolvedEntries: WishlistCardEntry[] = await Promise.all(
+        categoryItems.map(async (item): Promise<WishlistCardEntry> => {
+          try {
+            const res = await listingAPI.getRoomById(item.listingId);
+            const card = mapRoomToCard(unwrapApiData(res.data));
+            if (card) {
+              return { kind: "available", listing: card };
             }
-          }),
-        )
-      ).filter(Boolean) as HomeListingCardResponse[];
+            return {
+              kind: "unavailable",
+              listingId: item.listingId,
+              itemId: item.itemId,
+            };
+          } catch {
+            return {
+              kind: "unavailable",
+              listingId: item.listingId,
+              itemId: item.itemId,
+            };
+          }
+        }),
+      );
 
       if (!cancelled) {
-        setCards(listingCards);
+        setEntries(resolvedEntries);
         setLoading(false);
       }
     };
@@ -136,7 +161,13 @@ export default function WishlistCollectionDetailPage() {
     if (!token) return;
     const result = await removeItemFromCategory(token, categoryId, listingId);
     if (result === "removed") {
-      setCards((prev) => prev.filter((c) => c.listingId !== listingId));
+      setEntries((prev) =>
+        prev.filter((entry) =>
+          entry.kind === "available"
+            ? entry.listing.listingId !== listingId
+            : entry.listingId !== listingId,
+        ),
+      );
     } else if (result === "failed") {
       toast.error(
         useWishlistStore.getState().error ??
@@ -182,23 +213,55 @@ export default function WishlistCollectionDetailPage() {
 
       {loading ? (
         <p className="mt-8 text-neutral-600">Loading item...</p>
-      ) : cards.length === 0 ? (
+      ) : entries.length === 0 ? (
         <div className="mt-8 rounded-2xl border border-neutral-200 bg-white p-8">
-          <p className="text-neutral-700">Collection doesn't have any items.</p>
+          <p className="text-neutral-700">
+            Collection doesn&apos;t have any items.
+          </p>
         </div>
       ) : (
         <section className="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {cards.map((listing) => (
-            <ListingCard
-              key={listing.listingId}
-              listing={listing}
-              wished
-              wishlistLoading={!!pendingByListingId[listing.listingId]}
-              onToggleWishlist={() =>
-                handleRemoveFromCollection(listing.listingId)
-              }
-            />
-          ))}
+          {entries.map((entry) =>
+            entry.kind === "available" ? (
+              <ListingCard
+                key={entry.listing.listingId}
+                listing={entry.listing}
+                wished
+                wishlistLoading={!!pendingByListingId[entry.listing.listingId]}
+                onToggleWishlist={() =>
+                  handleRemoveFromCollection(entry.listing.listingId)
+                }
+              />
+            ) : (
+              <div
+                key={entry.itemId}
+                className="flex flex-col justify-between rounded-2xl border border-dashed border-neutral-300 bg-neutral-50 p-6"
+              >
+                <div>
+                  <p className="text-base font-semibold text-neutral-900">
+                    Listing unavailable
+                  </p>
+                  <p className="mt-2 text-sm text-neutral-600">
+                    This listing is no longer available or has been removed by
+                    the host.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={!!pendingByListingId[entry.listingId]}
+                  onClick={() =>
+                    void handleRemoveFromCollection(entry.listingId)
+                  }
+                  className="mt-6 inline-flex items-center justify-center gap-2 rounded-xl border border-neutral-300 bg-white px-4 py-2.5 text-sm font-medium text-neutral-800 transition hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <Trash2 className="size-4" />
+                  {pendingByListingId[entry.listingId]
+                    ? "Removing..."
+                    : "Remove from wishlist"}
+                </button>
+              </div>
+            ),
+          )}
         </section>
       )}
     </div>

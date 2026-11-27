@@ -235,7 +235,10 @@ export default function NotificationBell() {
           const items = parsed.items.filter((item) => item.type !== "MESSAGE");
           return {
             items,
-            unreadCount: items.filter((item) => !item.read).length,
+            unreadCount:
+              typeof parsed.unreadCount === "number"
+                ? parsed.unreadCount
+                : items.filter((item) => !item.read).length,
           };
         }
       } catch {
@@ -312,10 +315,14 @@ export default function NotificationBell() {
 
   useEffect(() => {
     if (!sessionKey) {
+      loadedCacheKeyRef.current = null;
+      itemsRef.current = [];
+      unreadRef.current = 0;
       setOpen(false);
       setItems([]);
       setUnreadCount(0);
       setHasMore(false);
+      setPageSize(20);
       return;
     }
 

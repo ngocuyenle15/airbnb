@@ -27,23 +27,17 @@ export type SearchFilterState = {
 /** Dialog amenity toggle id -> amenity name sent in the `amenities` param. */
 export const DIALOG_AMENITY_LABELS: Record<string, string> = {
   ac: "Air conditioning",
-  wifi: "Wifi",
+  wifi: "Wi-Fi",
   tv: "TV",
   pool: "Pool",
   kitchen: "Kitchen",
-  beachfront: "Beachfront",
+  beachfront: "Beach access",
 };
 
 /** "Recommended" tiles that are really amenities. */
 export const RECOMMENDED_AMENITY_LABELS: Record<string, string> = {
-  washer: "Washing machine",
-  parking: "Free parking",
-};
-
-/** "Recommended" tiles backed by a boolean query param. */
-const RECOMMENDED_FLAG_PARAMS: Record<string, string> = {
-  pets: "petsAllowed",
-  free_cancel: "freeCancellation",
+  washer: "Washer",
+  parking: "Free parking on premises",
 };
 
 const PLACE_TYPE_TO_ROOM_TYPE: Record<PlaceType, string> = {
@@ -109,9 +103,6 @@ export function parseSearchFilters(params: URLSearchParams): SearchFilterState {
     if (recommendedId && !recommended.includes(recommendedId)) {
       recommended.push(recommendedId);
     }
-  }
-  for (const [id, param] of Object.entries(RECOMMENDED_FLAG_PARAMS)) {
-    if (params.get(param) === "true") recommended.push(id);
   }
 
   const rawMin = parsePrice(params.get("minPrice"));
@@ -204,11 +195,7 @@ export function applySearchFilters(
     filters.priceMax < FILTER_PRICE_MAX ? String(filters.priceMax) : null,
   );
 
-  for (const [id, param] of Object.entries(RECOMMENDED_FLAG_PARAMS)) {
-    setOrDelete(next, param, filters.recommended.includes(id) ? "true" : null);
-  }
-
-  // amenities: the dialog only owns the names it has toggles for; others (Gym, Iron, ...) stay.
+  // amenities: the dialog only owns the names it has toggles for; others (Exercise equipment, ...) stay.
   const managedNames = new Set(
     [
       ...Object.values(DIALOG_AMENITY_LABELS),

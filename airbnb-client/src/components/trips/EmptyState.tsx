@@ -13,7 +13,7 @@ const config = {
     description:
       "Time to start planning your next adventure! Explore thousands of unique stays around the world.",
     action: "Start exploring",
-    href: "#",
+    href: "/",
     color: "text-rose-400",
     bg: "bg-rose-50",
   },
@@ -23,7 +23,7 @@ const config = {
     description:
       "Your travel history will appear here once you complete your first trip.",
     action: "Find a place to stay",
-    href: "#",
+    href: "/",
     color: "text-slate-400",
     bg: "bg-slate-50",
   },
@@ -33,7 +33,7 @@ const config = {
     description:
       "You haven't cancelled any trips. Hopefully you never have to!",
     action: null,
-    href: "#",
+    href: "/",
     color: "text-slate-400",
     bg: "bg-slate-50",
   },
@@ -42,7 +42,7 @@ const config = {
     title: "Your wishlist is empty",
     description: "Save listings you love to come back to them later.",
     action: "Explore stays",
-    href: "#",
+    href: "/",
     color: "text-rose-400",
     bg: "bg-rose-50",
   },

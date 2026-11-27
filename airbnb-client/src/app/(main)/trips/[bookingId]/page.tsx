@@ -58,6 +58,7 @@ import {
   isFlakyImageHost,
   resolveListingImageUrl,
 } from "@/lib/safe-image-url";
+import { parseBackendInstant, serverNow } from "@/lib/server-clock";
 import { formatDate, getNights } from "@/lib/utils";
 import type { RootState } from "@/store";
 import { extractApiErrorMessage } from "@/types/api.type";
@@ -104,27 +105,27 @@ function formatTime(value?: string | null, fallback = "Time not provided") {
   return value.slice(0, 5);
 }
 
-function parseDateTime(value?: string | null) {
+function parseDateTimeMs(value?: string | null) {
   if (!value) return null;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date;
+  const ms = parseBackendInstant(value);
+  return Number.isFinite(ms) ? ms : null;
 }
 
-function dateAtTime(date: string, time?: string | null) {
+function dateAtTimeMs(date: string, time?: string | null) {
   const normalizedTime = time?.slice(0, 8) || "00:00:00";
-  const parsed = new Date(`${date}T${normalizedTime}`);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
+  const ms = parseBackendInstant(`${date}T${normalizedTime}`);
+  return Number.isFinite(ms) ? ms : null;
 }
 
-function scheduledCheckOutAt(booking: BookingDetailResponse) {
+function scheduledCheckOutAtMs(booking: BookingDetailResponse) {
   return (
-    parseDateTime(booking.scheduledCheckOutAt) ??
-    dateAtTime(
+    parseDateTimeMs(booking.scheduledCheckOutAt) ??
+    dateAtTimeMs(
       booking.checkOutDate,
       booking.listing?.checkOutTime ??
         booking.listing?.houseRules?.checkOutTime,
     ) ??
-    dateAtTime(booking.checkOutDate)
+    dateAtTimeMs(booking.checkOutDate)
   );
 }
 
@@ -299,15 +300,15 @@ export default function BookingDetailPage() {
   const effectiveStatus: BookingStatus = isPaymentExpired
     ? "EXPIRED"
     : (booking?.status ?? "PENDING_PAYMENT");
-  const resolvedScheduledCheckOutAt = booking
-    ? scheduledCheckOutAt(booking)
+  const resolvedScheduledCheckOutAtMs = booking
+    ? scheduledCheckOutAtMs(booking)
     : null;
   const canReviewStay =
     !!booking &&
     isPaidStayStatus(effectiveStatus) &&
     booking.paidAt != null &&
-    resolvedScheduledCheckOutAt != null &&
-    Date.now() >= resolvedScheduledCheckOutAt.getTime();
+    resolvedScheduledCheckOutAtMs != null &&
+    serverNow() >= resolvedScheduledCheckOutAtMs;
 
   const address = useMemo(
     () => (booking ? getAddress(booking) : ""),
@@ -360,9 +361,12 @@ export default function BookingDetailPage() {
     (booking.numAdults ?? 0) +
     (booking.numChildren ?? 0) +
     (booking.numInfants ?? 0);
+  const numPets = booking.numPets ?? 0;
   const showManage =
     !isPaymentExpired &&
-    (booking.status === "CONFIRMED" || booking.status === "PENDING_PAYMENT");
+    (booking.status === "CONFIRMED" ||
+      booking.status === "PENDING_PAYMENT" ||
+      booking.status === "CHECKED_IN");
   const directionsQuery = getDirectionsQuery(booking);
   const directionsUrl = `https://maps.google.com/?q=${encodeURIComponent(directionsQuery)}`;
   const checkInTime = formatTime(
@@ -657,7 +661,10 @@ export default function BookingDetailPage() {
                     Guests
                   </div>
                   <p className="text-base font-semibold text-slate-900">
-                    {totalGuests} guests
+                    {totalGuests} {totalGuests === 1 ? "guest" : "guests"}
+                    {numPets > 0
+                      ? `, ${numPets} ${numPets === 1 ? "pet" : "pets"}`
+                      : ""}
                   </p>
                   <p className="text-sm text-slate-500">{nights} nights</p>
                 </div>
@@ -931,9 +938,7 @@ export default function BookingDetailPage() {
                   </p>
                 </div>
               </div>
-              {!isPaymentExpired &&
-              booking.status === "CONFIRMED" &&
-              booking.cancellationPolicy?.refundable ? (
+              {!isPaymentExpired && booking.status === "CONFIRMED" ? (
                 <button
                   type="button"
                   onClick={openCancellationModal}

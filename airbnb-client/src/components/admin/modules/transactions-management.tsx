@@ -70,10 +70,28 @@ const PAGE_SIZE = 10;
 
 function statusTone(status: string) {
   const normalized = status.toUpperCase();
-  if (["PAID", "COMPLETED", "SUCCEEDED", "CAPTURED"].includes(normalized)) {
+  if (
+    [
+      "PAID",
+      "COMPLETED",
+      "SUCCEEDED",
+      "CAPTURED",
+      "SETTLED_EXTERNALLY",
+    ].includes(normalized)
+  ) {
     return "success";
   }
-  if (["PENDING", "PROCESSING", "RETRY", "SCHEDULED"].includes(normalized)) {
+  if (
+    [
+      "PENDING",
+      "PROCESSING",
+      "RETRY",
+      "SCHEDULED",
+      "READY_FOR_SETTLEMENT",
+      "PENDING_CHECKIN",
+      "ON_HOLD",
+    ].includes(normalized)
+  ) {
     return "warning";
   }
   if (["FAILED", "CANCELLED", "REFUND_FAILED"].includes(normalized)) {
@@ -120,7 +138,10 @@ function buildSummaryCards(
       { label: "All", value: rows.length },
       {
         label: "Completed",
-        value: formatCurrency(sumRowsByStatus(rows, ["COMPLETED"]), currency),
+        value: formatCurrency(
+          sumRowsByStatus(rows, ["COMPLETED", "SETTLED_EXTERNALLY"]),
+          currency,
+        ),
       },
       { label: "Processing", value: countRowsByStatus(rows, ["PROCESSING"]) },
       { label: "Failed", value: countRowsByStatus(rows, ["FAILED"]) },
@@ -242,6 +263,7 @@ export function TransactionsManagementModule() {
   const [bankReference, setBankReference] = useState("");
   const [settling, setSettling] = useState(false);
   const [settleFeedback, setSettleFeedback] = useState<string | null>(null);
+  const [settleError, setSettleError] = useState<string | null>(null);
   const reservationsByBookingId = useMemo(
     () =>
       new Map(
@@ -351,9 +373,10 @@ export function TransactionsManagementModule() {
   }, [token]);
 
   async function handleConfirmSettle() {
-    if (!settlingPayout || settling) return;
+    if (!settlingPayout || settling || !bankReference.trim()) return;
     setSettling(true);
     setSettleFeedback(null);
+    setSettleError(null);
     try {
       const response = await markAdminHostPayableSettled(
         token,
@@ -368,7 +391,7 @@ export function TransactionsManagementModule() {
           item.id === settlingPayout.id
             ? {
                 ...item,
-                status: updated?.status ?? "COMPLETED",
+                status: updated?.status ?? "SETTLED_EXTERNALLY",
                 providerId:
                   updated?.bankTransactionReference ??
                   (bankReference.trim() || item.providerId),
@@ -380,8 +403,9 @@ export function TransactionsManagementModule() {
       setSettleFeedback("Payout marked as settled.");
       setSettlingPayout(null);
       setBankReference("");
+      setSettleError(null);
     } catch (err) {
-      setSettleFeedback(
+      setSettleError(
         getAdminErrorMessage(err, "Unable to mark payout as settled."),
       );
     } finally {
@@ -535,11 +559,9 @@ export function TransactionsManagementModule() {
                       const isPayout = item.type
                         .toUpperCase()
                         .includes("PAYOUT");
-                      const isSettled = [
-                        "COMPLETED",
-                        "SETTLED",
-                        "PAID",
-                      ].includes(item.status.toUpperCase());
+                      const canMarkSettled =
+                        isPayout &&
+                        item.status.toUpperCase() === "READY_FOR_SETTLEMENT";
 
                       return (
                         <TableRow
@@ -620,7 +642,7 @@ export function TransactionsManagementModule() {
                             </TextStatusPill>
                           </TableCell>
                           <TableCell className="text-right">
-                            {isPayout && !isSettled ? (
+                            {canMarkSettled ? (
                               <Button
                                 type="button"
                                 variant="outline"
@@ -630,6 +652,7 @@ export function TransactionsManagementModule() {
                                   setSettlingPayout(item);
                                   setBankReference(item.providerId ?? "");
                                   setSettleFeedback(null);
+                                  setSettleError(null);
                                 }}
                               >
                                 Mark settled
@@ -693,6 +716,7 @@ export function TransactionsManagementModule() {
           if (!open && !settling) {
             setSettlingPayout(null);
             setBankReference("");
+            setSettleError(null);
           }
         }}
       >
@@ -710,15 +734,27 @@ export function TransactionsManagementModule() {
               htmlFor="bank-transaction-reference"
               className="block text-sm font-medium text-[#172033]"
             >
-              Bank transaction reference (optional)
+              Bank transaction reference *
             </label>
             <Input
               id="bank-transaction-reference"
+              required
               value={bankReference}
-              onChange={(event) => setBankReference(event.target.value)}
+              onChange={(event) => {
+                setBankReference(event.target.value);
+                if (settleError) setSettleError(null);
+              }}
               placeholder="e.g. FT24123456789"
               disabled={settling}
             />
+            {settleError ? (
+              <div
+                role="alert"
+                className="rounded-[8px] border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+              >
+                {settleError}
+              </div>
+            ) : null}
           </div>
           <DialogFooter>
             <Button
@@ -728,13 +764,14 @@ export function TransactionsManagementModule() {
               onClick={() => {
                 setSettlingPayout(null);
                 setBankReference("");
+                setSettleError(null);
               }}
             >
               Cancel
             </Button>
             <Button
               type="button"
-              disabled={settling}
+              disabled={!bankReference.trim() || settling}
               onClick={() => void handleConfirmSettle()}
             >
               {settling ? "Saving..." : "Confirm settled"}

@@ -188,11 +188,11 @@ function AboutPageContent() {
       setErrorMessage("");
       try {
         const response = await authAPI.updateMe(accessToken, {
-          firstName: form.firstName,
-          lastName: form.lastName,
+          firstName: form.firstName.trim() || undefined,
+          lastName: form.lastName.trim() || undefined,
           dateOfBirth: form.dateOfBirth || undefined,
-          gender: form.gender,
-          bio: form.bio,
+          gender: form.gender.trim() || undefined,
+          bio: form.bio.trim() || undefined,
         });
         const nextProfile = response.data?.data;
         if (nextProfile) {
@@ -352,14 +352,20 @@ function AboutPageContent() {
               </div>
               <div className="space-y-2">
                 <p className="text-sm font-medium">Gender</p>
-                <Input
+                <select
                   value={form.gender}
-                  readOnly={!isEditMode}
+                  disabled={!isEditMode}
                   onChange={(event) =>
                     onChangeField("gender", event.target.value)
                   }
-                  placeholder="Male, Female, Other"
-                />
+                  className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-base shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-60 md:text-sm"
+                >
+                  <option value="">Not specified</option>
+                  <option value="male">Male</option>
+                  <option value="female">Female</option>
+                  <option value="other">Other</option>
+                  <option value="prefer_not_to_say">Prefer not to say</option>
+                </select>
               </div>
               <div className="space-y-2 md:col-span-2">
                 <p className="text-sm font-medium">Bio</p>
@@ -389,10 +395,6 @@ function AboutPageContent() {
           )}
         </CardContent>
       </Card>
-
-      <div className="border-t pt-4 text-sm text-neutral-500">
-        Reviews I have written
-      </div>
     </div>
   );
 }

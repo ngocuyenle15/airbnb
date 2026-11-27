@@ -190,6 +190,8 @@ function MainHeader() {
       <button
         type="button"
         aria-label="Close search"
+        tabIndex={searchExpanded ? 0 : -1}
+        aria-hidden={!searchExpanded}
         className={cn(
           "fixed inset-0 z-30 bg-black transition-opacity duration-300",
           searchExpanded
@@ -286,13 +288,15 @@ function MainHeader() {
             <NotificationBell />
 
             {isAuthenticated && safeAvatarUrl ? (
-              <Image
-                src={safeAvatarUrl}
-                alt="avatar"
-                width={32}
-                height={32}
-                className="w-8 h-8 rounded-full object-cover cursor-pointer"
-              />
+              <Link href="/users/profile/about" aria-label="Profile">
+                <Image
+                  src={safeAvatarUrl}
+                  alt="avatar"
+                  width={32}
+                  height={32}
+                  className="w-8 h-8 rounded-full object-cover cursor-pointer"
+                />
+              </Link>
             ) : (
               <GlobeIcon />
             )}

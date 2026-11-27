@@ -51,5 +51,9 @@ export function safeNextPath(value: string | null | undefined): string | null {
   for (const char of value) {
     if (char.charCodeAt(0) < 0x20) return null;
   }
+  const pathnameOnly = value.split(/[?#]/, 1)[0].replace(/\/+$/, "") || "/";
+  if (pathnameOnly === "/login" || pathnameOnly === "/register") {
+    return null;
+  }
   return value;
 }

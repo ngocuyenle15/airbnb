@@ -129,10 +129,14 @@ export function ListingSuspensionManagementModule() {
     [items, listingId],
   );
 
-  const canSubmit = !!selectedListing && reason.trim();
+  const canSubmit = !!selectedListing && Boolean(reason.trim());
   const suspendedUntilInvalid =
     suspendedUntil !== "" && !isFutureDatetimeLocal(suspendedUntil);
-  const canSuspend = !!canSubmit && !suspendedUntilInvalid;
+  const canSuspend =
+    canSubmit &&
+    selectedListing?.status !== "SUSPENDED" &&
+    !suspendedUntilInvalid;
+  const canUnsuspend = canSubmit && selectedListing?.status === "SUSPENDED";
 
   function formatListingPrice(item: AdminListingItemRecord) {
     const amount = item.basePrice;
@@ -166,6 +170,8 @@ export function ListingSuspensionManagementModule() {
         suspendedUntil: datetimeLocalToBackend(suspendedUntil) ?? undefined,
       });
       setActionMessage("Listing suspended.");
+      setReason("");
+      setSuspendedUntil("");
       setItems((current) =>
         current.map((item) =>
           item.id === selectedListing.id
@@ -181,12 +187,14 @@ export function ListingSuspensionManagementModule() {
   }
 
   async function submitUnsuspend() {
-    if (!canSubmit || !selectedListing) return;
+    if (!canUnsuspend || !selectedListing) return;
     setSubmitting("unsuspend");
     setActionMessage(null);
     try {
       await unsuspendAdminListing(token, selectedListing.id, reason.trim());
       setActionMessage("Listing unsuspended.");
+      setReason("");
+      setSuspendedUntil("");
       try {
         const refreshed = await listAdminListingItems(token, {
           page,
@@ -224,16 +232,16 @@ export function ListingSuspensionManagementModule() {
             icon={Home}
           />
           <AdminMetricCard
-            label="Active"
+            label="Active (this page)"
             value={metrics.active}
-            note="Bookable listings."
+            note="Bookable listings on current page."
             accent="success"
             icon={ListChecks}
           />
           <AdminMetricCard
-            label="Suspended"
+            label="Suspended (this page)"
             value={metrics.suspended}
-            note="Not bookable for new requests."
+            note="Not bookable on current page."
             accent="danger"
             icon={Ban}
           />
@@ -419,7 +427,7 @@ export function ListingSuspensionManagementModule() {
                 </Button>
                 <Button
                   onClick={() => setConfirmAction("unsuspend")}
-                  disabled={!canSubmit || !!submitting || actionPending}
+                  disabled={!canUnsuspend || !!submitting || actionPending}
                   variant="outline"
                   className="h-12 rounded-[8px]"
                 >

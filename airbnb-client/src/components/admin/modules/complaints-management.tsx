@@ -33,6 +33,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useSingleFlight } from "@/hooks/useSingleFlight";
+import { toSafeImageUrl } from "@/lib/safe-image-url";
 import {
   Select,
   SelectContent,
@@ -208,15 +209,32 @@ export function ComplaintsManagementModule() {
             ? (partialRefundAmount ?? undefined)
             : undefined,
         });
+        const updated = response.data ?? target;
         setActionMessage("Complaint decision submitted.");
-        setItems((current) =>
-          current.map((item) =>
-            item.complaintId === target.complaintId
-              ? (response.data ?? item)
-              : item,
-          ),
-        );
-        setSelected(response.data ?? target);
+        setSelected(updated);
+        try {
+          const refreshed = await listAdminComplaints(
+            token,
+            status === "ALL" ? undefined : status,
+            page,
+          );
+          setItems(refreshed.data?.content ?? []);
+          setTotalPages(refreshed.data?.totalPages ?? 0);
+          setTotalElements(refreshed.data?.totalElements ?? 0);
+        } catch {
+          if (status !== "ALL" && updated.status !== status) {
+            setItems((current) =>
+              current.filter((item) => item.complaintId !== target.complaintId),
+            );
+            setTotalElements((current) => Math.max(0, current - 1));
+          } else {
+            setItems((current) =>
+              current.map((item) =>
+                item.complaintId === target.complaintId ? updated : item,
+              ),
+            );
+          }
+        }
       });
     } catch (err) {
       setActionMessage(getAdminErrorMessage(err, "Complaint decision failed."));
@@ -364,13 +382,66 @@ export function ComplaintsManagementModule() {
               </p>
             ) : (
               <div className="mt-5 space-y-4">
-                <div className="rounded-[14px] bg-[#f7f7f7] p-4">
-                  <p className="text-sm font-semibold text-[#222222]">
-                    {selected.type.replaceAll("_", " ")}
-                  </p>
-                  <p className="mt-1 text-xs text-[#6a6a6a]">
-                    Reservation {shortCode(selected.bookingId)}
-                  </p>
+                <div className="space-y-3 rounded-[14px] bg-[#f7f7f7] p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="text-sm font-semibold text-[#222222]">
+                        {selected.type.replaceAll("_", " ")}
+                      </p>
+                      <p className="mt-1 text-xs text-[#6a6a6a]">
+                        Reservation {shortCode(selected.bookingId)}
+                      </p>
+                    </div>
+                    <TextStatusPill tone={complaintTone(selected.status)}>
+                      {selected.status.replaceAll("_", " ")}
+                    </TextStatusPill>
+                  </div>
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-[0.06em] text-[#6a6a6a]">
+                      Guest complaint
+                    </p>
+                    <p className="mt-1 whitespace-pre-line text-sm leading-6 text-[#222222]">
+                      {selected.description}
+                    </p>
+                  </div>
+                  {selected.hostResponse ? (
+                    <div className="border-t border-[#e5e5e5] pt-3">
+                      <p className="text-xs font-semibold uppercase tracking-[0.06em] text-[#6a6a6a]">
+                        Host response
+                      </p>
+                      <p className="mt-1 whitespace-pre-line text-sm leading-6 text-[#222222]">
+                        {selected.hostResponse}
+                      </p>
+                    </div>
+                  ) : null}
+                  {selected.evidenceUrls?.length ? (
+                    <div className="border-t border-[#e5e5e5] pt-3">
+                      <p className="text-xs font-semibold uppercase tracking-[0.06em] text-[#6a6a6a]">
+                        Evidence ({selected.evidenceUrls.length})
+                      </p>
+                      <ul className="mt-1 space-y-1 text-xs">
+                        {selected.evidenceUrls.map((url) => {
+                          const safeUrl = toSafeImageUrl(url);
+                          return (
+                            <li key={url} className="truncate">
+                              {safeUrl ? (
+                                <a
+                                  href={safeUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-[#222222] underline underline-offset-2"
+                                >
+                                  {safeUrl}
+                                </a>
+                              ) : (
+                                <span className="text-[#6a6a6a]">{url}</span>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  ) : null}
                 </div>
                 <FieldLabel label="Allowed decision">
                   <Select

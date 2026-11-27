@@ -1,6 +1,7 @@
 ﻿"use client";
 
 import {
+  addDays,
   addMonths,
   endOfMonth,
   format,
@@ -8,6 +9,7 @@ import {
   startOfDay,
   startOfMonth,
 } from "date-fns";
+import type { DateRange } from "react-day-picker";
 import {
   BedDouble,
   CalendarDays,
@@ -139,14 +141,14 @@ const getAverageFromRatings = (ratings: RatingRecord[]) => {
   return values.reduce((sum, value) => sum + value, 0) / values.length;
 };
 
-const buildMapEmbedUrl = (listing: ListingResponse) => {
-  const hasCoordinates =
-    Number.isFinite(listing.latitude) &&
-    Number.isFinite(listing.longitude) &&
-    listing.latitude !== 0 &&
-    listing.longitude !== 0;
+const hasValidCoordinates = (listing: ListingResponse) =>
+  Number.isFinite(listing.latitude) &&
+  Number.isFinite(listing.longitude) &&
+  listing.latitude !== 0 &&
+  listing.longitude !== 0;
 
-  if (hasCoordinates) {
+const buildMapEmbedUrl = (listing: ListingResponse) => {
+  if (hasValidCoordinates(listing)) {
     return `https://www.google.com/maps?q=${listing.latitude},${listing.longitude}&z=14&output=embed`;
   }
 
@@ -154,6 +156,17 @@ const buildMapEmbedUrl = (listing: ListingResponse) => {
     `${listing.address}, ${listing.city}, ${listing.country}`,
   );
   return `https://www.google.com/maps?q=${query}&z=14&output=embed`;
+};
+
+const buildMapSearchUrl = (listing: ListingResponse) => {
+  if (hasValidCoordinates(listing)) {
+    return `https://www.google.com/maps/search/?api=1&query=${listing.latitude},${listing.longitude}`;
+  }
+
+  const query = encodeURIComponent(
+    `${listing.address}, ${listing.city}, ${listing.country}`,
+  );
+  return `https://www.google.com/maps/search/?api=1&query=${query}`;
 };
 
 const toRatingsArray = (payload: unknown): unknown[] => {
@@ -345,7 +358,10 @@ export default function RoomDetail() {
   const [host, setHost] = useState<HostPreview | null>(null);
   const [unavailableDates, setUnavailableDates] = useState<Date[]>([]);
   const [availabilityReady, setAvailabilityReady] = useState(false);
-  const [calendarMonth, setCalendarMonth] = useState(new Date());
+  const [dateRange, setDateRange] = useState<DateRange | undefined>(undefined);
+  const [calendarMonth, setCalendarMonth] = useState(() =>
+    startOfMonth(new Date()),
+  );
   const [ratings, setRatings] = useState<RatingRecord[]>([]);
   const [averageRating, setAverageRating] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -449,30 +465,59 @@ export default function RoomDetail() {
       try {
         const rangeStart = startOfMonth(new Date());
         const rangeEnd = endOfMonth(addMonths(rangeStart, 11));
+        const startStr = format(rangeStart, "yyyy-MM-dd");
+        const endStr = format(rangeEnd, "yyyy-MM-dd");
+        const bookingEndStr = format(addDays(rangeEnd, 1), "yyyy-MM-dd");
         const token =
           typeof window === "undefined" ? null : authStorage.getAccessToken();
-        const response = await getListingUnavailableDates(token, listingId, {
-          checkIn: format(rangeStart, "yyyy-MM-dd"),
-          checkOut: format(rangeEnd, "yyyy-MM-dd"),
-        });
+
+        const [bookingResponse, listingAvailabilityResponse] =
+          await Promise.all([
+            getListingUnavailableDates(token, listingId, {
+              checkIn: startStr,
+              checkOut: bookingEndStr,
+            }),
+            listingAPI.getAvailability(listingId, {
+              startDate: startStr,
+              endDate: endStr,
+            }),
+          ]);
 
         if (cancelled) return;
 
-        const rows = unwrapApiData(response.data)?.unavailableDates ?? [];
-        const parsedDates = rows
-          .filter(
-            (date): date is string =>
-              typeof date === "string" && date.length > 0,
-          )
+        const bookingRows =
+          unwrapApiData(bookingResponse.data)?.unavailableDates ?? [];
+        const rawListingAvailability = unwrapApiData(
+          listingAvailabilityResponse.data,
+        );
+        const hostBlockedRows = Array.isArray(rawListingAvailability)
+          ? rawListingAvailability
+              .filter(
+                (entry) =>
+                  entry?.isAvailable === false &&
+                  typeof entry?.date === "string" &&
+                  entry.date.length > 0,
+              )
+              .map((entry) => entry.date)
+          : [];
+
+        const mergedDateStrings = Array.from(
+          new Set([
+            ...bookingRows.filter(
+              (date): date is string =>
+                typeof date === "string" && date.length > 0,
+            ),
+            ...hostBlockedRows,
+          ]),
+        );
+
+        const parsedDates = mergedDateStrings
           .map((date) => parseISO(date))
           .filter((date) => !Number.isNaN(date.getTime()))
           .sort((left, right) => left.getTime() - right.getTime());
 
         setUnavailableDates(parsedDates);
         setAvailabilityReady(true);
-        if (parsedDates.length > 0) {
-          setCalendarMonth(startOfMonth(parsedDates[0]));
-        }
       } catch (availabilityError) {
         console.error(
           "Failed to fetch listing availability:",
@@ -559,6 +604,15 @@ export default function RoomDetail() {
       }
     };
 
+    setLoading(true);
+    setListing(null);
+    setHost(null);
+    setRatings([]);
+    setAverageRating(0);
+    setUnavailableDates([]);
+    setDateRange(undefined);
+    setCalendarMonth(startOfMonth(new Date()));
+    setErrorMessage(null);
     setIsNotFound(false);
     void fetchData();
     void fetchRatings(id);
@@ -887,6 +941,8 @@ export default function RoomDetail() {
                   <Calendar
                     mode="range"
                     excludeDisabled
+                    selected={dateRange}
+                    onSelect={setDateRange}
                     month={calendarMonth}
                     onMonthChange={setCalendarMonth}
                     numberOfMonths={2}
@@ -955,7 +1011,7 @@ export default function RoomDetail() {
                     </div>
 
                     <a
-                      href={`https://www.google.com/maps/search/?api=1&query=${listing.latitude},${listing.longitude}`}
+                      href={buildMapSearchUrl(listing)}
                       target="_blank"
                       rel="noreferrer"
                       className="mt-5 inline-flex w-full items-center justify-center rounded-full bg-[#ff385c] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#e61e4d]"
@@ -982,6 +1038,8 @@ export default function RoomDetail() {
                 unavailableDates={unavailableDates}
                 availabilityReady={availabilityReady}
                 availabilityThrough={availabilityThrough}
+                dateRange={dateRange}
+                onDateRangeChange={setDateRange}
                 pricing={
                   listing.pricing ?? {
                     basePrice: 0,
@@ -990,7 +1048,7 @@ export default function RoomDetail() {
                     serviceFeePercentage: 0,
                   }
                 }
-                rating={averageRating}
+                rating={effectiveAverageRating}
                 reviewCount={ratings.length}
               />
             </div>

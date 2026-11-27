@@ -11,6 +11,7 @@ import {
   selectAuthLoading,
 } from "@/features/auth/authSelectors";
 import { clearAuthMessages, registerThunk } from "@/features/auth/authSlice";
+import { safeNextPath } from "@/lib/route-access";
 import type { AppDispatch } from "@/store";
 
 export type RegisterFormData = {
@@ -39,6 +40,18 @@ export function RegisterForm({
 
   const [showPassword, setShowPassword] = useState(false);
   const [hasSubmitted, setHasSubmitted] = useState(false);
+  const [nextPath, setNextPath] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (mode !== "page") return;
+    setNextPath(
+      safeNextPath(new URLSearchParams(window.location.search).get("next")),
+    );
+  }, [mode]);
+
+  const loginHref = nextPath
+    ? `/login?next=${encodeURIComponent(nextPath)}`
+    : "/login";
 
   const {
     register,
@@ -230,7 +243,7 @@ export function RegisterForm({
           </button>
         ) : (
           <Link
-            href="/login"
+            href={loginHref}
             className="font-semibold text-[#222222] hover:underline"
           >
             Log in

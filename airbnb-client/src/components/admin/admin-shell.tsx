@@ -15,7 +15,7 @@ import {
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import type { ReactNode } from "react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -34,7 +34,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
-import { logoutThunk } from "@/features/auth/authSlice";
+import { logoutThunk, refreshThunk } from "@/features/auth/authSlice";
 import { selectAuthStatus } from "@/features/auth/authSelectors";
 import { hasRealmRole, isJwtExpired, parseJwt } from "@/lib/jwt";
 import { hasRole } from "@/lib/route-access";
@@ -101,14 +101,38 @@ function useEffectiveToken() {
 }
 
 export function useAdminToken() {
+  const dispatch = useDispatch<AppDispatch>();
   const { token, hydrated } = useEffectiveToken();
-  const validToken = token && !isJwtExpired(token) ? token : null;
+  const isExpired = Boolean(token && isJwtExpired(token));
+  const attemptedRefreshTokenRef = useRef<string | null>(null);
+  const [refreshingExpired, setRefreshingExpired] = useState(false);
+
+  useEffect(() => {
+    if (!token || !isExpired) return;
+    if (attemptedRefreshTokenRef.current === token) return;
+
+    let active = true;
+    attemptedRefreshTokenRef.current = token;
+    setRefreshingExpired(true);
+    void dispatch(refreshThunk()).finally(() => {
+      if (active) setRefreshingExpired(false);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [dispatch, isExpired, token]);
+
+  const waitingForRefresh =
+    refreshingExpired ||
+    (isExpired && attemptedRefreshTokenRef.current !== token);
+  const validToken = token && !isExpired ? token : null;
   const isAdmin = useMemo(
     () => !!validToken && hasRealmRole(validToken, "ADMIN"),
     [validToken],
   );
 
-  return { token: validToken, hydrated, isAdmin };
+  return { token: validToken, hydrated: hydrated && !waitingForRefresh, isAdmin };
 }
 
 function getInitials(name?: string | null, email?: string | null) {

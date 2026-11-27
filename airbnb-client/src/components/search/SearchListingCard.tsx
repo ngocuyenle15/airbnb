@@ -63,9 +63,11 @@ export default function SearchListingCard({ listing }: SearchListingCardProps) {
 
     if (!activeToken) return;
 
-    void activityAPI.recordActivity(listing.listingId, {
-      eventType: "CLICK",
-    });
+    void activityAPI
+      .recordActivity(listing.listingId, {
+        eventType: "CLICK",
+      })
+      .catch(() => {});
   };
 
   const handleToggleWishlist = async () => {

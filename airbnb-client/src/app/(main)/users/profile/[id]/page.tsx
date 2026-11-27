@@ -2,6 +2,7 @@ import {
   BadgeCheck,
   CalendarDays,
   CheckCircle2,
+  ChevronLeft,
   ChevronRight,
   Globe,
   Home,
@@ -19,6 +20,26 @@ import { toSafeImageUrl } from "@/lib/safe-image-url";
 
 interface PageProps {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ reviewPage?: string; listingPage?: string }>;
+}
+
+function parsePageParam(raw?: string): number {
+  if (!raw) return 0;
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isFinite(parsed) || parsed < 0) return 0;
+  return parsed;
+}
+
+function buildProfilePageHref(
+  id: string,
+  reviewPage: number,
+  listingPage: number,
+): string {
+  const params = new URLSearchParams();
+  if (reviewPage > 0) params.set("reviewPage", String(reviewPage));
+  if (listingPage > 0) params.set("listingPage", String(listingPage));
+  const query = params.toString();
+  return `/users/profile/${encodeURIComponent(id)}${query ? `?${query}` : ""}`;
 }
 
 function resolveProfilePayload(payload: unknown): PublicProfilePageData | null {
@@ -277,13 +298,19 @@ function SectionHeading({
   );
 }
 
-export default async function PublicProfilePage({ params }: PageProps) {
+export default async function PublicProfilePage({
+  params,
+  searchParams,
+}: PageProps) {
   const { id } = await params;
+  const query = await searchParams;
+  const reviewPage = parsePageParam(query.reviewPage);
+  const listingPage = parsePageParam(query.listingPage);
 
   try {
     const response = await userAPI.getPublicProfilePageData(id, {
-      reviewPage: 0,
-      listingPage: 0,
+      reviewPage,
+      listingPage,
     });
     const profile = resolveProfilePayload(response.data);
 
@@ -296,6 +323,16 @@ export default async function PublicProfilePage({ params }: PageProps) {
     const aboutText = getAboutText(profile, displayName);
     const reviews = profile.reviews?.items ?? [];
     const listings = profile.listings?.items ?? [];
+    const reviewSize = profile.reviews?.size ?? reviews.length;
+    const reviewTotal = profile.reviews?.totalElements ?? reviews.length;
+    const reviewTotalPages =
+      reviewSize > 0 ? Math.ceil(reviewTotal / reviewSize) : 1;
+    const showReviewPagination = reviewTotal > reviewSize && reviewSize > 0;
+    const listingSize = profile.listings?.size ?? listings.length;
+    const listingTotal = profile.listings?.totalElements ?? listings.length;
+    const listingTotalPages =
+      listingSize > 0 ? Math.ceil(listingTotal / listingSize) : 1;
+    const showListingPagination = listingTotal > listingSize && listingSize > 0;
     const rating = getHostAverageRating(profile);
     const reviewsCount = getHostReviewCount(profile);
     const listingsCount = getHostListingsCount(profile);
@@ -500,6 +537,45 @@ export default async function PublicProfilePage({ params }: PageProps) {
                   </p>
                 </div>
               )}
+
+              {showReviewPagination ? (
+                <nav
+                  aria-label="Reviews pagination"
+                  className="mt-6 flex items-center justify-between gap-4"
+                >
+                  {reviewPage > 0 ? (
+                    <Link
+                      href={buildProfilePageHref(id, reviewPage - 1, listingPage)}
+                      className="inline-flex items-center gap-1 rounded-full border border-[#ebebeb] bg-white px-4 py-2 text-sm font-medium text-[#222222] transition hover:border-zinc-400"
+                    >
+                      <ChevronLeft className="h-4 w-4" />
+                      Previous
+                    </Link>
+                  ) : (
+                    <span className="inline-flex cursor-not-allowed items-center gap-1 rounded-full border border-[#ebebeb] bg-[#f7f7f7] px-4 py-2 text-sm font-medium text-zinc-400">
+                      <ChevronLeft className="h-4 w-4" />
+                      Previous
+                    </span>
+                  )}
+                  <span className="text-sm text-zinc-500">
+                    Page {reviewPage + 1} of {Math.max(1, reviewTotalPages)}
+                  </span>
+                  {reviewPage + 1 < reviewTotalPages ? (
+                    <Link
+                      href={buildProfilePageHref(id, reviewPage + 1, listingPage)}
+                      className="inline-flex items-center gap-1 rounded-full border border-[#ebebeb] bg-white px-4 py-2 text-sm font-medium text-[#222222] transition hover:border-zinc-400"
+                    >
+                      Next
+                      <ChevronRight className="h-4 w-4" />
+                    </Link>
+                  ) : (
+                    <span className="inline-flex cursor-not-allowed items-center gap-1 rounded-full border border-[#ebebeb] bg-[#f7f7f7] px-4 py-2 text-sm font-medium text-zinc-400">
+                      Next
+                      <ChevronRight className="h-4 w-4" />
+                    </span>
+                  )}
+                </nav>
+              ) : null}
             </section>
 
             <section className="pb-2">
@@ -592,6 +668,45 @@ export default async function PublicProfilePage({ params }: PageProps) {
                   </p>
                 </div>
               )}
+
+              {showListingPagination ? (
+                <nav
+                  aria-label="Listings pagination"
+                  className="mt-6 flex items-center justify-between gap-4"
+                >
+                  {listingPage > 0 ? (
+                    <Link
+                      href={buildProfilePageHref(id, reviewPage, listingPage - 1)}
+                      className="inline-flex items-center gap-1 rounded-full border border-[#ebebeb] bg-white px-4 py-2 text-sm font-medium text-[#222222] transition hover:border-zinc-400"
+                    >
+                      <ChevronLeft className="h-4 w-4" />
+                      Previous
+                    </Link>
+                  ) : (
+                    <span className="inline-flex cursor-not-allowed items-center gap-1 rounded-full border border-[#ebebeb] bg-[#f7f7f7] px-4 py-2 text-sm font-medium text-zinc-400">
+                      <ChevronLeft className="h-4 w-4" />
+                      Previous
+                    </span>
+                  )}
+                  <span className="text-sm text-zinc-500">
+                    Page {listingPage + 1} of {Math.max(1, listingTotalPages)}
+                  </span>
+                  {listingPage + 1 < listingTotalPages ? (
+                    <Link
+                      href={buildProfilePageHref(id, reviewPage, listingPage + 1)}
+                      className="inline-flex items-center gap-1 rounded-full border border-[#ebebeb] bg-white px-4 py-2 text-sm font-medium text-[#222222] transition hover:border-zinc-400"
+                    >
+                      Next
+                      <ChevronRight className="h-4 w-4" />
+                    </Link>
+                  ) : (
+                    <span className="inline-flex cursor-not-allowed items-center gap-1 rounded-full border border-[#ebebeb] bg-[#f7f7f7] px-4 py-2 text-sm font-medium text-zinc-400">
+                      Next
+                      <ChevronRight className="h-4 w-4" />
+                    </span>
+                  )}
+                </nav>
+              ) : null}
             </section>
           </div>
         </div>

@@ -1,12 +1,14 @@
 import Link from "next/link";
 import {
   type ListingResponse,
+  type RoomType,
   listingAPI,
   unwrapApiData,
 } from "@/api/endpoints/listing";
 import SearchListingCard from "@/components/search/SearchListingCard";
 import SearchMap from "@/components/search/SearchMap";
 import { formatPrice } from "@/contants";
+import { todayInBookingTimeZone } from "@/lib/checkout-intent";
 
 interface SearchPageProps {
   searchParams: Promise<{
@@ -40,6 +42,12 @@ const PAGE_SIZE = 12;
 // POST /listings/search/filter returns a plain list capped at limit<=100, with no page/offset and
 // no total count, so paging stays client-side over this window.
 const SEARCH_FETCH_LIMIT = 100;
+const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const ALLOWED_ROOM_TYPES = new Set<RoomType>([
+  "ENTIRE_PLACE",
+  "PRIVATE_ROOM",
+  "SHARED_ROOM",
+]);
 
 const destinationAliases: Record<string, string> = {
   "da lat": "Dalat",
@@ -111,29 +119,66 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
   const rawDestination = query.city ?? query.q ?? "";
   const destination = normalizeDestination(rawDestination);
   const country = query.country;
-  const maxGuests = parseFiniteNumber(query.guests);
-  const minPrice = parseFiniteNumber(query.minPrice);
-  const maxPrice = parseFiniteNumber(query.maxPrice);
+  const rawGuests = parseFiniteNumber(query.guests);
+  const maxGuests =
+    rawGuests !== undefined && rawGuests >= 1
+      ? Math.floor(rawGuests)
+      : undefined;
+  const rawMinPrice = parseFiniteNumber(query.minPrice);
+  const minPrice =
+    rawMinPrice !== undefined && rawMinPrice >= 0 ? rawMinPrice : undefined;
+  const rawMaxPrice = parseFiniteNumber(query.maxPrice);
+  const maxPrice =
+    rawMaxPrice !== undefined &&
+    rawMaxPrice >= 0 &&
+    (minPrice === undefined || rawMaxPrice >= minPrice)
+      ? rawMaxPrice
+      : undefined;
   const roomTypes = query.roomType
     ? query.roomType
         .split(",")
         .map((value) => value.trim())
-        .filter(Boolean)
+        .filter((value): value is RoomType =>
+          ALLOWED_ROOM_TYPES.has(value as RoomType),
+        )
     : [];
-  const bedrooms = parseFiniteNumber(query.bedrooms);
-  const beds = parseFiniteNumber(query.beds);
-  const bathrooms = parseFiniteNumber(query.bathrooms);
+  const rawBedrooms = parseFiniteNumber(query.bedrooms);
+  const bedrooms =
+    rawBedrooms !== undefined && rawBedrooms >= 0
+      ? Math.floor(rawBedrooms)
+      : undefined;
+  const rawBeds = parseFiniteNumber(query.beds);
+  const beds =
+    rawBeds !== undefined && rawBeds >= 1 ? Math.floor(rawBeds) : undefined;
+  const rawBathrooms = parseFiniteNumber(query.bathrooms);
+  const bathrooms =
+    rawBathrooms !== undefined && rawBathrooms >= 0.5
+      ? rawBathrooms
+      : undefined;
   const amenities = query.amenities ? getAmenities(query) : [];
-  const instantBook = query.instantBook === "true";
-  const requestedPage = parseFiniteNumber(query.page) ?? 1;
+  const instantBook = query.instantBook === "true" ? true : undefined;
+  const requestedPage = Math.max(
+    1,
+    Math.floor(parseFiniteNumber(query.page) ?? 1),
+  );
   const latitude = parseFiniteNumber(query.latitude);
   const longitude = parseFiniteNumber(query.longitude);
   const radius = parseFiniteNumber(query.radius) ?? 25;
   const hasNearbySearch =
     Number.isFinite(latitude) && Number.isFinite(longitude);
-  const checkIn = query.checkIn;
-  const checkOut = query.checkOut;
-  const hasDateRange = Boolean(checkIn && checkOut && checkOut > checkIn);
+  const today = todayInBookingTimeZone();
+  const rawCheckIn = query.checkIn?.trim();
+  const rawCheckOut = query.checkOut?.trim();
+  const hasDateRange = Boolean(
+    rawCheckIn &&
+      rawCheckOut &&
+      ISO_DATE_PATTERN.test(rawCheckIn) &&
+      ISO_DATE_PATTERN.test(rawCheckOut) &&
+      rawCheckIn >= today &&
+      rawCheckOut > rawCheckIn,
+  );
+  const checkIn = hasDateRange ? rawCheckIn : undefined;
+  const checkOut = hasDateRange ? rawCheckOut : undefined;
 
   let listings: ListingResponse[] = [];
   let errorMessage = "";
@@ -149,19 +194,18 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
       minBedrooms: bedrooms,
       minBeds: beds,
       minBathrooms: bathrooms,
-      roomTypes: roomTypes.length
-        ? (roomTypes as Array<"ENTIRE_PLACE" | "PRIVATE_ROOM" | "SHARED_ROOM">)
-        : undefined,
+      roomTypes: roomTypes.length ? roomTypes : undefined,
       instantBook,
-      amenityNames: amenities,
-      latitude,
-      longitude,
-      radiusKm: radius,
+      amenityNames: amenities.length ? amenities : undefined,
+      latitude: hasNearbySearch ? latitude : undefined,
+      longitude: hasNearbySearch ? longitude : undefined,
+      radiusKm: hasNearbySearch ? Math.max(0.1, radius) : undefined,
       checkIn,
       checkOut,
       limit: SEARCH_FETCH_LIMIT,
     });
-    listings = unwrapApiData(response.data);
+    const raw = unwrapApiData(response.data);
+    listings = Array.isArray(raw) ? raw : [];
   } catch {
     errorMessage = "Unable to load search results.";
   }
@@ -244,20 +288,23 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
                   aria-label="Search results pagination"
                   className="mt-10 flex items-center justify-center gap-2"
                 >
-                  <Link
-                    href={buildSearchHref(query, {
-                      page: currentPage > 2 ? currentPage - 1 : null,
-                    })}
-                    scroll={false}
-                    aria-disabled={currentPage === 1}
-                    className={`inline-flex h-10 items-center rounded-full border px-4 text-sm font-semibold transition ${
-                      currentPage === 1
-                        ? "pointer-events-none border-neutral-200 text-neutral-300"
-                        : "border-neutral-300 text-neutral-800 hover:border-neutral-950"
-                    }`}
-                  >
-                    Previous
-                  </Link>
+                  {currentPage === 1 ? (
+                    <span
+                      aria-disabled="true"
+                      className="inline-flex h-10 cursor-not-allowed items-center rounded-full border border-neutral-200 px-4 text-sm font-semibold text-neutral-300"
+                    >
+                      Previous
+                    </span>
+                  ) : (
+                    <Link
+                      href={buildSearchHref(query, {
+                        page: currentPage > 2 ? currentPage - 1 : null,
+                      })}
+                      className="inline-flex h-10 items-center rounded-full border border-neutral-300 px-4 text-sm font-semibold text-neutral-800 transition hover:border-neutral-950"
+                    >
+                      Previous
+                    </Link>
+                  )}
 
                   {paginationItems.map((pageNumber, index) => {
                     const previousPage = paginationItems[index - 1];
@@ -279,7 +326,6 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
                           href={buildSearchHref(query, {
                             page: pageNumber === 1 ? null : pageNumber,
                           })}
-                          scroll={false}
                           aria-current={
                             pageNumber === currentPage ? "page" : undefined
                           }
@@ -295,20 +341,23 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
                     );
                   })}
 
-                  <Link
-                    href={buildSearchHref(query, {
-                      page: currentPage + 1,
-                    })}
-                    scroll={false}
-                    aria-disabled={currentPage === pageCount}
-                    className={`inline-flex h-10 items-center rounded-full border px-4 text-sm font-semibold transition ${
-                      currentPage === pageCount
-                        ? "pointer-events-none border-neutral-200 text-neutral-300"
-                        : "border-neutral-300 text-neutral-800 hover:border-neutral-950"
-                    }`}
-                  >
-                    Next
-                  </Link>
+                  {currentPage === pageCount ? (
+                    <span
+                      aria-disabled="true"
+                      className="inline-flex h-10 cursor-not-allowed items-center rounded-full border border-neutral-200 px-4 text-sm font-semibold text-neutral-300"
+                    >
+                      Next
+                    </span>
+                  ) : (
+                    <Link
+                      href={buildSearchHref(query, {
+                        page: currentPage + 1,
+                      })}
+                      className="inline-flex h-10 items-center rounded-full border border-neutral-300 px-4 text-sm font-semibold text-neutral-800 transition hover:border-neutral-950"
+                    >
+                      Next
+                    </Link>
+                  )}
                 </nav>
               ) : null}
             </>

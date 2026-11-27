@@ -12,9 +12,11 @@ import {
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSelector } from "react-redux";
+import apiClient from "@/api/client";
 import { getHostReservations } from "@/api/endpoints/booking";
 import {
   type HostIncomeTransaction,
+  type HostPayoutAccount,
   listHostIncomeTransactions,
 } from "@/api/endpoints/host";
 import { Badge } from "@/components/ui/badge";
@@ -27,9 +29,12 @@ import {
   sumByCurrency,
 } from "@/lib/host-income";
 import { hasRealmRole, parseJwt } from "@/lib/jwt";
+import { parseBackendInstant } from "@/lib/server-clock";
 import { cn, formatCurrency } from "@/lib/utils";
 import type { RootState } from "@/store";
 import type { HostReservationResponse } from "@/types/booking.type";
+
+const prefix = process.env.NEXT_PUBLIC_PREFIX as string;
 
 const PAGE_SIZE = 8;
 // booking-service clamps host reservation page size to 100.
@@ -55,16 +60,31 @@ function statusTone(status: string) {
 function formatTransactionDate(value?: string | null) {
   if (!value) return "Not scheduled";
 
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
+  const ms = parseBackendInstant(value);
+  if (Number.isNaN(ms)) return value;
 
-  return date.toLocaleString("en-US", {
+  return new Date(ms).toLocaleString("en-US", {
     month: "short",
     day: "numeric",
     year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+function pickPayoutAccount(payload: unknown): HostPayoutAccount | null {
+  const raw =
+    payload && typeof payload === "object" && "data" in payload
+      ? (payload as { data?: unknown }).data
+      : payload;
+  if (Array.isArray(raw)) {
+    const accounts = raw as HostPayoutAccount[];
+    return accounts.find((item) => item.isDefault) ?? accounts[0] ?? null;
+  }
+  if (raw && typeof raw === "object" && "bankName" in raw) {
+    return raw as HostPayoutAccount;
+  }
+  return null;
 }
 
 function isCompleted(transaction: HostIncomeTransaction) {
@@ -121,9 +141,14 @@ export default function HostTransactionsPage() {
   const [reservations, setReservations] = useState<HostReservationResponse[]>(
     [],
   );
+  const [payoutAccount, setPayoutAccount] = useState<HostPayoutAccount | null>(
+    null,
+  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [page, setPage] = useState(1);
+  const requestIdRef = useRef(0);
+  const manualAbortRef = useRef<AbortController | null>(null);
 
   const isHost = useMemo(() => !!token && hasRealmRole(token, "HOST"), [token]);
   const hostId = useMemo(
@@ -147,6 +172,7 @@ export default function HostTransactionsPage() {
         return;
       }
 
+      const requestId = ++requestIdRef.current;
       setLoading(true);
       setError("");
       try {
@@ -154,35 +180,45 @@ export default function HostTransactionsPage() {
           currentToken,
           hostId,
         );
-        if (signal?.aborted) return;
-        const reservationData = await fetchPagesUntilCovered(
-          async (reservationPage) => {
-            const response = await getHostReservations(
-              tokenRef.current ?? currentToken,
-              { page: reservationPage, size: RESERVATIONS_PAGE_SIZE },
-              signal,
-            );
-            return {
-              content: response.data?.content ?? [],
-              totalPages: response.data?.totalPages ?? 0,
-            };
-          },
-          (reservation) => reservation.reservationId,
-          incomeData.map((transaction) => transaction.bookingId),
-          MAX_RESERVATION_PAGES,
-          signal,
-        );
-        if (signal?.aborted) return;
+        if (signal?.aborted || requestIdRef.current !== requestId) return;
+
+        let reservationData: HostReservationResponse[] = [];
+        try {
+          reservationData = await fetchPagesUntilCovered(
+            async (reservationPage) => {
+              const response = await getHostReservations(
+                tokenRef.current ?? currentToken,
+                { page: reservationPage, size: RESERVATIONS_PAGE_SIZE },
+                signal,
+              );
+              return {
+                content: response.data?.content ?? [],
+                totalPages: response.data?.totalPages ?? 0,
+              };
+            },
+            (reservation) => reservation.reservationId,
+            incomeData.map((transaction) => transaction.bookingId),
+            MAX_RESERVATION_PAGES,
+            signal,
+          );
+        } catch {
+          // Keep payment-service transactions visible even if booking-service enrichment fails.
+          reservationData = [];
+        }
+
+        if (signal?.aborted || requestIdRef.current !== requestId) return;
         setTransactions(incomeData);
         setReservations(reservationData);
         setPage(1);
       } catch {
-        if (signal?.aborted) return;
+        if (signal?.aborted || requestIdRef.current !== requestId) return;
         setTransactions([]);
         setReservations([]);
         setError("Unable to load host income transactions.");
       } finally {
-        if (!signal?.aborted) setLoading(false);
+        if (!signal?.aborted && requestIdRef.current === requestId) {
+          setLoading(false);
+        }
       }
     },
     [authReady, hasToken, hostId, isHost],
@@ -194,8 +230,42 @@ export default function HostTransactionsPage() {
 
     return () => {
       controller.abort();
+      manualAbortRef.current?.abort();
     };
   }, [loadTransactions]);
+
+  useEffect(() => {
+    const currentToken = tokenRef.current;
+    if (!hasToken || !currentToken || !isHost || !hostId) {
+      setPayoutAccount(null);
+      return;
+    }
+
+    let active = true;
+    apiClient
+      .get(`${prefix}/users/host-payout-accounts/me`, {
+        headers: { Authorization: `Bearer ${currentToken}` },
+      })
+      .then((res) => {
+        if (!active) return;
+        setPayoutAccount(pickPayoutAccount(res.data));
+      })
+      .catch(() => {
+        if (!active) return;
+        setPayoutAccount(null);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [hasToken, hostId, isHost]);
+
+  const handleManualRefresh = () => {
+    manualAbortRef.current?.abort();
+    const controller = new AbortController();
+    manualAbortRef.current = controller;
+    void loadTransactions(controller.signal);
+  };
 
   const completedIncome = sumByCurrency(transactions.filter(isCompleted));
   const pendingIncome = sumByCurrency(transactions.filter(isPending));
@@ -254,12 +324,35 @@ export default function HostTransactionsPage() {
             variant="outline"
             className="h-10 rounded-full"
             disabled={loading}
-            onClick={() => void loadTransactions()}
+            onClick={handleManualRefresh}
           >
             <RefreshCw className={cn("size-4", loading && "animate-spin")} />
             Refresh
           </Button>
         </div>
+
+        {payoutAccount ? (
+          <section className="flex flex-wrap items-center justify-between gap-4 rounded-[18px] border border-[#ebebeb] bg-white px-5 py-4 shadow-sm">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wide text-[#6a6a6a]">
+                Connected payout account
+              </p>
+              <p className="mt-1 text-sm font-semibold text-[#222222]">
+                {payoutAccount.bankName} ({payoutAccount.bankCode}) ·{" "}
+                {payoutAccount.accountNumberMasked}
+              </p>
+              <p className="text-xs text-[#6a6a6a]">
+                Account holder: {payoutAccount.accountHolderName}
+              </p>
+            </div>
+            <Badge
+              variant="secondary"
+              className="rounded-full bg-neutral-100 px-3 py-1 text-xs font-semibold text-[#222222]"
+            >
+              {payoutAccount.status.replaceAll("_", " ")}
+            </Badge>
+          </section>
+        ) : null}
 
         <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           <SummaryCard
@@ -389,6 +482,13 @@ export default function HostTransactionsPage() {
                           >
                             {transaction.status.replaceAll("_", " ")}
                           </Badge>
+                          {["FAILED", "CANCELLED"].includes(
+                            transaction.status?.toUpperCase(),
+                          ) && transaction.failureReason ? (
+                            <p className="mt-1 max-w-[220px] text-xs text-rose-700">
+                              {transaction.failureReason}
+                            </p>
+                          ) : null}
                         </td>
                       </tr>
                     ))}

@@ -98,7 +98,11 @@ const pieColors = ["#050507", "#5b5d68", "#a6a7ad", "#d7d8de"];
 type LoadStatus = "loading" | "success" | "error";
 
 function formatDay(value: string) {
-  const date = new Date(value);
+  const trimmed = value.trim();
+  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  const date = dateOnly
+    ? new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]))
+    : new Date(trimmed);
   if (Number.isNaN(date.getTime())) return value;
 
   return date.toLocaleDateString("en-US", {
@@ -810,7 +814,7 @@ export function AdminOverviewModule() {
                 topBookedListings.map((item) => (
                   <div
                     key={item.listingId}
-                    className="grid grid-cols-[minmax(0,1fr)_76px_64px] items-center gap-3 rounded-[12px] p-2 hover:bg-[#f7f7f7]"
+                    className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 rounded-[12px] p-2 hover:bg-[#f7f7f7]"
                   >
                     <div className="flex min-w-0 items-center gap-3">
                       <Avatar className="size-11 rounded-[10px]">
@@ -833,10 +837,10 @@ export function AdminOverviewModule() {
                         </p>
                       </div>
                     </div>
-                    <p className="text-sm font-medium text-[#222222]">
+                    <p className="whitespace-nowrap text-right text-sm font-medium text-[#222222]">
                       {item.bookingCount} bookings
                     </p>
-                    <p className="text-sm text-[#6a6a6a]">
+                    <p className="whitespace-nowrap text-right text-sm text-[#6a6a6a]">
                       {formatCurrency(item.revenue, item.currency)}
                     </p>
                   </div>

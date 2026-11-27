@@ -2,12 +2,14 @@
 import { Suspense } from "react";
 import { notFound, redirect } from "next/navigation";
 import CheckoutContent, {
+  type CheckoutPriceQuote,
   type RoomDetail,
 } from "@/components/checkout/CheckoutContent";
 import Link from "next/link";
 import { listingAPI, unwrapApiData } from "@/api/endpoints/listing";
 import {
   parseCheckoutIntent,
+  todayInBookingTimeZone,
   validateCheckoutIntent,
 } from "@/lib/checkout-intent";
 
@@ -65,13 +67,18 @@ export default async function CheckoutPage({
   }
 
   // Parse + validate booking intent từ URL (M1: never render negative nights / NaN guests)
+  const initialToday = todayInBookingTimeZone();
   const roomLimits = {
     maxGuests: room.maxGuests,
     petsAllowed: !!room.houseRules?.petsAllowed,
     currency: room.pricing.currency,
   };
   const bookingIntent = parseCheckoutIntent(query, roomLimits);
-  const intentErrors = validateCheckoutIntent(bookingIntent, roomLimits);
+  const intentErrors = validateCheckoutIntent(
+    bookingIntent,
+    roomLimits,
+    initialToday,
+  );
 
   if (intentErrors.length > 0) {
     return (
@@ -96,6 +103,26 @@ export default async function CheckoutPage({
     );
   }
 
+  // H5: Fetch authoritative server price quote for initial dates
+  let initialQuote: CheckoutPriceQuote | null = null;
+  try {
+    const quoteResponse = await listingAPI.getPriceQuote(
+      roomId,
+      bookingIntent.checkin,
+      bookingIntent.checkout,
+    );
+    const quoteData = unwrapApiData(quoteResponse.data);
+    if (
+      quoteData &&
+      typeof quoteData.totalPrice === "number" &&
+      Number.isFinite(quoteData.totalPrice)
+    ) {
+      initialQuote = quoteData;
+    }
+  } catch {
+    // Fall back gracefully in CheckoutContent if quote lookup fails.
+  }
+
   return (
     <Suspense
       fallback={
@@ -104,7 +131,12 @@ export default async function CheckoutPage({
         </div>
       }
     >
-      <CheckoutContent room={room} bookingIntent={bookingIntent} />
+      <CheckoutContent
+        room={room}
+        bookingIntent={bookingIntent}
+        initialToday={initialToday}
+        initialQuote={initialQuote}
+      />
     </Suspense>
   );
 }

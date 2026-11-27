@@ -53,6 +53,21 @@ describe("safeNextPath", () => {
       expect(safeNextPath(value), String(value)).toBeNull();
     }
   });
+
+  it("rejects auth routes to prevent redirect loops", () => {
+    for (const value of [
+      "/login",
+      "/login/",
+      "/login?next=/admin",
+      "/login#top",
+      "/register",
+      "/register/",
+      "/register?next=/host",
+    ]) {
+      expect(safeNextPath(value), value).toBeNull();
+    }
+    expect(safeNextPath("/login-help")).toBe("/login-help");
+  });
 });
 
 describe("session cookie", () => {

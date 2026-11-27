@@ -1,9 +1,9 @@
 import {
   Calendar,
-  DoorOpen,
-  ShieldCheck,
   MapPin,
+  ShieldCheck,
   Sparkles,
+  Zap,
 } from "lucide-react";
 import {
   findCancellationPolicyDetail,
@@ -11,7 +11,9 @@ import {
 } from "@/lib/cancellation-policy";
 
 interface ListingData {
-  propertyType: string;
+  propertyType?: string | null;
+  roomType?: string | null;
+  instantBook?: boolean;
   numBedrooms: number;
   numBeds: number;
   numBathrooms: number;
@@ -20,6 +22,18 @@ interface ListingData {
   cancellationPolicyCode?: string;
 }
 
+const formatRoomTypePrefix = (roomType?: string | null) => {
+  switch (roomType) {
+    case "PRIVATE_ROOM":
+      return "Private room in";
+    case "SHARED_ROOM":
+      return "Shared room in";
+    case "ENTIRE_PLACE":
+    default:
+      return "Entire";
+  }
+};
+
 export function ListingInfo({
   data,
   hostName,
@@ -27,8 +41,12 @@ export function ListingInfo({
   data: ListingData;
   hostName?: string | null;
 }) {
-  const displayPropertyType =
-    data.propertyType.charAt(0) + data.propertyType.slice(1).toLowerCase();
+  const rawPropertyType = (data.propertyType ?? "").trim();
+  const displayPropertyType = rawPropertyType
+    ? rawPropertyType.charAt(0).toUpperCase() +
+      rawPropertyType.slice(1).toLowerCase()
+    : "stay";
+  const roomTypePrefix = formatRoomTypePrefix(data.roomType);
   const cancellationPolicy = findCancellationPolicyDetail(
     data.cancellationPolicyCode,
   );
@@ -42,8 +60,8 @@ export function ListingInfo({
         </p>
         <h2 className="text-[22px] font-semibold tracking-tight text-[#222222] sm:text-[26px]">
           {hasHostName
-            ? `Entire ${displayPropertyType} hosted by ${hostName?.trim()}`
-            : `Entire ${displayPropertyType}`}
+            ? `${roomTypePrefix} ${displayPropertyType} hosted by ${hostName?.trim()}`
+            : `${roomTypePrefix} ${displayPropertyType}`}
         </h2>
         <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm text-zinc-600">
           <span>{data.maxGuests} guests</span>
@@ -54,18 +72,24 @@ export function ListingInfo({
       </div>
       <hr className="border-[#ebebeb]" />
 
-      <div className="grid gap-5 sm:grid-cols-3">
-        <div className="rounded-[16px] bg-[#f7f7f7] p-4">
-          <DoorOpen className="h-6 w-6 text-[#222222]" />
-          <div>
-            <h4 className="mt-3 text-sm font-semibold text-[#222222]">
-              Self check-in
-            </h4>
-            <p className="mt-1 text-sm leading-6 text-zinc-500">
-              Check yourself in with the keypad.
-            </p>
+      <div
+        className={`grid gap-5 ${
+          data.instantBook ? "sm:grid-cols-3" : "sm:grid-cols-2"
+        }`}
+      >
+        {data.instantBook ? (
+          <div className="rounded-[16px] bg-[#f7f7f7] p-4">
+            <Zap className="h-6 w-6 text-[#222222]" />
+            <div>
+              <h4 className="mt-3 text-sm font-semibold text-[#222222]">
+                Instant Book
+              </h4>
+              <p className="mt-1 text-sm leading-6 text-zinc-500">
+                Book immediately without waiting for host approval.
+              </p>
+            </div>
           </div>
-        </div>
+        ) : null}
 
         <div className="rounded-[16px] bg-[#f7f7f7] p-4">
           <ShieldCheck className="h-6 w-6 text-[#ff385c]" />

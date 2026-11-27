@@ -54,9 +54,11 @@ const ListingCard: React.FC<ListingCardProps> = ({
 
     if (!token) return;
 
-    void activityAPI.recordActivity(listing.listingId, {
-      eventType: "CLICK",
-    });
+    void activityAPI
+      .recordActivity(listing.listingId, {
+        eventType: "CLICK",
+      })
+      .catch(() => {});
   };
 
   return (
@@ -81,7 +83,7 @@ const ListingCard: React.FC<ListingCardProps> = ({
             onError={() => setFailedSrc(safeCoverImageUrl)}
           />
 
-          {(listing.isGuestFavorite || listing.instantBook) && (
+          {listing.isGuestFavorite && (
             <div className="absolute left-3 top-3 rounded-full bg-white/95 px-3 py-1 shadow-sm">
               <span className="text-[12px] font-bold text-neutral-900">
                 Guest favorite

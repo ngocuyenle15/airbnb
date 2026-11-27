@@ -114,7 +114,9 @@ export function ListingGallery({
 
                 <span className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1.5 text-sm font-medium backdrop-blur">
                   <Camera className="h-4 w-4" />
-                  {normalizedPhotos.length} photos
+                  {normalizedPhotos.length === 1
+                    ? "1 photo"
+                    : `${normalizedPhotos.length} photos`}
                 </span>
               </div>
             </div>

@@ -364,7 +364,21 @@ export function AdminSectionHeader({
 
 export function formatAdminDate(value?: string | null) {
   if (!value) return "Not set";
-  const date = new Date(value);
+  const trimmed = value.trim();
+  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (dateOnly) {
+    const year = Number(dateOnly[1]);
+    const month = Number(dateOnly[2]);
+    const day = Number(dateOnly[3]);
+    const localDate = new Date(year, month - 1, day);
+    if (Number.isNaN(localDate.getTime())) return "Not set";
+    return localDate.toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    });
+  }
+  const date = new Date(trimmed);
   if (Number.isNaN(date.getTime())) return "Not set";
 
   return date.toLocaleString("en-US", {

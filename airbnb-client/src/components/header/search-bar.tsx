@@ -1,7 +1,7 @@
 "use client";
 
 import { LocateFixed, MapPin, Search } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import GuestSelector, {
   type GuestCounts,
@@ -299,9 +299,10 @@ export default function SearchBar({ className, onSearch }: SearchBarProps) {
     null,
   );
   const [where, setWhere] = useState("");
-  const [calendarMonth, setCalendarMonth] = useState(
-    new Date(new Date().getFullYear(), new Date().getMonth(), 1),
-  );
+  const [calendarMonth, setCalendarMonth] = useState<Date>(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1);
+  });
   const [checkIn, setCheckIn] = useState("");
   const [checkOut, setCheckOut] = useState("");
   const [locationKeyword, setLocationKeyword] = useState("");
@@ -317,7 +318,51 @@ export default function SearchBar({ className, onSearch }: SearchBarProps) {
   const [locationError, setLocationError] = useState("");
   const [showMoreDestinations, setShowMoreDestinations] = useState(false);
   const searchRef = useRef<HTMLDivElement>(null);
+  const pathname = usePathname();
   const router = useRouter();
+
+  // Sync active URL query params when on /search so expanding the search bar preserves active filters
+  useEffect(() => {
+    if (pathname !== "/search") return;
+
+    const syncFromLocation = () => {
+      const params = new URLSearchParams(window.location.search);
+      const q = params.get("q")?.trim() ?? "";
+      const lat = params.get("latitude");
+      const lng = params.get("longitude");
+      const locKeyword = params.get("locationKeyword")?.trim() ?? "";
+      const nextCheckIn = params.get("checkIn")?.trim() ?? "";
+      const nextCheckOut = params.get("checkOut")?.trim() ?? "";
+
+      const parseCount = (raw: string | null, fallback: number) => {
+        if (!raw) return fallback;
+        const n = Math.floor(Number(raw));
+        return Number.isFinite(n) && n >= 0 ? n : fallback;
+      };
+
+      const children = parseCount(params.get("children"), 0);
+      const infants = parseCount(params.get("infants"), 0);
+      const pets = parseCount(params.get("pets"), 0);
+      const guestsParam = parseCount(params.get("guests"), 0);
+      const adultsParam = parseCount(params.get("adults"), 0);
+      const adults =
+        adultsParam > 0
+          ? adultsParam
+          : guestsParam > 0
+            ? Math.max(1, guestsParam - children)
+            : 1;
+
+      setWhere(q || (lat && lng ? "Nearby" : ""));
+      setLocationKeyword(locKeyword);
+      setCheckIn(nextCheckIn);
+      setCheckOut(nextCheckOut);
+      setGuests({ adults, children, infants, pets });
+    };
+
+    syncFromLocation();
+    window.addEventListener("popstate", syncFromLocation);
+    return () => window.removeEventListener("popstate", syncFromLocation);
+  }, [pathname]);
 
   // Click outside logic
   useEffect(() => {

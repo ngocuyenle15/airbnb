@@ -14,6 +14,7 @@ import {
   getCheckoutIdempotencyKey,
   redirectToPayment,
 } from "@/lib/payment-redirect";
+import { parseBackendInstant, serverNow } from "@/lib/server-clock";
 import type { RootState } from "@/store";
 import { extractApiErrorMessage } from "@/types/api.type";
 
@@ -77,13 +78,32 @@ export default function PaymentForm({
             getCheckoutIdempotencyKey(keyParts),
           );
           // The stored key may point at a checkout that is no longer payable (paid, failed,
-          // cancelled). Start over once with a fresh key instead of reopening a dead link.
-          if (response.paymentStatus !== "PAYMENT_PENDING") {
+          // cancelled, or an already-expired PENDING_PAYMENT hold). Start over once with a fresh
+          // key instead of reopening a dead link.
+          const expiresAtMs = parseBackendInstant(response.expiresAt);
+          const isExpiredPending =
+            response.paymentStatus === "PAYMENT_PENDING" &&
+            Number.isFinite(expiresAtMs) &&
+            expiresAtMs <= serverNow();
+          if (
+            response.paymentStatus !== "PAYMENT_PENDING" ||
+            isExpiredPending
+          ) {
             forgetCheckoutIdempotencyKey(keyParts);
             response = await checkout(
               token,
               request,
               getCheckoutIdempotencyKey(keyParts),
+            );
+          }
+          if (
+            response.paymentStatus !== "PAYMENT_PENDING" ||
+            !response.paymentUrl
+          ) {
+            forgetCheckoutIdempotencyKey(keyParts);
+            throw new Error(
+              response.message ||
+                "Payment session is no longer payable. Please try again.",
             );
           }
           redirectToPayment(response.paymentUrl);

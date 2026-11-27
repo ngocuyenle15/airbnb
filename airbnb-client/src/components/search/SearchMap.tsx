@@ -34,12 +34,15 @@ declare global {
         OverlayView: new () => {
           draw: () => void;
           getPanes: () => { overlayMouseTarget: HTMLElement } | null;
-          getProjection: () => {
-            fromLatLngToDivPixel: (position: unknown) => {
-              x: number;
-              y: number;
-            };
-          };
+          getProjection: () =>
+            | {
+                fromLatLngToDivPixel: (position: unknown) => {
+                  x: number;
+                  y: number;
+                } | null;
+              }
+            | null
+            | undefined;
           onAdd: () => void;
           onRemove: () => void;
           setMap: (map: unknown | null) => void;
@@ -173,8 +176,14 @@ function resolveCoverImage(listing: ListingResponse) {
   return resolveListingImageUrl(raw, fallbackImage);
 }
 
+interface PriceOverlayHandle {
+  listingId: string;
+  overlay: { setMap: (map: unknown | null) => void };
+  setActive: (nextActive: boolean) => void;
+}
+
 function createPriceOverlay({
-  active,
+  active: initialActive,
   currency,
   listingId,
   map,
@@ -189,11 +198,12 @@ function createPriceOverlay({
   onSelect: (listingId: string) => void;
   position: { lat: number; lng: number };
   price: number;
-}) {
+}): PriceOverlayHandle | null {
   if (!window.google?.maps) return null;
 
   const overlay = new window.google.maps.OverlayView();
   let container: HTMLButtonElement | null = null;
+  let active = initialActive;
   const latLng = new window.google.maps.LatLng(position.lat, position.lng);
 
   const updateClassName = () => {
@@ -222,7 +232,10 @@ function createPriceOverlay({
   overlay.draw = () => {
     if (!container) return;
 
-    const pixel = overlay.getProjection().fromLatLngToDivPixel(latLng);
+    const projection = overlay.getProjection();
+    const pixel = projection?.fromLatLngToDivPixel(latLng);
+    if (!pixel) return;
+
     container.style.left = `${pixel.x}px`;
     container.style.top = `${pixel.y}px`;
     updateClassName();
@@ -235,7 +248,14 @@ function createPriceOverlay({
 
   overlay.setMap(map);
 
-  return overlay;
+  return {
+    listingId,
+    overlay,
+    setActive: (nextActive: boolean) => {
+      active = nextActive;
+      updateClassName();
+    },
+  };
 }
 
 export default function SearchMap({ destination, listings }: SearchMapProps) {
@@ -251,10 +271,22 @@ export default function SearchMap({ destination, listings }: SearchMapProps) {
     setZoom: (zoom: number) => void;
   } | null>(null);
   const boundsKeyRef = useRef("");
+  const overlaysRef = useRef<PriceOverlayHandle[]>([]);
+  const selectedListingIdRef = useRef<string | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [selectedListingId, setSelectedListingId] = useState<string | null>(
     null,
   );
+
+  useEffect(() => {
+    selectedListingIdRef.current = selectedListingId;
+  }, [selectedListingId]);
+
+  useEffect(() => {
+    if (listings) {
+      setSelectedListingId(null);
+    }
+  }, [listings]);
 
   const mapListings = useMemo(
     () =>
@@ -284,7 +316,7 @@ export default function SearchMap({ destination, listings }: SearchMapProps) {
   useEffect(() => {
     if (!googleMapsApiKey || !mapRef.current) return;
 
-    let overlays: Array<{ setMap: (map: unknown | null) => void }> = [];
+    let createdOverlays: PriceOverlayHandle[] = [];
     let cancelled = false;
     const boundsKey = `${destination}:${mapListings
       .map(
@@ -324,7 +356,10 @@ export default function SearchMap({ destination, listings }: SearchMapProps) {
         if (boundsKeyRef.current !== boundsKey) {
           boundsKeyRef.current = boundsKey;
 
-          if (mapListings.length > 0) {
+          if (mapListings.length === 1) {
+            map.setCenter(mapListings[0].position);
+            map.setZoom(14);
+          } else if (mapListings.length > 1) {
             const bounds = new window.google.maps.LatLngBounds();
 
             mapListings.forEach(({ position }) => {
@@ -341,11 +376,11 @@ export default function SearchMap({ destination, listings }: SearchMapProps) {
           }
         }
 
-        overlays = mapListings
+        createdOverlays = mapListings
           .map(({ listing, position }) =>
             createPriceOverlay({
-              active: listing.listingId === selectedListingId,
-              currency: listing.pricing?.currency ?? "USD",
+              active: listing.listingId === selectedListingIdRef.current,
+              currency: listing.pricing?.currency ?? "VND",
               listingId: listing.listingId,
               map,
               onSelect: setSelectedListingId,
@@ -353,16 +388,8 @@ export default function SearchMap({ destination, listings }: SearchMapProps) {
               price: listing.pricing?.basePrice ?? 0,
             }),
           )
-          .filter(Boolean) as Array<{ setMap: (map: unknown | null) => void }>;
-
-        const selectedMapItem = mapListings.find(
-          ({ listing }) => listing.listingId === selectedListingId,
-        );
-
-        if (selectedMapItem) {
-          map.setCenter(selectedMapItem.position);
-          map.setZoom(16);
-        }
+          .filter((item): item is PriceOverlayHandle => item !== null);
+        overlaysRef.current = createdOverlays;
       })
       .catch(() => {
         if (!cancelled) setLoadFailed(true);
@@ -370,11 +397,32 @@ export default function SearchMap({ destination, listings }: SearchMapProps) {
 
     return () => {
       cancelled = true;
-      overlays.forEach((overlay) => {
+      createdOverlays.forEach(({ overlay }) => {
         overlay.setMap(null);
       });
+      if (overlaysRef.current === createdOverlays) {
+        overlaysRef.current = [];
+      }
     };
-  }, [destination, mapListings, selectedListingId]);
+  }, [destination, mapListings]);
+
+  useEffect(() => {
+    overlaysRef.current.forEach((handle) => {
+      handle.setActive(handle.listingId === selectedListingId);
+    });
+
+    const map = googleMapRef.current;
+    if (!map || !selectedListingId) return;
+
+    const selectedMapItem = mapListings.find(
+      ({ listing }) => listing.listingId === selectedListingId,
+    );
+
+    if (selectedMapItem) {
+      map.setCenter(selectedMapItem.position);
+      map.setZoom(16);
+    }
+  }, [mapListings, selectedListingId]);
 
   if (!googleMapsApiKey || loadFailed) {
     const query = encodeURIComponent(destination || "Vietnam");
@@ -435,7 +483,7 @@ export default function SearchMap({ destination, listings }: SearchMapProps) {
                   <span className="font-bold">
                     {formatPrice(
                       selectedListing.pricing?.basePrice ?? 0,
-                      selectedListing.pricing?.currency ?? "USD",
+                      selectedListing.pricing?.currency ?? "VND",
                     )}
                   </span>{" "}
                   night

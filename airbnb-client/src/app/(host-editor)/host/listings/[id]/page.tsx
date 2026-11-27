@@ -34,6 +34,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import {
   type ElementType,
   type FormEvent,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -45,6 +46,7 @@ import {
   type AmenityResponse,
   type AvailabilityPayload,
   type HouseRulesPayload,
+  type HouseRulesResponse,
   type ListingAccessInfoPayload,
   type ListingAccessInfoResponse,
   type ListingMutationPayload,
@@ -276,6 +278,20 @@ function toAccessInfoForm(
   };
 }
 
+function toHouseRulesForm(
+  houseRules?: HouseRulesResponse | null,
+): HouseRulesPayload {
+  return {
+    ...defaultRules,
+    ...houseRules,
+    checkInFrom:
+      houseRules?.checkInFrom?.slice(0, 5) || defaultRules.checkInFrom,
+    checkInTo: houseRules?.checkInTo?.slice(0, 5) || defaultRules.checkInTo,
+    checkOutTime:
+      houseRules?.checkOutTime?.slice(0, 5) || defaultRules.checkOutTime,
+  };
+}
+
 function toListingForm(listing: ListingResponse): ListingMutationPayload {
   return {
     title: listing.title ?? "",
@@ -295,9 +311,9 @@ function toListingForm(listing: ListingResponse): ListingMutationPayload {
     longitude: listing.longitude ?? 106.660172,
     instantBook: !!listing.instantBook,
     cancellationPolicyCode: listing.cancellationPolicyCode ?? "FLEXIBLE",
-    checkInStartTime: listing.checkInStartTime ?? "",
-    checkInEndTime: listing.checkInEndTime ?? "",
-    checkOutTime: listing.checkOutTime ?? "",
+    checkInStartTime: listing.checkInStartTime?.slice(0, 5) ?? "",
+    checkInEndTime: listing.checkInEndTime?.slice(0, 5) ?? "",
+    checkOutTime: listing.checkOutTime?.slice(0, 5) ?? "",
   };
 }
 
@@ -389,7 +405,7 @@ function SaveButton({
   );
 }
 
-export default function EditListingPage() {
+function EditListingPageContent() {
   const params = useParams<{ id: string }>();
   const listingId = params.id;
   const token = useSelector((state: RootState) => state.auth.token);
@@ -486,8 +502,12 @@ export default function EditListingPage() {
       const nextListing = unwrapApiData(response.data);
       setListing(nextListing);
       setForm(toListingForm(nextListing));
-      setPricing({ ...defaultPricing, ...nextListing.pricing });
-      setRules({ ...defaultRules, ...nextListing.houseRules });
+      setPricing({
+        ...defaultPricing,
+        ...nextListing.pricing,
+        currency: nextListing.pricing?.currency || defaultPricing.currency,
+      });
+      setRules(toHouseRulesForm(nextListing.houseRules));
       // accessInfo is intentionally NOT set here: the public payload never contains it and this
       // function re-runs after every save, which used to reset the access form to empty (B2).
       setSelectedAmenityNames(
@@ -577,6 +597,43 @@ export default function EditListingPage() {
       .catch(() => setAmenities([]));
   }, []);
 
+  useEffect(() => {
+    if (!listingId || !availability.date) return;
+    let active = true;
+    const targetDate = availability.date;
+    listingAPI
+      .getAvailability(listingId, {
+        startDate: targetDate,
+        endDate: targetDate,
+      })
+      .then((response) => {
+        if (!active) return;
+        const rows = unwrapApiData(response.data);
+        const matched = Array.isArray(rows)
+          ? (rows.find((row) => row.date === targetDate) ?? rows[0])
+          : undefined;
+        if (matched) {
+          setAvailability((current) =>
+            current.date === targetDate
+              ? {
+                  ...current,
+                  isAvailable: matched.isAvailable,
+                  minNights: matched.minNights ?? 1,
+                  maxNights: matched.maxNights ?? 30,
+                }
+              : current,
+          );
+        }
+      })
+      .catch(() => {
+        // Keep current defaults when no persisted row exists or fetch fails.
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [listingId, availability.date]);
+
   // One timer at a time: an older timer must not clear a newer message, and none may fire after
   // unmount.
   const successTimerRef = useRef<number | null>(null);
@@ -651,7 +708,11 @@ export default function EditListingPage() {
         built.payload,
       );
       const savedPricing = unwrapApiData(response.data);
-      setPricing({ ...defaultPricing, ...savedPricing });
+      setPricing({
+        ...defaultPricing,
+        ...savedPricing,
+        currency: savedPricing.currency || defaultPricing.currency,
+      });
       setListing((current) =>
         current ? { ...current, pricing: savedPricing } : current,
       );
@@ -667,11 +728,14 @@ export default function EditListingPage() {
     event.preventDefault();
     if (!token) return;
 
-    if (
-      rules.checkInFrom &&
-      rules.checkInTo &&
-      rules.checkInFrom >= rules.checkInTo
-    ) {
+    if (!rules.checkInFrom || !rules.checkInTo || !rules.checkOutTime) {
+      setError(
+        "Check-in from, check-in until, and checkout times are required.",
+      );
+      return;
+    }
+
+    if (rules.checkInFrom >= rules.checkInTo) {
       setError("Check-in from time must be before check-in until time.");
       return;
     }
@@ -681,20 +745,41 @@ export default function EditListingPage() {
     try {
       const response = await listingAPI.saveHouseRules(token, listingId, rules);
       const savedRules = unwrapApiData(response.data);
-      setRules({ ...defaultRules, ...savedRules });
+      const normalizedRules = toHouseRulesForm(savedRules);
+      setRules(normalizedRules);
 
-      if (form && listing && form.maxGuests !== listing.maxGuests) {
+      const syncedForm = form
+        ? {
+            ...form,
+            checkInStartTime: normalizedRules.checkInFrom,
+            checkInEndTime: normalizedRules.checkInTo ?? "",
+            checkOutTime: normalizedRules.checkOutTime,
+          }
+        : null;
+      if (syncedForm) {
+        setForm(syncedForm);
+      }
+
+      if (syncedForm && listing && syncedForm.maxGuests !== listing.maxGuests) {
         const listingResponse = await listingAPI.updateListing(
           token,
           listingId,
-          form,
+          syncedForm,
         );
         const nextListing = unwrapApiData(listingResponse.data);
         setListing({ ...nextListing, houseRules: savedRules });
         setForm(toListingForm(nextListing));
       } else {
         setListing((current) =>
-          current ? { ...current, houseRules: savedRules } : current,
+          current
+            ? {
+                ...current,
+                checkInStartTime: normalizedRules.checkInFrom,
+                checkInEndTime: normalizedRules.checkInTo,
+                checkOutTime: normalizedRules.checkOutTime,
+                houseRules: savedRules,
+              }
+            : current,
         );
       }
       flashSuccess("House rules saved.");
@@ -900,6 +985,7 @@ export default function EditListingPage() {
 
   const handleDeletePhoto = async (photoId: string) => {
     if (!token) return;
+    if (savingRef.current) return;
     if (!window.confirm("Delete this photo?")) return;
 
     if (!tryBeginSave(`delete-photo-${photoId}`)) return;
@@ -910,7 +996,7 @@ export default function EditListingPage() {
         current.filter((photo) => photo.photoId !== photoId),
       );
       // The server may promote another photo to cover when the cover is deleted.
-      void refreshListingSilently((nextListing) =>
+      await refreshListingSilently((nextListing) =>
         setPhotos(nextListing.photos ?? []),
       );
       flashSuccess("Photo removed.");
@@ -984,6 +1070,12 @@ export default function EditListingPage() {
 
   const handleStatus = async (next: "activate" | "deactivate") => {
     if (!token) return;
+    if (
+      listing?.status === "SUSPENDED" ||
+      listing?.status === "PENDING_APPROVAL"
+    ) {
+      return;
+    }
     if (savingRef.current) return;
     if (
       next === "deactivate" &&
@@ -1122,6 +1214,8 @@ export default function EditListingPage() {
   }
 
   const isListingSuspended = listing?.status === "SUSPENDED";
+  const isListingPendingApproval = listing?.status === "PENDING_APPROVAL";
+  const isListingStatusLocked = isListingSuspended || isListingPendingApproval;
   const isListingActive = listing?.status === "ACTIVE";
   const statusAction = isListingActive ? "deactivate" : "activate";
   const StatusIcon = isListingActive ? PowerOff : Power;
@@ -1134,9 +1228,9 @@ export default function EditListingPage() {
       <button
         type="button"
         onClick={() => handleStatus(statusAction)}
-        disabled={saving === "status" || isListingSuspended}
+        disabled={saving === "status" || isListingStatusLocked}
         className={`inline-flex h-10 items-center gap-2 rounded-full px-4 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-60 ${
-          isListingSuspended
+          isListingStatusLocked
             ? "border border-[#dddddd] bg-[#f7f7f7] text-[#6a6a6a]"
             : isListingActive
               ? "border border-[#dddddd] text-[#222222] hover:border-[#222222]"
@@ -1150,9 +1244,11 @@ export default function EditListingPage() {
         )}
         {isListingSuspended
           ? "Suspended"
-          : isListingActive
-            ? "Deactivate"
-            : "Activate"}
+          : isListingPendingApproval
+            ? "Pending approval"
+            : isListingActive
+              ? "Deactivate"
+              : "Activate"}
       </button>
     </>
   );
@@ -2113,6 +2209,7 @@ export default function EditListingPage() {
                               wifiPassword: event.target.value,
                             }))
                           }
+                          maxLength={255}
                           className={inputClass}
                           placeholder="Shared after booking"
                         />
@@ -2126,6 +2223,7 @@ export default function EditListingPage() {
                               entryCode: event.target.value,
                             }))
                           }
+                          maxLength={100}
                           className={inputClass}
                           placeholder="Door, gate, or lockbox code"
                         />
@@ -2216,6 +2314,7 @@ export default function EditListingPage() {
                                     event.target.value,
                                   )
                                 }
+                                maxLength={150}
                                 className={inputClass}
                                 placeholder="Find the entrance"
                               />
@@ -2351,7 +2450,7 @@ export default function EditListingPage() {
                 <p className="mt-3 text-base text-[#6a6a6a]">
                   {formatPrice(
                     pricing.basePrice ?? 0,
-                    pricing.currency ?? "USD",
+                    pricing.currency ?? "VND",
                   )}{" "}
                   per night
                 </p>
@@ -2478,7 +2577,13 @@ export default function EditListingPage() {
               <button
                 type="button"
                 onClick={() => router.push(`/rooms/${listingId}`)}
-                className="pointer-events-auto inline-flex h-14 items-center gap-3 rounded-full bg-[#222222] px-8 text-base font-semibold text-white shadow-lg"
+                disabled={listing?.status !== "ACTIVE"}
+                title={
+                  listing?.status !== "ACTIVE"
+                    ? "Activate listing to preview it publicly"
+                    : undefined
+                }
+                className="pointer-events-auto inline-flex h-14 items-center gap-3 rounded-full bg-[#222222] px-8 text-base font-semibold text-white shadow-lg disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Camera className="size-5" />
                 View
@@ -2488,5 +2593,22 @@ export default function EditListingPage() {
         </div>
       </section>
     </main>
+  );
+}
+
+export default function EditListingPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="mx-auto max-w-6xl px-6 pb-12">
+          <div className="flex min-h-[360px] items-center justify-center text-neutral-500">
+            <Loader2 className="mr-3 size-5 animate-spin" />
+            Loading listing
+          </div>
+        </main>
+      }
+    >
+      <EditListingPageContent />
+    </Suspense>
   );
 }

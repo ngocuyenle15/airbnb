@@ -32,7 +32,9 @@ interface TripsCardProps {
 export function TripsCard({ trip }: TripsCardProps) {
   const nights = getNights(trip.checkInDate, trip.checkOutDate);
 
-  const totalGuests = trip.numAdults + trip.numChildren;
+  const totalGuests =
+    (trip.numAdults ?? 0) + (trip.numChildren ?? 0) + (trip.numInfants ?? 0);
+  const numPets = trip.numPets ?? 0;
 
   const daysUntil = getDaysUntilCheckIn(trip.checkInDate);
 
@@ -162,6 +164,9 @@ export function TripsCard({ trip }: TripsCardProps) {
 
             <span>
               {totalGuests} {totalGuests === 1 ? "guest" : "guests"}
+              {numPets > 0
+                ? `, ${numPets} ${numPets === 1 ? "pet" : "pets"}`
+                : ""}
             </span>
           </div>
         </div>

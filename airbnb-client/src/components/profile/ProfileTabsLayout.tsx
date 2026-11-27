@@ -37,7 +37,7 @@ export default function ProfileTabsLayout({
       !PRIVATE_PROFILE_SEGMENTS.has(profileSegmentMatch[1]),
   );
   const router = useRouter();
-  const loginModal = useLoginModal();
+  const openLoginModal = useLoginModal((state) => state.onOpen);
   const isAuthenticated = useSelector(selectIsAuthenticated);
   const authStatus = useSelector((state: RootState) => state.auth.status);
   const token = useSelector((state: RootState) => state.auth.token);
@@ -68,13 +68,13 @@ export default function ProfileTabsLayout({
 
     setCheckedAuth(true);
     router.replace("/");
-    loginModal.onOpen();
+    openLoginModal();
   }, [
     authStatus,
     isAuthenticated,
     token,
     router,
-    loginModal,
+    openLoginModal,
     isPublicProfilePage,
   ]);
 

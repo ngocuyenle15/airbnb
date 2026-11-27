@@ -63,6 +63,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { selectAuthStatus } from "@/features/auth/authSelectors";
 import { hasRealmRole, parseJwt } from "@/lib/jwt";
+import {
+  isFlakyImageHost,
+  resolveListingImageUrl,
+  toSafeImageUrl,
+} from "@/lib/safe-image-url";
+import { parseBackendInstant, serverNow } from "@/lib/server-clock";
 import { cn, formatCurrency } from "@/lib/utils";
 import { zonedDateTimeToInstant } from "@/lib/zoned-time";
 import type { RootState } from "@/store";
@@ -388,7 +394,10 @@ function guestCount(reservation: HostReservationResponse) {
 }
 
 function reservationImage(reservation: HostReservationResponse) {
-  return reservation.listingCoverImageUrl || fallbackImage;
+  return resolveListingImageUrl(
+    reservation.listingCoverImageUrl,
+    fallbackImage,
+  );
 }
 
 function listingLocation(listing?: ListingOption) {
@@ -433,8 +442,8 @@ function paymentStatusMeta(reservation: HostReservationResponse) {
 
 function parseDateTime(value?: string | null) {
   if (!value) return null;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date;
+  const ms = parseBackendInstant(value);
+  return Number.isNaN(ms) ? null : new Date(ms);
 }
 
 function dateAtTime(dateValue: string, time: string) {
@@ -481,7 +490,7 @@ function reservationPhaseMeta(reservation: HostReservationResponse) {
     };
   }
 
-  const now = new Date();
+  const now = new Date(serverNow());
   const checkInAt = scheduledCheckInAt(reservation);
   const checkOutAt = scheduledCheckOutAt(reservation);
 
@@ -568,6 +577,7 @@ function GuestAvatar({
   size?: "sm" | "md";
 }) {
   const dimensions = size === "sm" ? "size-9" : "size-11";
+  const avatarUrl = toSafeImageUrl(reservation.guest?.avatarUrl);
 
   return (
     <div
@@ -576,9 +586,9 @@ function GuestAvatar({
         dimensions,
       )}
     >
-      {reservation.guest?.avatarUrl ? (
+      {avatarUrl ? (
         <Image
-          src={reservation.guest.avatarUrl}
+          src={avatarUrl}
           alt={formatGuestName(reservation)}
           fill
           className="object-cover"
@@ -602,6 +612,11 @@ function ListingCard({
   selected: boolean;
   onSelect: () => void;
 }) {
+  const thumbnailSrc = resolveListingImageUrl(
+    listing.thumbnailUrl,
+    fallbackImage,
+  );
+
   return (
     <button
       type="button"
@@ -615,9 +630,12 @@ function ListingCard({
         )}
       >
         <Image
-          src={listing.thumbnailUrl || fallbackImage}
+          src={thumbnailSrc}
           alt={listing.title}
           fill
+          unoptimized={
+            thumbnailSrc !== fallbackImage && isFlakyImageHost(thumbnailSrc)
+          }
           className="object-cover transition duration-300 group-hover:scale-105"
           sizes="180px"
         />
@@ -713,6 +731,7 @@ function ReservationCard({
 }) {
   const payment = paymentStatusMeta(reservation);
   const phase = reservationPhaseMeta(reservation);
+  const imageSrc = reservationImage(reservation);
 
   return (
     <article className="group grid gap-4 rounded-[14px] border border-[#dddddd] bg-white p-4 transition hover:shadow-[rgba(0,0,0,0.02)_0_0_0_1px,rgba(0,0,0,0.04)_0_2px_6px_0,rgba(0,0,0,0.1)_0_4px_8px_0] md:grid-cols-[168px_minmax(0,1fr)]">
@@ -721,9 +740,10 @@ function ReservationCard({
         className="group relative aspect-[4/3] overflow-hidden rounded-[14px] bg-[#f7f7f7] md:aspect-auto"
       >
         <Image
-          src={reservationImage(reservation)}
+          src={imageSrc}
           alt={reservation.listingTitle || "Reservation"}
           fill
+          unoptimized={imageSrc !== fallbackImage && isFlakyImageHost(imageSrc)}
           className="object-cover transition duration-300 group-hover:scale-105"
           sizes="(max-width: 768px) 100vw, 168px"
         />
@@ -943,6 +963,9 @@ function HostReservationsContent() {
     () => (token ? parseJwt(token)?.sub : undefined),
     [token],
   );
+  const hasToken = !!token;
+  const tokenRef = useRef(token);
+  tokenRef.current = token;
   const listings = listingsState.items;
   const loadingListings = listingsState.status === "loading";
 
@@ -994,7 +1017,7 @@ function HostReservationsContent() {
     async function loadListings() {
       if (!authReady) return;
 
-      if (!token || !isHost || !hostId) {
+      if (!hasToken || !tokenRef.current || !isHost || !hostId) {
         setListingsState({ status: "idle", items: [] });
         return;
       }
@@ -1035,7 +1058,7 @@ function HostReservationsContent() {
     return () => {
       controller.abort();
     };
-  }, [authReady, token, hostId, isHost]);
+  }, [authReady, hasToken, hostId, isHost]);
 
   const currentView =
     statusViews.find((option) => option.key === appliedFilter) ??
@@ -1044,8 +1067,9 @@ function HostReservationsContent() {
   const loadReservations = useCallback(
     async (signal?: AbortSignal) => {
       if (!authReady) return;
+      const currentToken = tokenRef.current;
 
-      if (!token || !isHost || !appliedListingId) {
+      if (!hasToken || !currentToken || !isHost || !hostId || !appliedListingId) {
         setReservations([]);
         setReservationTotal(0);
         setReservationPageCount(1);
@@ -1069,7 +1093,7 @@ function HostReservationsContent() {
         // Ví dụ: request All đang chạy, host bấm sang Listing A, response All về sau.
         // Nếu không guard bằng requestId, dữ liệu All sẽ ghi đè lên màn Listing A.
         const response = await getHostReservations(
-          token,
+          currentToken,
           {
             listingId:
               appliedListingId === ALL_LISTINGS_ID
@@ -1140,7 +1164,8 @@ function HostReservationsContent() {
       appliedDateTo,
       page,
       authReady,
-      token,
+      hasToken,
+      hostId,
       isHost,
     ],
   );
@@ -1214,14 +1239,40 @@ function HostReservationsContent() {
   };
 
   const clearFilters = () => {
+    const nextQueryKey = buildReservationQueryKey(
+      ALL_LISTINGS_ID,
+      "ALL",
+      "",
+      "",
+      "",
+      1,
+    );
+
     setFilter("ALL");
+    setAppliedFilter("ALL");
     setDateFrom("");
+    setAppliedDateFrom("");
     setDateTo("");
+    setAppliedDateTo("");
     setSearch("");
+    setAppliedSearch("");
     setSelectedListingId(ALL_LISTINGS_ID);
+    setAppliedListingId(ALL_LISTINGS_ID);
+    setPage(1);
+    setError("");
+    if (nextQueryKey !== loadedReservationScope) {
+      reservationRequestId.current += 1;
+      setLoadingReservations(true);
+    }
+    router.replace("/host/reservations", { scroll: false });
   };
 
   const applyFilters = () => {
+    if (dateFrom && dateTo && dateFrom > dateTo) {
+      setError("Start date must be on or before end date.");
+      return;
+    }
+
     const nextSearch = search.trim();
     const nextQueryKey = buildReservationQueryKey(
       selectedListingId,
@@ -1232,6 +1283,7 @@ function HostReservationsContent() {
       1,
     );
 
+    setError("");
     setAppliedFilter(filter);
     setAppliedDateFrom(dateFrom);
     setAppliedDateTo(dateTo);
@@ -1512,7 +1564,7 @@ function HostReservationsContent() {
                 <Button
                   type="button"
                   onClick={clearFilters}
-                  disabled={draftFilterCount === 0}
+                  disabled={draftFilterCount === 0 && activeFilterCount === 0}
                   variant="outline"
                   className="h-12 w-full rounded-2xl border-[#dddddd] bg-white text-[#222222] hover:bg-[#f7f7f7]"
                 >

@@ -16,7 +16,7 @@ describe("parseSearchFilters", () => {
   it("reads the active filters from the URL", () => {
     const state = parseSearchFilters(
       qs(
-        "roomType=ENTIRE_PLACE&bedrooms=2&beds=12&bathrooms=1&minPrice=500000&petsAllowed=true&freeCancellation=true&amenities=wifi,Washing%20machine,Gym",
+        "roomType=ENTIRE_PLACE&bedrooms=2&beds=12&bathrooms=1&minPrice=500000&amenities=wi-fi,Washer,Exercise%20equipment",
       ),
     );
     expect(state.placeTypes).toEqual(["entire"]);
@@ -26,36 +26,32 @@ describe("parseSearchFilters", () => {
     expect(state.priceMin).toBe(500000);
     expect(state.priceMax).toBe(FILTER_PRICE_MAX);
     expect(state.amenities).toEqual(["wifi"]);
-    expect(state.recommended).toEqual(
-      expect.arrayContaining(["washer", "pets", "free_cancel"]),
-    );
+    expect(state.recommended).toEqual(["washer"]);
   });
 });
 
 describe("applySearchFilters", () => {
   it("keeps quick-chip filters and unrelated params when nothing changed", () => {
     const current = qs(
-      "city=Dalat&petsAllowed=true&instantBook=true&amenities=Gym,Iron,Wifi&page=3",
+      "city=Dalat&instantBook=true&amenities=Exercise%20equipment,Wi-Fi&page=3",
     );
     const next = applySearchFilters(current, parseSearchFilters(current));
     expect(next.get("city")).toBe("Dalat");
-    expect(next.get("petsAllowed")).toBe("true");
     expect(next.get("instantBook")).toBe("true");
     expect(next.get("amenities")?.split(",").sort()).toEqual([
-      "Gym",
-      "Iron",
-      "Wifi",
+      "Exercise equipment",
+      "Wi-Fi",
     ]);
     expect(next.get("page")).toBe("3");
   });
 
   it("merges dialog amenities with chip-only amenities and resets page", () => {
-    const current = qs("amenities=Gym,Wifi&page=2");
+    const current = qs("amenities=Exercise%20equipment,Wi-Fi&page=2");
     const next = applySearchFilters(current, {
       ...parseSearchFilters(current),
       amenities: ["pool"],
     });
-    expect(next.get("amenities")).toBe("Gym,Pool");
+    expect(next.get("amenities")).toBe("Exercise equipment,Pool");
     expect(next.has("page")).toBe(false);
   });
 
@@ -83,12 +79,12 @@ describe("applySearchFilters", () => {
     expect(next.get("roomType")).toBe("SHARED_ROOM,ENTIRE_PLACE");
   });
 
-  it("clears dialog-owned flags when deselected", () => {
+  it("clears dialog-owned filters when deselected", () => {
     const next = applySearchFilters(
-      qs("petsAllowed=true&bedrooms=2"),
+      qs("amenities=Washer,Free%20parking%20on%20premises&bedrooms=2"),
       EMPTY_SEARCH_FILTERS,
     );
-    expect(next.has("petsAllowed")).toBe(false);
+    expect(next.has("amenities")).toBe(false);
     expect(next.has("bedrooms")).toBe(false);
   });
 });

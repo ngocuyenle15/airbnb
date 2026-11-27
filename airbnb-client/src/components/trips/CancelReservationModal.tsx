@@ -188,6 +188,16 @@ export function CancelReservationModal({
                   Quote expires at {quoteExpiresAt}. Confirming after expiry
                   requires a new quote.
                 </p>
+                {quoteExpired ? (
+                  <button
+                    type="button"
+                    onClick={onRetryQuote}
+                    className="mt-3 inline-flex items-center gap-2 text-sm font-medium text-rose-600 underline underline-offset-2 hover:text-rose-700"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    Get a new quote
+                  </button>
+                ) : null}
               </div>
             </div>
           ) : null}

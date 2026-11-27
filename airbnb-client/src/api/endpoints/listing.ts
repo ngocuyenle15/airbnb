@@ -86,6 +86,16 @@ export interface ListingPricingResponse {
   monthlyDiscount?: number;
 }
 
+export interface ListingPriceQuoteResponse {
+  basePrice: number;
+  discount?: number | null;
+  discountType?: string | null;
+  cleaningFee: number;
+  serviceFee: number;
+  totalPrice: number;
+  nightlyPrices?: Array<{ date: string; price: number }>;
+}
+
 export interface HouseRulesResponse {
   ruleId?: string;
   listingId?: string;
@@ -267,7 +277,7 @@ export interface ListingPhotoPayload {
 
 export interface HouseRulesPayload {
   checkInFrom: string;
-  checkInTo?: string;
+  checkInTo: string;
   checkOutTime: string;
   smokingAllowed?: boolean;
   petsAllowed?: boolean;
@@ -373,7 +383,6 @@ export const listingAPI = {
   },
 
   searchListings: (params: {
-    city?: string;
     state?: string;
     country?: string;
     maxGuests?: number;
@@ -397,6 +406,20 @@ export const listingAPI = {
     return apiClient.post(`${prefix}/listings/search/filter`, payload, {
       ...publicRequest,
     });
+  },
+
+  getPriceQuote: (
+    listingId: string,
+    checkIn: string,
+    checkOut: string,
+  ): Promise<AxiosResponse<ListingPriceQuoteResponse>> => {
+    return apiClient.get(
+      `${prefix}/listings/${encodeURIComponent(listingId)}/price-quote`,
+      {
+        params: { checkIn, checkOut },
+        ...publicRequest,
+      },
+    );
   },
 
   getListingDetail: (
@@ -530,7 +553,7 @@ export const listingAPI = {
     token: string | null,
     listingId: string,
     photoId: string,
-  ): Promise<AxiosResponse<ApiResponse<ListingPhotoResponse>>> => {
+  ): Promise<AxiosResponse<ApiResponse<null>>> => {
     return apiClient.patch(
       `${prefix}/listings/${encodeURIComponent(listingId)}/photos/${encodeURIComponent(photoId)}/set-cover`,
       {},

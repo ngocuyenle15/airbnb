@@ -5,17 +5,16 @@ import {
   endOfMonth,
   format,
   parseISO,
-  startOfDay,
   startOfMonth,
 } from "date-fns";
 import { vi } from "date-fns/locale";
-import { ArrowLeft, ShieldCheck } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { DateRange } from "react-day-picker";
 import { getListingUnavailableDates } from "@/api/endpoints/booking";
-import { unwrapApiData } from "@/api/endpoints/listing";
+import { listingAPI, unwrapApiData } from "@/api/endpoints/listing";
 import GuestSelector, {
   type GuestCounts,
 } from "@/components/booking/GuestSelector";
@@ -91,9 +90,21 @@ export interface BookingIntent {
   guestCurrency: string;
 }
 
+export interface CheckoutPriceQuote {
+  basePrice: number;
+  discount?: number | null;
+  discountType?: string | null;
+  cleaningFee: number;
+  serviceFee: number;
+  totalPrice: number;
+  nightlyPrices?: Array<{ date: string; price: number }>;
+}
+
 interface CheckoutContentProps {
   room: RoomDetail;
   bookingIntent: BookingIntent;
+  initialToday: string;
+  initialQuote?: CheckoutPriceQuote | null;
 }
 
 // ────────────────────────────────────────────────────────────
@@ -167,6 +178,7 @@ function DateEditDialog({
   open,
   onOpenChange,
   value,
+  initialToday,
   checkInTime,
   unavailableDates,
   onSave,
@@ -174,6 +186,7 @@ function DateEditDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   value: BookingIntent;
+  initialToday: string;
   checkInTime: string;
   unavailableDates: Date[];
   onSave: (range: DateRange) => void;
@@ -181,6 +194,12 @@ function DateEditDialog({
   const [draftRange, setDraftRange] = useState<DateRange | undefined>(() =>
     toDateRange(value),
   );
+
+  useEffect(() => {
+    if (open) {
+      setDraftRange(toDateRange(value));
+    }
+  }, [open, value]);
 
   const canSave =
     !!draftRange?.from && !!draftRange.to && draftRange.to > draftRange.from;
@@ -218,7 +237,7 @@ function DateEditDialog({
               numberOfMonths={2}
               selected={draftRange}
               onSelect={setDraftRange}
-              disabled={[{ before: startOfDay(new Date()) }, unavailableDates]}
+              disabled={[{ before: parseISO(initialToday) }, unavailableDates]}
               locale={vi}
               className="mx-auto p-0 [--cell-size:44px] sm:[--cell-size:48px]"
               // classNames={{
@@ -286,6 +305,12 @@ function GuestEditDialog({
     toGuestCounts(value),
   );
 
+  useEffect(() => {
+    if (open) {
+      setDraftGuests(toGuestCounts(value));
+    }
+  }, [open, value]);
+
   const handleOpenChange = (nextOpen: boolean) => {
     if (nextOpen) setDraftGuests(toGuestCounts(value));
     onOpenChange(nextOpen);
@@ -343,6 +368,8 @@ function GuestEditDialog({
 export default function CheckoutContent({
   room,
   bookingIntent,
+  initialToday,
+  initialQuote = null,
 }: CheckoutContentProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -351,6 +378,12 @@ export default function CheckoutContent({
   const [dateDialogOpen, setDateDialogOpen] = useState(false);
   const [guestDialogOpen, setGuestDialogOpen] = useState(false);
   const [unavailableDates, setUnavailableDates] = useState<Date[]>([]);
+  const [priceQuote, setPriceQuote] = useState<CheckoutPriceQuote | null>(
+    initialQuote,
+  );
+  const lastQuotedDatesRef = useRef<string | null>(
+    initialQuote ? `${bookingIntent.checkin}:${bookingIntent.checkout}` : null,
+  );
 
   useEffect(() => {
     if (!room.listingId) return;
@@ -398,9 +431,9 @@ export default function CheckoutContent({
   const nights = rawNights > 0 ? rawNights : 0;
   const { basePrice, cleaningFee, serviceFeePercentage, currency } =
     room.pricing;
-  const subtotal = basePrice * nights;
-  const serviceFee = (subtotal * serviceFeePercentage) / 100;
-  const total = subtotal + cleaningFee + serviceFee;
+  const fallbackSubtotal = basePrice * nights;
+  const fallbackServiceFee = (fallbackSubtotal * serviceFeePercentage) / 100;
+  const fallbackTotal = fallbackSubtotal + cleaningFee + fallbackServiceFee;
   const checkInTime = formatTimeRange(
     room.checkInStartTime ?? room.houseRules?.checkInFrom,
     room.checkInEndTime ?? room.houseRules?.checkInTo,
@@ -409,12 +442,77 @@ export default function CheckoutContent({
   const cancellationPolicy = findCancellationPolicyDetail(
     room.cancellationPolicyCode,
   );
-  const intentErrors = validateCheckoutIntent(currentIntent, {
-    maxGuests: room.maxGuests,
-    petsAllowed,
-    currency,
-  });
+  const intentErrors = validateCheckoutIntent(
+    currentIntent,
+    {
+      maxGuests: room.maxGuests,
+      petsAllowed,
+      currency,
+    },
+    initialToday,
+  );
   const intentValid = intentErrors.length === 0;
+
+  useEffect(() => {
+    if (!room.listingId || !intentValid || nights <= 0) {
+      setPriceQuote(null);
+      return;
+    }
+    const dateKey = `${currentIntent.checkin}:${currentIntent.checkout}`;
+    if (lastQuotedDatesRef.current === dateKey) {
+      return;
+    }
+
+    let cancelled = false;
+    const loadQuote = async () => {
+      try {
+        const res = await listingAPI.getPriceQuote(
+          room.listingId,
+          currentIntent.checkin,
+          currentIntent.checkout,
+        );
+        if (cancelled) return;
+        const quoteData = unwrapApiData(res.data);
+        if (
+          quoteData &&
+          typeof quoteData.totalPrice === "number" &&
+          Number.isFinite(quoteData.totalPrice)
+        ) {
+          lastQuotedDatesRef.current = dateKey;
+          setPriceQuote(quoteData);
+        } else {
+          setPriceQuote(null);
+        }
+      } catch {
+        if (!cancelled) {
+          setPriceQuote(null);
+        }
+      }
+    };
+
+    void loadQuote();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    room.listingId,
+    currentIntent.checkin,
+    currentIntent.checkout,
+    intentValid,
+    nights,
+  ]);
+
+  const subtotal = priceQuote ? Number(priceQuote.basePrice) : fallbackSubtotal;
+  const discount = priceQuote ? Number(priceQuote.discount ?? 0) : 0;
+  const discountType = priceQuote?.discountType ?? null;
+  const displayedCleaningFee = priceQuote
+    ? Number(priceQuote.cleaningFee)
+    : cleaningFee;
+  const serviceFee = priceQuote
+    ? Number(priceQuote.serviceFee)
+    : fallbackServiceFee;
+  const total = priceQuote ? Number(priceQuote.totalPrice) : fallbackTotal;
 
   const updateIntent = (nextIntent: BookingIntent) => {
     setCurrentIntent(nextIntent);
@@ -451,32 +549,6 @@ export default function CheckoutContent({
   const safeCoverPhotoUrl = coverPhoto
     ? resolveListingImageUrl(coverPhoto.photoUrl, "/header/home.png")
     : null;
-
-  const [submitted] = useState(false);
-
-  // ── Success screen ────────────────────────────────────────
-  if (submitted) {
-    return (
-      <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-white">
-        <div className="w-16 h-16 rounded-full bg-green-100 flex items-center justify-center">
-          <ShieldCheck className="w-8 h-8 text-green-600" />
-        </div>
-        <h1 className="text-2xl font-bold text-zinc-900">
-          Đặt phòng thành công!
-        </h1>
-        <p className="text-zinc-500 text-sm">
-          Chúng tôi sẽ xác nhận qua email của bạn.
-        </p>
-        <button
-          type="button"
-          onClick={() => router.push("/")}
-          className="mt-4 px-6 py-3 bg-zinc-900 text-white rounded-full text-sm font-semibold hover:bg-zinc-700 transition-colors"
-        >
-          Về trang chủ
-        </button>
-      </div>
-    );
-  }
 
   return (
     <div className="min-h-screen bg-white">
@@ -746,9 +818,18 @@ export default function CheckoutContent({
                 <span>{formatPrice(subtotal, currency)}</span>
               </div>
 
+              {discount > 0 && (
+                <div className="flex justify-between gap-5 py-1.5 text-[15px] text-emerald-700">
+                  <span className="underline">
+                    {discountType ? `Giảm giá (${discountType})` : "Giảm giá"}
+                  </span>
+                  <span>-{formatPrice(discount, currency)}</span>
+                </div>
+              )}
+
               <div className="flex justify-between gap-5 py-1.5 text-[15px] text-zinc-600">
                 <span className="underline">Phí dọn dẹp</span>
-                <span>{formatPrice(cleaningFee, currency)}</span>
+                <span>{formatPrice(displayedCleaningFee, currency)}</span>
               </div>
 
               <div className="flex justify-between gap-5 py-1.5 text-[15px] text-zinc-600">
@@ -762,13 +843,6 @@ export default function CheckoutContent({
                 <span>Tổng {currency}</span>
                 <span>{formatPrice(total, currency)}</span>
               </div>
-
-              <a
-                href="#price-details"
-                className="mt-3 block text-sm font-semibold underline text-zinc-700 hover:text-zinc-900"
-              >
-                Chi tiết giá
-              </a>
             </div>
           </div>
         </div>
@@ -778,6 +852,7 @@ export default function CheckoutContent({
         open={dateDialogOpen}
         onOpenChange={setDateDialogOpen}
         value={currentIntent}
+        initialToday={initialToday}
         checkInTime={checkInTime}
         unavailableDates={unavailableDates}
         onSave={handleSaveDates}

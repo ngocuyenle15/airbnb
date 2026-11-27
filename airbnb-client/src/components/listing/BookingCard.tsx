@@ -1,10 +1,15 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { differenceInDays, format, startOfDay } from "date-fns";
 import { CalendarDays, Star, Users2, ShieldCheck } from "lucide-react";
 import type { DateRange } from "react-day-picker";
 
+import {
+  type ListingPriceQuoteResponse,
+  listingAPI,
+  unwrapApiData,
+} from "@/api/endpoints/listing";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import {
@@ -35,6 +40,8 @@ interface BookingFormProps {
   unavailableDates?: Date[];
   availabilityReady?: boolean;
   availabilityThrough: Date;
+  dateRange?: DateRange;
+  onDateRangeChange?: (range: DateRange | undefined) => void;
   pricing: PricingProps;
   rating?: number;
   reviewCount?: number;
@@ -47,15 +54,23 @@ export function BookingCard({
   unavailableDates = [],
   availabilityReady = false,
   availabilityThrough,
+  dateRange,
+  onDateRangeChange,
   pricing,
   rating,
   reviewCount,
 }: BookingFormProps) {
-  const [date, setDate] = useState<DateRange | undefined>({
+  const [internalDate, setInternalDate] = useState<DateRange | undefined>({
     from: undefined,
     to: undefined,
   });
+  const isControlled = onDateRangeChange !== undefined;
+  const date = isControlled ? dateRange : internalDate;
+  const setDate = isControlled ? onDateRangeChange : setInternalDate;
+
   const [datePopoverOpen, setDatePopoverOpen] = useState(false);
+  const [priceQuote, setPriceQuote] =
+    useState<ListingPriceQuoteResponse | null>(null);
 
   const [guests, setGuests] = useState<GuestCounts>({
     adults: 1,
@@ -71,9 +86,55 @@ export function BookingCard({
 
   // No fake night: a range with from === to is 0 nights and cannot be reserved.
   const canReserve = nightCount >= 1;
-  const subtotal = pricing.basePrice * nightCount;
-  const serviceFee = (subtotal * pricing.serviceFeePercentage) / 100;
-  const total = subtotal + pricing.cleaningFee + serviceFee;
+  const checkInStr =
+    canReserve && date?.from ? format(date.from, "yyyy-MM-dd") : null;
+  const checkOutStr =
+    canReserve && date?.to ? format(date.to, "yyyy-MM-dd") : null;
+
+  useEffect(() => {
+    if (!checkInStr || !checkOutStr) {
+      setPriceQuote(null);
+      return;
+    }
+
+    let cancelled = false;
+
+    listingAPI
+      .getPriceQuote(roomId, checkInStr, checkOutStr)
+      .then((response) => {
+        if (cancelled) return;
+        const quote = unwrapApiData<ListingPriceQuoteResponse>(response.data);
+        if (quote && typeof quote.totalPrice === "number") {
+          setPriceQuote(quote);
+        } else {
+          setPriceQuote(null);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setPriceQuote(null);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [roomId, checkInStr, checkOutStr]);
+
+  const basePrice = pricing.basePrice ?? 0;
+  const cleaningFeeFallback = pricing.cleaningFee ?? 0;
+  const serviceFeePercentage = pricing.serviceFeePercentage ?? 0;
+
+  const localSubtotal = basePrice * nightCount;
+  const localServiceFee = (localSubtotal * serviceFeePercentage) / 100;
+  const localTotal = localSubtotal + cleaningFeeFallback + localServiceFee;
+
+  const displayedBasePrice = priceQuote?.basePrice ?? localSubtotal;
+  const displayedDiscount =
+    typeof priceQuote?.discount === "number" && priceQuote.discount > 0
+      ? priceQuote.discount
+      : 0;
+  const displayedCleaningFee = priceQuote?.cleaningFee ?? cleaningFeeFallback;
+  const displayedServiceFee = priceQuote?.serviceFee ?? localServiceFee;
+  const displayedTotal = priceQuote?.totalPrice ?? localTotal;
 
   const handleReserve = () => {
     if (!date?.from || !date?.to) {
@@ -216,43 +277,55 @@ export function BookingCard({
           <>
             <div className="flex items-center justify-between">
               <span className="underline">
-                {formatPrice(pricing.basePrice, pricing.currency)} ×{" "}
+                {formatPrice(basePrice, pricing.currency)} ×{" "}
                 {nightCount} {nightCount === 1 ? "night" : "nights"}
               </span>
-              <span>{formatPrice(subtotal, pricing.currency)}</span>
+              <span>{formatPrice(displayedBasePrice, pricing.currency)}</span>
             </div>
+            {displayedDiscount > 0 ? (
+              <div className="flex items-center justify-between text-emerald-700">
+                <span className="underline">
+                  {priceQuote?.discountType
+                    ? `${priceQuote.discountType} discount`
+                    : "Discount"}
+                </span>
+                <span>
+                  -{formatPrice(displayedDiscount, pricing.currency)}
+                </span>
+              </div>
+            ) : null}
             <div className="flex items-center justify-between">
               <span className="underline">Cleaning fee</span>
               <span>
-                {formatPrice(pricing.cleaningFee ?? 0, pricing.currency)}
+                {formatPrice(displayedCleaningFee, pricing.currency)}
               </span>
             </div>
             <div className="flex items-center justify-between">
               <span className="underline">
-                Service fee ({pricing.serviceFeePercentage?.toFixed?.(0) ?? 0}%)
+                Service fee ({serviceFeePercentage.toFixed(0)}%)
               </span>
-              <span>{formatPrice(serviceFee, pricing.currency)}</span>
+              <span>{formatPrice(displayedServiceFee, pricing.currency)}</span>
             </div>
             <div className="flex items-center justify-between border-t border-[#ebebeb] pt-3 font-semibold text-[#222222]">
               <span>Total</span>
-              <span>{formatPrice(total, pricing.currency)}</span>
+              <span>{formatPrice(displayedTotal, pricing.currency)}</span>
             </div>
           </>
         ) : (
           <>
             <div className="flex items-center justify-between">
               <span className="underline">Base price</span>
-              <span>{formatPrice(pricing.basePrice, pricing.currency)}</span>
+              <span>{formatPrice(basePrice, pricing.currency)}</span>
             </div>
             <div className="flex items-center justify-between">
               <span className="underline">Cleaning fee</span>
               <span>
-                {formatPrice(pricing.cleaningFee ?? 0, pricing.currency)}
+                {formatPrice(cleaningFeeFallback, pricing.currency)}
               </span>
             </div>
             <div className="flex items-center justify-between">
               <span className="underline">Service fee</span>
-              <span>{pricing.serviceFeePercentage?.toFixed?.(0) ?? 0}%</span>
+              <span>{serviceFeePercentage.toFixed(0)}%</span>
             </div>
           </>
         )}

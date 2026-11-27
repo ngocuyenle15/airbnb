@@ -35,7 +35,8 @@ function PaymentResultContent() {
 
     const effectiveToken = token ?? authStorage.getAccessToken();
     if (!effectiveToken) {
-      setError("Vui lòng đăng nhập để kiểm tra trạng thái thanh toán.");
+      const nextUrl = `/payment/result?paymentId=${encodeURIComponent(paymentId)}`;
+      router.replace(`/login?next=${encodeURIComponent(nextUrl)}`);
       return;
     }
 
@@ -73,27 +74,51 @@ function PaymentResultContent() {
       cancelled = true;
       if (timeoutId !== undefined) window.clearTimeout(timeoutId);
     };
-  }, [authStatus, paymentId, token]);
+  }, [authStatus, paymentId, router, token]);
 
-  const paid = payment?.status === "PAID";
+  const status = payment?.status;
+  const paid = status === "PAID";
+  const refundPending = status === "REFUND_PENDING";
+  const refunded = status === "REFUNDED";
+  const partiallyRefunded = status === "PARTIALLY_REFUNDED";
+  const isRefundStatus = refundPending || refunded || partiallyRefunded;
   const failed =
-    payment?.status === "PAYMENT_FAILED" ||
-    payment?.status === "PAYMENT_CANCELLED" ||
-    payment?.status === "REFUND_FAILED";
+    status === "PAYMENT_FAILED" ||
+    status === "PAYMENT_CANCELLED" ||
+    status === "REFUND_FAILED";
+
   const title = paid
     ? "Thanh toán thành công"
-    : failed
-      ? "Thanh toán chưa thành công"
-      : error
-        ? "Không thể xác nhận thanh toán"
-        : "Đang xác nhận thanh toán";
+    : refunded
+      ? "Đã hoàn tiền toàn bộ"
+      : partiallyRefunded
+        ? "Đã hoàn tiền một phần"
+        : refundPending
+          ? "Đang xử lý hoàn tiền"
+          : failed
+            ? "Thanh toán chưa thành công"
+            : error
+              ? "Không thể xác nhận thanh toán"
+              : "Đang xác nhận thanh toán";
+
   const description =
     error ??
     (paid
       ? "VNPAY đã xác nhận giao dịch và đặt phòng của bạn đang được cập nhật."
-      : failed
-        ? "Giao dịch đã bị hủy hoặc không thành công. Không có khoản thanh toán nào được xác nhận."
-        : "Vui lòng chờ trong khi hệ thống nhận xác nhận từ VNPAY.");
+      : refunded
+        ? "Khoản thanh toán cho đặt phòng này đã được hoàn lại thành công."
+        : partiallyRefunded
+          ? "Một phần khoản thanh toán cho đặt phòng này đã được hoàn lại theo chính sách hủy."
+          : refundPending
+            ? "Yêu cầu hoàn tiền của bạn đang được xử lý. Vui lòng kiểm tra chi tiết trong trang chuyến đi."
+            : failed
+              ? "Giao dịch đã bị hủy hoặc không thành công. Không có khoản thanh toán nào được xác nhận."
+              : "Vui lòng chờ trong khi hệ thống nhận xác nhận từ VNPAY.");
+
+  const hasTripDestination = paid || isRefundStatus;
+  const tripDestination = payment?.bookingId
+    ? `/trips/${encodeURIComponent(payment.bookingId)}`
+    : "/trips";
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-zinc-50 p-6">
@@ -107,10 +132,10 @@ function PaymentResultContent() {
         )}
         <button
           type="button"
-          onClick={() => router.push(paid ? "/trips" : "/")}
+          onClick={() => router.push(hasTripDestination ? tripDestination : "/")}
           className="mt-6 rounded-full bg-zinc-900 px-6 py-3 text-sm font-semibold text-white"
         >
-          {paid ? "Xem chuyến đi" : "Về trang chủ"}
+          {hasTripDestination ? "Xem chuyến đi" : "Về trang chủ"}
         </button>
       </section>
     </div>

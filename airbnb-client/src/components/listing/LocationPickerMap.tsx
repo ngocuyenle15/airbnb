@@ -61,6 +61,7 @@ export default function LocationPickerMap({
   const lastGeocodedAddressRef = useRef(address?.trim() ?? "");
   const geocodeRequestRef = useRef(0);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [mapsReady, setMapsReady] = useState(false);
 
   useEffect(() => {
     onChangeRef.current = onChange;
@@ -103,6 +104,7 @@ export default function LocationPickerMap({
 
         mapInstanceRef.current = map;
         markerRef.current = marker;
+        setMapsReady(true);
       })
       .catch(() => {
         if (!cancelled) setLoadFailed(true);
@@ -134,7 +136,7 @@ export default function LocationPickerMap({
     const requestId = ++geocodeRequestRef.current;
     let cancelled = false;
 
-    if (!query || query.length < 6 || !window.google?.maps) {
+    if (!mapsReady || !query || query.length < 6 || !window.google?.maps) {
       return;
     }
 
@@ -143,7 +145,6 @@ export default function LocationPickerMap({
         return;
       }
 
-      lastGeocodedAddressRef.current = query;
       const geocoder = new (window.google.maps as any).Geocoder();
 
       geocoder.geocode({ address: query }, (results: any[], status: string) => {
@@ -156,6 +157,7 @@ export default function LocationPickerMap({
           return;
         }
 
+        lastGeocodedAddressRef.current = query;
         const location = results[0].geometry.location;
         const nextLatitude = location.lat();
         const nextLongitude = location.lng();
@@ -175,13 +177,16 @@ export default function LocationPickerMap({
       cancelled = true;
       window.clearTimeout(timeoutId);
     };
-  }, [address]);
+  }, [address, mapsReady]);
 
   if (!googleMapsApiKey || loadFailed) {
+    const safeLat = Number.isFinite(latitude) ? latitude : 16.0471;
+    const safeLng = Number.isFinite(longitude) ? longitude : 108.2068;
+
     return (
       <iframe
         title="Listing location map"
-        src={`https://www.google.com/maps?q=${latitude},${longitude}&output=embed`}
+        src={`https://www.google.com/maps?q=${safeLat},${safeLng}&output=embed`}
         className="h-72 w-full rounded-2xl border-0"
         loading="lazy"
         referrerPolicy="no-referrer-when-downgrade"

@@ -32,6 +32,7 @@ import {
 } from "@/api/endpoints/listing";
 import { useSingleFlight } from "@/hooks/useSingleFlight";
 import { hasRealmRole, parseJwt } from "@/lib/jwt";
+import { isFlakyImageHost, resolveListingImageUrl } from "@/lib/safe-image-url";
 import type { RootState } from "@/store";
 
 type ViewMode = "table" | "grid";
@@ -48,6 +49,7 @@ const LISTINGS_PAGE_SIZE = 12;
 const statusFilters: Array<{ label: string; value: ListingStatus | "ALL" }> = [
   { label: "All", value: "ALL" },
   { label: "Active", value: "ACTIVE" },
+  { label: "Pending approval", value: "PENDING_APPROVAL" },
   { label: "Draft", value: "DRAFT" },
   { label: "Inactive", value: "INACTIVE" },
   { label: "Suspended", value: "SUSPENDED" },
@@ -64,18 +66,6 @@ const propertyLabels: Partial<Record<PropertyType, string>> = {
 };
 
 const listingFallbackImage = "/header/home.png";
-const flakyImageHosts = ["loremflickr.com", "picsum.photos"];
-
-function shouldBypassImageOptimizer(src: string) {
-  try {
-    const hostname = new URL(src).hostname.replace(/^www\./, "");
-    return flakyImageHosts.some(
-      (domain) => hostname === domain || hostname.endsWith(`.${domain}`),
-    );
-  } catch {
-    return false;
-  }
-}
 
 function normalizeItems(payload: unknown): HostListingItem[] {
   type HostListingsPayload =
@@ -191,6 +181,14 @@ function getStatusMeta(status?: ListingStatus) {
     };
   }
 
+  if (status === "PENDING_APPROVAL") {
+    return {
+      label: "Pending approval",
+      dot: "bg-amber-500",
+      pill: "bg-amber-50 text-amber-800",
+    };
+  }
+
   if (status === "DRAFT") {
     return {
       label: "Draft",
@@ -214,8 +212,17 @@ function isListingSuspended(item: HostListingItem) {
   return item.status === "SUSPENDED";
 }
 
+function isListingPendingApproval(item: HostListingItem) {
+  return item.status === "PENDING_APPROVAL";
+}
+
+function isListingStatusLocked(item: HostListingItem) {
+  return isListingSuspended(item) || isListingPendingApproval(item);
+}
+
 function getToggleStatusLabel(item: HostListingItem) {
   if (isListingSuspended(item)) return "Suspended";
+  if (isListingPendingApproval(item)) return "Pending approval";
   return isListingActive(item) ? "Deactivate" : "Activate";
 }
 
@@ -263,9 +270,13 @@ function ListingImage({
   eager?: boolean;
 }) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const safeUrl = resolveListingImageUrl(
+    item.thumbnailUrl,
+    listingFallbackImage,
+  );
   const source =
-    item.thumbnailUrl && failedSrc !== item.thumbnailUrl
-      ? item.thumbnailUrl
+    safeUrl !== listingFallbackImage && failedSrc !== safeUrl
+      ? safeUrl
       : listingFallbackImage;
 
   if (!source) return <div className={`bg-[#dddddd] ${className ?? ""}`} />;
@@ -277,11 +288,9 @@ function ListingImage({
       fill
       className={`object-cover ${className ?? ""}`}
       sizes={sizes}
-      unoptimized={
-        source !== listingFallbackImage && shouldBypassImageOptimizer(source)
-      }
+      unoptimized={source !== listingFallbackImage && isFlakyImageHost(source)}
       loading={eager ? "eager" : "lazy"}
-      onError={() => setFailedSrc(item.thumbnailUrl ?? null)}
+      onError={() => setFailedSrc(safeUrl)}
     />
   );
 }
@@ -329,13 +338,15 @@ export default function HostListingsPage() {
       });
       if (requestId !== requestIdRef.current) return;
       const meta = normalizePageMeta(response.data);
-      setItems(normalizeItems(response.data));
       setTotalPages(meta.totalPages);
       setTotalElements(meta.totalElements);
 
       if (page > meta.totalPages) {
         setPage(meta.totalPages);
+        return;
       }
+
+      setItems(normalizeItems(response.data));
     } catch {
       if (requestId !== requestIdRef.current) return;
       setError("Unable to load your listings.");
@@ -398,6 +409,10 @@ export default function HostListingsPage() {
       window.alert(
         "This listing is suspended by admin and cannot be activated.",
       );
+      return;
+    }
+    if (isListingPendingApproval(item)) {
+      window.alert("This listing is pending approval and cannot be toggled.");
       return;
     }
 
@@ -674,7 +689,7 @@ export default function HostListingsPage() {
                             type="button"
                             onClick={() => void handleToggleStatus(item)}
                             disabled={
-                              isListingSuspended(item) ||
+                              isListingStatusLocked(item) ||
                               savingId === `activate-${item.id}` ||
                               savingId === `deactivate-${item.id}`
                             }
@@ -683,13 +698,15 @@ export default function HostListingsPage() {
                             title={
                               isListingSuspended(item)
                                 ? "Suspended listings can only be restored by admin"
-                                : getToggleStatusLabel(item)
+                                : isListingPendingApproval(item)
+                                  ? "Listing is awaiting admin approval"
+                                  : getToggleStatusLabel(item)
                             }
                           >
                             {savingId === `activate-${item.id}` ||
                             savingId === `deactivate-${item.id}` ? (
                               <Loader2 className="size-4 animate-spin" />
-                            ) : isListingSuspended(item) ? (
+                            ) : isListingStatusLocked(item) ? (
                               <PowerOff className="size-4" />
                             ) : isListingActive(item) ? (
                               <PowerOff className="size-4" />
@@ -765,7 +782,7 @@ export default function HostListingsPage() {
                     type="button"
                     onClick={() => void handleToggleStatus(item)}
                     disabled={
-                      isListingSuspended(item) ||
+                      isListingStatusLocked(item) ||
                       savingId === `activate-${item.id}` ||
                       savingId === `deactivate-${item.id}`
                     }
@@ -773,13 +790,15 @@ export default function HostListingsPage() {
                     title={
                       isListingSuspended(item)
                         ? "Suspended listings can only be restored by admin"
-                        : getToggleStatusLabel(item)
+                        : isListingPendingApproval(item)
+                          ? "Listing is awaiting admin approval"
+                          : getToggleStatusLabel(item)
                     }
                   >
                     {savingId === `activate-${item.id}` ||
                     savingId === `deactivate-${item.id}` ? (
                       <Loader2 className="size-3.5 animate-spin" />
-                    ) : isListingSuspended(item) ? (
+                    ) : isListingStatusLocked(item) ? (
                       <PowerOff className="size-3.5" />
                     ) : isListingActive(item) ? (
                       <PowerOff className="size-3.5" />

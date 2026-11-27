@@ -1,3 +1,5 @@
+"use client";
+
 // components/CountdownTimer.tsx
 // Hiển thị đếm ngược thời gian còn lại để thanh toán
 

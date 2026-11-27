@@ -20,12 +20,12 @@ export function AuthCard({
   return (
     <section
       className={cn(
-        "w-full overflow-hidden rounded-[24px] border border-[#dddddd] bg-white shadow-[0_8px_32px_rgba(0,0,0,0.12)]",
+        "flex w-full flex-col overflow-hidden rounded-[24px] border border-[#dddddd] bg-white shadow-[0_8px_32px_rgba(0,0,0,0.12)]",
         className,
       )}
     >
       {(title || headerAction) && (
-        <div className="flex min-h-16 items-center border-b border-[#ebebeb] px-5">
+        <div className="flex min-h-16 shrink-0 items-center border-b border-[#ebebeb] px-5">
           <div className="w-10 shrink-0">{headerAction}</div>
           {title && (
             <h1 className="flex-1 pr-10 text-center text-base font-semibold text-[#222222]">
@@ -35,7 +35,14 @@ export function AuthCard({
         </div>
       )}
 
-      <div className={cn("p-6 sm:p-7", contentClassName)}>{children}</div>
+      <div
+        className={cn(
+          "min-h-0 flex-1 overflow-y-auto p-6 sm:p-7",
+          contentClassName,
+        )}
+      >
+        {children}
+      </div>
     </section>
   );
 }

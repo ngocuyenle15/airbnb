@@ -1,6 +1,7 @@
 "use client";
 
 import Logo from "../logo";
+import NotificationBell from "./notification-bell";
 import UserMenu from "./user-menu";
 import Link from "next/link";
 import { useSelector } from "react-redux";
@@ -38,23 +39,25 @@ function SecondaryHeader() {
 
         {/* Right side */}
         <div className="flex items-center space-x-6 text-black">
-          {token && (
-            <Link
-              href={!token ? "/login" : isHost ? "/host" : "/host/become"}
-              className="text-sm hidden lg:flex whitespace-nowrap"
-            >
-              {isHost ? "Welcoming guests" : "Become a host"}
-            </Link>
-          )}
+          <Link
+            href={!token ? "/login" : isHost ? "/host" : "/host/become"}
+            className="text-sm hidden lg:flex whitespace-nowrap"
+          >
+            {isHost ? "Welcoming guests" : "Become a host"}
+          </Link>
+
+          <NotificationBell />
 
           {isAuthenticated && safeAvatarUrl ? (
-            <Image
-              src={safeAvatarUrl}
-              alt="avatar"
-              width={32}
-              height={32}
-              className="w-8 h-8 rounded-full object-cover cursor-pointer"
-            />
+            <Link href="/users/profile/about" aria-label="Profile">
+              <Image
+                src={safeAvatarUrl}
+                alt="avatar"
+                width={32}
+                height={32}
+                className="w-8 h-8 rounded-full object-cover cursor-pointer"
+              />
+            </Link>
           ) : (
             <GlobeIcon />
           )}

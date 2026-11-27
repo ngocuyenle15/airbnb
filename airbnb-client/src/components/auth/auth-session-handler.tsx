@@ -10,6 +10,7 @@ import {
   AUTH_SESSION_EXPIRED_EVENT,
   SESSION_EXPIRED_MESSAGE,
 } from "@/lib/auth-session";
+import { safeNextPath } from "@/lib/route-access";
 import { clearServerSession } from "@/lib/server-session";
 import type { AppDispatch } from "@/store";
 
@@ -42,8 +43,11 @@ export function AuthSessionHandler() {
         id: AUTH_SESSION_EXPIRED_EVENT,
       });
 
-      if (pathname !== "/login") {
-        router.replace("/login");
+      if (pathname !== "/login" && pathname !== "/register") {
+        const next = safeNextPath(`${pathname}${window.location.search}`);
+        router.replace(
+          next ? `/login?next=${encodeURIComponent(next)}` : "/login",
+        );
       }
     };
 

@@ -23,8 +23,10 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useSelector } from "react-redux";
 import {
   confirmHostCancellationQuote,
+  getHostComplaints,
   getHostReservationDetail,
   requestHostCancellationQuote,
+  respondToComplaint,
 } from "@/api/endpoints/booking";
 import {
   Dialog,
@@ -36,16 +38,23 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
+import { parseJwt } from "@/lib/jwt";
+import {
+  isFlakyImageHost,
+  resolveListingImageUrl,
+  toSafeImageUrl,
+} from "@/lib/safe-image-url";
+import { parseBackendInstant, serverNow } from "@/lib/server-clock";
 import { cn, formatCurrency, formatDate } from "@/lib/utils";
-import type { RootState } from "@/store";
 import { zonedDateTimeToInstant } from "@/lib/zoned-time";
+import type { RootState } from "@/store";
 import type {
   BookingStatus,
+  ComplaintResponse,
   HostCancellationQuoteResponse,
   HostCancellationReasonCode,
   HostReservationDetailResponse,
 } from "@/types/booking.type";
-import { parseBackendInstant } from "@/lib/server-clock";
 
 const fallbackImage = "/header/home.png";
 const overviewSkeletonKeys = [
@@ -147,10 +156,10 @@ function getApiErrorMessage(error: unknown) {
 
 function formatDateTime(value?: string | null, fallback = "Not set") {
   if (!value) return fallback;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return fallback;
+  const ms = parseBackendInstant(value);
+  if (Number.isNaN(ms)) return fallback;
 
-  return date.toLocaleString("en-US", {
+  return new Date(ms).toLocaleString("en-US", {
     month: "short",
     day: "numeric",
     year: "numeric",
@@ -196,18 +205,18 @@ function listingAddress(reservation: HostReservationDetailResponse) {
 }
 
 function coverImage(reservation: HostReservationDetailResponse) {
-  return (
+  return resolveListingImageUrl(
     reservation.listing?.photos?.find((photo) => photo.isCover)?.photoUrl ??
-    reservation.listing?.photos?.[0]?.photoUrl ??
-    fallbackImage
+      reservation.listing?.photos?.[0]?.photoUrl,
+    fallbackImage,
   );
 }
 
 // Stay phase is derived from scheduled check-in/check-out timestamps, not manual host actions.
 function parseDateTime(value?: string | null) {
   if (!value) return null;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date;
+  const ms = parseBackendInstant(value);
+  return Number.isNaN(ms) ? null : new Date(ms);
 }
 
 function timeValue(value?: string | null, fallback = "00:00") {
@@ -251,7 +260,7 @@ function scheduledCheckOutAt(reservation: HostReservationDetailResponse) {
 function canCancel(reservation: HostReservationDetailResponse) {
   return (
     reservation.status === "CONFIRMED" &&
-    new Date() < scheduledCheckInAt(reservation)
+    new Date(serverNow()) < scheduledCheckInAt(reservation)
   );
 }
 
@@ -284,7 +293,7 @@ function stayPhaseMeta(reservation: HostReservationDetailResponse) {
     };
   }
 
-  const now = new Date();
+  const now = new Date(serverNow());
   const checkInAt = scheduledCheckInAt(reservation);
   const checkOutAt = scheduledCheckOutAt(reservation);
 
@@ -428,7 +437,7 @@ function timelineSteps(reservation: HostReservationDetailResponse) {
     !cancelled &&
     reservation.status !== "EXPIRED" &&
     reservation.status !== "PENDING_PAYMENT";
-  const now = new Date();
+  const now = new Date(serverNow());
   const checkInAt = scheduledCheckInAt(reservation);
   const checkOutAt = scheduledCheckOutAt(reservation);
 
@@ -721,6 +730,13 @@ export default function HostReservationDetailPage() {
   const params = useParams<{ reservationId: string }>();
   const router = useRouter();
   const token = useSelector((state: RootState) => state.auth.token);
+  const tokenRef = useRef(token);
+  tokenRef.current = token;
+  const userSub = useMemo(
+    () => (token ? (parseJwt(token)?.sub ?? null) : null),
+    [token],
+  );
+  const hasToken = !!token;
   const [reservation, setReservation] =
     useState<HostReservationDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -734,15 +750,25 @@ export default function HostReservationDetailPage() {
     useState<HostCancellationQuoteResponse | null>(null);
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [quoteError, setQuoteError] = useState("");
+  const [quoteNow, setQuoteNow] = useState(() => serverNow());
   const [cancelSubmitting, setCancelSubmitting] = useState(false);
   const [successMessage, setSuccessMessage] = useState("");
+  const [complaint, setComplaint] = useState<ComplaintResponse | null>(null);
+  const [complaintReply, setComplaintReply] = useState("");
+  const [complaintSubmitting, setComplaintSubmitting] = useState(false);
+  const [complaintFeedback, setComplaintFeedback] = useState<string | null>(
+    null,
+  );
+  const [complaintError, setComplaintError] = useState<string | null>(null);
   const reservationRequestId = useRef(0);
+  const quoteRequestIdRef = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
 
     async function loadReservation() {
-      if (!token) {
+      const currentToken = tokenRef.current;
+      if (!hasToken || !currentToken || !userSub) {
         setLoading(false);
         setError("Please log in to view this reservation.");
         return;
@@ -751,13 +777,13 @@ export default function HostReservationDetailPage() {
       const requestId = reservationRequestId.current + 1;
       reservationRequestId.current = requestId;
 
-      // Mỗi lần route/token đổi sẽ tạo requestId mới.
+      // Mỗi lần route/user đổi sẽ tạo requestId mới.
       // Response cũ chỉ được phép ghi state nếu requestId vẫn là request mới nhất.
       setLoading(true);
       setError("");
       try {
         const response = await getHostReservationDetail(
-          token,
+          currentToken,
           params.reservationId,
         );
         if (!cancelled && reservationRequestId.current === requestId) {
@@ -779,7 +805,47 @@ export default function HostReservationDetailPage() {
     return () => {
       cancelled = true;
     };
-  }, [params.reservationId, token]);
+  }, [params.reservationId, hasToken, userSub]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const currentToken = tokenRef.current;
+    if (!hasToken || !currentToken || !userSub) {
+      setComplaint(null);
+      return;
+    }
+
+    getHostComplaints(currentToken)
+      .then((response) => {
+        if (cancelled) return;
+        const list = response.data ?? [];
+        const matched =
+          list.find((item) => item.bookingId === params.reservationId) ?? null;
+        setComplaint(matched);
+      })
+      .catch(() => {
+        if (!cancelled) setComplaint(null);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [params.reservationId, hasToken, userSub]);
+
+  useEffect(() => {
+    if (!cancelOpen || !cancellationQuote) return;
+    setQuoteNow(serverNow());
+    const timer = window.setInterval(() => {
+      setQuoteNow(serverNow());
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [cancelOpen, cancellationQuote]);
+
+  const quoteExpired = useMemo(() => {
+    if (!cancellationQuote?.expiresAt) return false;
+    const expiresAtMs = parseBackendInstant(cancellationQuote.expiresAt);
+    return !Number.isNaN(expiresAtMs) && expiresAtMs <= quoteNow;
+  }, [cancellationQuote, quoteNow]);
 
   const guestBreakdown = useMemo(() => {
     if (!reservation) return [];
@@ -794,24 +860,56 @@ export default function HostReservationDetailPage() {
   }, [reservation]);
 
   const loadHostCancellationQuote = async (reasonCode = cancelReasonCode) => {
-    if (!token || !reservation) return;
+    const currentToken = tokenRef.current;
+    if (!currentToken || !reservation) return;
 
+    const requestId = ++quoteRequestIdRef.current;
     try {
       setQuoteLoading(true);
       setQuoteError("");
       const response = await requestHostCancellationQuote(
-        token,
+        currentToken,
         reservation.reservationId,
         reasonCode,
       );
+      if (quoteRequestIdRef.current !== requestId) return;
       setCancellationQuote(response.data);
+      setQuoteNow(serverNow());
     } catch (err) {
+      if (quoteRequestIdRef.current !== requestId) return;
       setCancellationQuote(null);
       setQuoteError(
         getApiErrorMessage(err) ?? "Unable to calculate cancellation quote.",
       );
     } finally {
-      setQuoteLoading(false);
+      if (quoteRequestIdRef.current === requestId) {
+        setQuoteLoading(false);
+      }
+    }
+  };
+
+  const handleSubmitComplaintResponse = async () => {
+    const currentToken = tokenRef.current;
+    if (!currentToken || !complaint || !complaintReply.trim()) return;
+
+    setComplaintSubmitting(true);
+    setComplaintError(null);
+    setComplaintFeedback(null);
+    try {
+      const response = await respondToComplaint(
+        currentToken,
+        complaint.complaintId,
+        complaintReply.trim(),
+      );
+      setComplaint(response.data);
+      setComplaintReply("");
+      setComplaintFeedback("Your response has been sent to the guest.");
+    } catch (err) {
+      setComplaintError(
+        getApiErrorMessage(err) ?? "Unable to submit complaint response.",
+      );
+    } finally {
+      setComplaintSubmitting(false);
     }
   };
 
@@ -830,7 +928,10 @@ export default function HostReservationDetailPage() {
   };
 
   const confirmHostCancellation = async () => {
-    if (!token || !reservation || !cancellationQuote) return;
+    const currentToken = tokenRef.current;
+    if (!currentToken || !reservation || !cancellationQuote || quoteExpired) {
+      return;
+    }
 
     const previousReservation = reservation;
     setCancelSubmitting(true);
@@ -847,7 +948,7 @@ export default function HostReservationDetailPage() {
 
     try {
       const response = await confirmHostCancellationQuote(
-        token,
+        currentToken,
         previousReservation.reservationId,
         cancellationQuote.quoteId,
         cancelReason,
@@ -908,15 +1009,15 @@ export default function HostReservationDetailPage() {
   const taxes = Number(payment?.taxes ?? 0);
   const steps = timelineSteps(reservation);
   const stayPhase = stayPhaseMeta(reservation);
+  const heroImageSrc = coverImage(reservation);
+  const guestAvatarSrc = toSafeImageUrl(reservation.guest?.avatarUrl);
 
   return (
     <main className="min-h-[calc(100vh-96px)] bg-white pb-16 text-[#222222]">
       <section className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-8">
         <button
           type="button"
-          onClick={() =>
-            router.push(`/host/reservations?listingId=${reservation.listingId}`)
-          }
+          onClick={() => router.push("/host/reservations")}
           className="mb-5 inline-flex items-center gap-2 text-sm font-medium leading-[1.43] text-[#222222] underline-offset-4 hover:underline"
         >
           <ArrowLeft className="size-4" />
@@ -962,9 +1063,13 @@ export default function HostReservationDetailPage() {
           <div className="mt-6 overflow-hidden rounded-[14px] bg-[#f7f7f7]">
             <div className="relative aspect-[16/9] min-h-[260px]">
               <Image
-                src={coverImage(reservation)}
+                src={heroImageSrc}
                 alt={listing?.title ?? "Reservation"}
                 fill
+                unoptimized={
+                  heroImageSrc !== fallbackImage &&
+                  isFlakyImageHost(heroImageSrc)
+                }
                 className="object-cover"
                 sizes="(max-width: 1128px) 100vw, 1080px"
                 priority
@@ -1021,9 +1126,9 @@ export default function HostReservationDetailPage() {
             <Section title="Guest details">
               <div className="flex items-center gap-4">
                 <div className="relative size-16 overflow-hidden rounded-full bg-[#f2f2f2] text-lg font-semibold text-[#222222]">
-                  {reservation.guest?.avatarUrl ? (
+                  {guestAvatarSrc ? (
                     <Image
-                      src={reservation.guest.avatarUrl}
+                      src={guestAvatarSrc}
                       alt={guestName(reservation)}
                       fill
                       className="object-cover"
@@ -1165,6 +1270,120 @@ export default function HostReservationDetailPage() {
                 </div>
               ) : null}
             </Section>
+
+            {complaint ? (
+              <Section title="Guest complaint">
+                <div className="space-y-4 rounded-[14px] border border-[#dddddd] bg-white p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-base font-semibold text-[#222222]">
+                      {complaint.type.replaceAll("_", " ")}
+                    </p>
+                    <span className="inline-flex rounded-full border border-[#dddddd] bg-[#f7f7f7] px-3 py-1 text-xs font-semibold text-[#222222]">
+                      {complaint.status.replaceAll("_", " ")}
+                    </span>
+                  </div>
+                  <p className="whitespace-pre-line text-sm leading-[1.5] text-[#3f3f3f]">
+                    {complaint.description}
+                  </p>
+                  {complaint.evidenceUrls?.length ? (
+                    <div className="space-y-1">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-[#6a6a6a]">
+                        Evidence
+                      </p>
+                      <ul className="space-y-1 text-sm">
+                        {complaint.evidenceUrls.map((url) => {
+                          const safeUrl = toSafeImageUrl(url);
+                          return (
+                            <li key={url} className="truncate">
+                              {safeUrl ? (
+                                <a
+                                  href={safeUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-[#222222] underline underline-offset-2"
+                                >
+                                  {safeUrl}
+                                </a>
+                              ) : (
+                                <span className="text-[#6a6a6a]">{url}</span>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  ) : null}
+                  {complaint.hostResponseDeadline ? (
+                    <p className="text-xs text-[#6a6a6a]">
+                      Response deadline:{" "}
+                      {formatDateTime(complaint.hostResponseDeadline)}
+                    </p>
+                  ) : null}
+                  {complaint.hostResponse ? (
+                    <div className="rounded-[12px] bg-[#f7f7f7] p-4">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-[#6a6a6a]">
+                        Your response
+                      </p>
+                      <p className="mt-1 whitespace-pre-line text-sm text-[#222222]">
+                        {complaint.hostResponse}
+                      </p>
+                    </div>
+                  ) : null}
+                  {complaint.adminDecision ? (
+                    <div className="rounded-[12px] border border-[#dddddd] bg-[#fafafa] p-4 text-sm">
+                      <p className="font-semibold text-[#222222]">
+                        Admin decision:{" "}
+                        {complaint.adminDecision.replaceAll("_", " ")}
+                      </p>
+                      {complaint.adminNote ? (
+                        <p className="mt-1 text-[#3f3f3f]">
+                          {complaint.adminNote}
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {complaint.status === "WAITING_HOST_RESPONSE" ? (
+                    <div className="space-y-3 border-t border-[#ebebeb] pt-4">
+                      <label className="block text-sm font-medium text-[#222222]">
+                        Respond to guest complaint
+                        <textarea
+                          value={complaintReply}
+                          onChange={(event) =>
+                            setComplaintReply(event.target.value)
+                          }
+                          rows={4}
+                          placeholder="Explain how you will resolve this issue or share relevant context..."
+                          className="mt-2 w-full resize-none rounded-lg border border-[#dddddd] bg-white p-3 text-sm font-normal text-[#222222] outline-none focus:border-2 focus:border-[#222222]"
+                        />
+                      </label>
+                      {complaintError ? (
+                        <p className="text-sm font-medium text-[#c13515]">
+                          {complaintError}
+                        </p>
+                      ) : null}
+                      {complaintFeedback ? (
+                        <p className="text-sm font-medium text-emerald-700">
+                          {complaintFeedback}
+                        </p>
+                      ) : null}
+                      <button
+                        type="button"
+                        onClick={() => void handleSubmitComplaintResponse()}
+                        disabled={
+                          complaintSubmitting || !complaintReply.trim()
+                        }
+                        className="inline-flex h-11 items-center justify-center rounded-lg bg-[#222222] px-5 text-sm font-medium text-white transition hover:bg-black disabled:opacity-50"
+                      >
+                        {complaintSubmitting ? (
+                          <Loader2 className="mr-2 size-4 animate-spin" />
+                        ) : null}
+                        Submit response
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+              </Section>
+            ) : null}
           </div>
 
           <aside className="lg:sticky lg:top-24 lg:self-start">
@@ -1390,16 +1609,29 @@ export default function HostReservationDetailPage() {
                     </p>
                   ) : null}
                 </div>
-                <p className="text-xs text-[#6a6a6a]">
-                  Quote expires at{" "}
-                  {new Date(
-                    parseBackendInstant(cancellationQuote.expiresAt),
-                  ).toLocaleTimeString("en-US", {
-                    hour: "numeric",
-                    minute: "2-digit",
-                  })}
-                  .
-                </p>
+                {quoteExpired ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#c13515]/20 bg-[#fff8f6] px-3 py-2 text-xs text-[#c13515]">
+                    <span>This cancellation quote has expired.</span>
+                    <button
+                      type="button"
+                      onClick={() => void loadHostCancellationQuote()}
+                      className="font-semibold underline underline-offset-2"
+                    >
+                      Refresh quote
+                    </button>
+                  </div>
+                ) : (
+                  <p className="text-xs text-[#6a6a6a]">
+                    Quote expires at{" "}
+                    {new Date(
+                      parseBackendInstant(cancellationQuote.expiresAt),
+                    ).toLocaleTimeString("en-US", {
+                      hour: "numeric",
+                      minute: "2-digit",
+                    })}
+                    .
+                  </p>
+                )}
               </div>
             ) : null}
           </div>
@@ -1428,7 +1660,12 @@ export default function HostReservationDetailPage() {
             <button
               type="button"
               onClick={confirmHostCancellation}
-              disabled={!cancellationQuote || quoteLoading || cancelSubmitting}
+              disabled={
+                !cancellationQuote ||
+                quoteExpired ||
+                quoteLoading ||
+                cancelSubmitting
+              }
               className="inline-flex h-12 items-center justify-center rounded-lg bg-[#ff385c] px-6 text-base font-medium text-white transition active:bg-[#e00b41] disabled:bg-[#ffd1da]"
             >
               {cancelSubmitting ? (

@@ -81,11 +81,15 @@ export default function Home() {
           setSections(unwrapApiData(response.data));
           setErrorMessage("");
         } else {
-          setErrorMessage(response.data.message ?? "Khong the tai du lieu.");
+          setErrorMessage(
+            response.data.message ?? "Unable to load listings.",
+          );
         }
       } catch {
         if (cancelled) return;
-        setErrorMessage("Da co loi xay ra khi ket noi server.");
+        setErrorMessage(
+          "Unable to connect to the server. Please try again later.",
+        );
       } finally {
         if (!cancelled) {
           setLoading(false);
@@ -135,6 +139,25 @@ export default function Home() {
   if (loading) return <LoadingScreen />;
   if (errorMessage)
     return <div className="py-8 text-center text-red-500">{errorMessage}</div>;
+
+  if (sections.length === 0) {
+    return (
+      <div className="mx-auto flex max-w-md flex-col items-center justify-center px-4 py-20 text-center">
+        <p className="text-lg font-semibold text-neutral-900">
+          No stays available right now
+        </p>
+        <p className="mt-2 text-sm text-neutral-500">
+          Explore all listings or check back soon for newly published places.
+        </p>
+        <Link
+          href="/search"
+          className="mt-5 inline-flex items-center justify-center rounded-full bg-neutral-900 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-neutral-800"
+        >
+          Browse all stays
+        </Link>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto w-full max-w-630 px-4 pb-10 sm:px-8 lg:px-10 xl:px-24">

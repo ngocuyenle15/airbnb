@@ -5,7 +5,7 @@ import { Star } from "lucide-react";
 import { useRouter } from "next/navigation";
 
 import { useSelector } from "react-redux";
-import { ratingAPI } from "@/api/endpoints/rating";
+import { type RatingDTO, ratingAPI } from "@/api/endpoints/rating";
 import { Button } from "@/components/ui/button";
 import { useSingleFlight } from "@/hooks/useSingleFlight";
 import { cn } from "@/lib/utils";
@@ -63,12 +63,14 @@ export function ListingRatingForm({
   hostId,
   bookingId,
   showForm = false,
+  onSubmitted,
 }: {
   listingId: string;
   hostId?: string;
   /** Required: a review is tied to a completed booking, never to the listing id. */
   bookingId: string;
   showForm?: boolean;
+  onSubmitted?: (rating: RatingDTO) => void;
 }) {
   const router = useRouter();
   const [overallRating, setOverallRating] = useState(5);
@@ -110,7 +112,7 @@ export function ListingRatingForm({
 
     try {
       await runSubmit(async () => {
-        await ratingAPI.createRating({
+        const response = await ratingAPI.createRating({
           bookingId,
           overallRating,
           cleanliness: scores.cleanliness,
@@ -134,6 +136,7 @@ export function ListingRatingForm({
           value: 5,
         });
 
+        onSubmitted?.(response.data);
         router.refresh();
       });
     } catch (submitError: any) {

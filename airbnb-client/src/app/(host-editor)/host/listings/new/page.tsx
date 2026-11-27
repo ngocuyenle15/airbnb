@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useSelector } from "react-redux";
 import {
   type AmenityResponse,
@@ -272,7 +272,10 @@ export default function NewListingPage() {
   const [form, setForm] = useState<ListingMutationPayload>(initialForm);
   // VNPAY (the only payment provider) settles VND only; a USD listing could never be booked.
   const [basePrice, setBasePrice] = useState(500_000);
-  const [photoUrls, setPhotoUrls] = useState<string[]>([]);
+  const [photoUrls, setPhotoUrls] = useState<Array<{ id: string; url: string }>>(
+    [],
+  );
+  const nextPhotoIdRef = useRef(0);
   const [amenities, setAmenities] = useState<AmenityResponse[]>([]);
   const [selectedAmenityNames, setSelectedAmenityNames] = useState<string[]>(
     [],
@@ -312,18 +315,27 @@ export default function NewListingPage() {
   const isStepComplete = (key: StepKey) => {
     if (key === "location")
       return (
-        !!form.address.trim() && !!form.city.trim() && !!form.country.trim()
+        !!form.address.trim() &&
+        !!form.city.trim() &&
+        !!form.country.trim() &&
+        Number.isFinite(form.latitude) &&
+        form.latitude >= -90 &&
+        form.latitude <= 90 &&
+        Number.isFinite(form.longitude) &&
+        form.longitude >= -180 &&
+        form.longitude <= 180
       );
     if (key === "photos")
       return (
         !!form.title.trim() &&
         !!form.description.trim() &&
-        photoUrls.some((url) => url.trim().length > 0)
+        photoUrls.some((photo) => photo.url.trim().length > 0)
       );
     if (key === "publish")
       return (
         basePrice > 0 &&
         !!form.checkInStartTime &&
+        !!form.checkInEndTime &&
         !!form.checkOutTime &&
         hasValidCheckInWindow(form)
       );
@@ -412,11 +424,14 @@ export default function NewListingPage() {
       });
 
       step = "photos";
-      for (const [index, url] of photoUrls.entries()) {
-        if (url.trim()) {
+      for (const [index, photo] of photoUrls.entries()) {
+        if (photo.url.trim()) {
           await listingAPI.addPhoto(token, created.listingId, {
-            photoUrl: url.trim(),
-            caption: index === 0 ? form.title : `${form.title} ${index + 1}`,
+            photoUrl: photo.url.trim(),
+            caption:
+              index === 0
+                ? form.title.slice(0, 255)
+                : `${form.title.slice(0, 245)} ${index + 1}`.slice(0, 255),
           });
         }
       }
@@ -424,7 +439,7 @@ export default function NewListingPage() {
       step = "rules";
       await listingAPI.saveHouseRules(token, created.listingId, {
         checkInFrom: form.checkInStartTime,
-        checkInTo: form.checkInEndTime,
+        checkInTo: form.checkInEndTime ?? "",
         checkOutTime: form.checkOutTime,
         smokingAllowed: false,
         petsAllowed: false,
@@ -514,7 +529,13 @@ export default function NewListingPage() {
       });
 
       if (uploadedUrls.length > 0) {
-        setPhotoUrls((current) => [...current, ...uploadedUrls]);
+        setPhotoUrls((current) => [
+          ...current,
+          ...uploadedUrls.map((url) => ({
+            id: `photo-${++nextPhotoIdRef.current}`,
+            url,
+          })),
+        ]);
       }
       if (failures.length > 0) {
         setError(
@@ -532,8 +553,8 @@ export default function NewListingPage() {
     }
   };
 
-  const handleRemovePhoto = (url: string) => {
-    setPhotoUrls((current) => current.filter((photoUrl) => photoUrl !== url));
+  const handleRemovePhoto = (photoId: string) => {
+    setPhotoUrls((current) => current.filter((photo) => photo.id !== photoId));
   };
 
   if (!token) {
@@ -885,15 +906,15 @@ export default function NewListingPage() {
 
                   {photoUrls.length > 0 ? (
                     <div className="mt-5 grid gap-3 sm:grid-cols-2">
-                      {photoUrls.map((url, index) => (
+                      {photoUrls.map((photo, index) => (
                         <div
-                          key={url}
+                          key={photo.id}
                           className={index === 0 ? "sm:col-span-2" : undefined}
                         >
                           <div className="group overflow-hidden rounded-2xl border border-neutral-200">
                             <div className="relative">
                               <Image
-                                src={url}
+                                src={photo.url}
                                 alt={
                                   index === 0
                                     ? "Cover preview"
@@ -915,7 +936,7 @@ export default function NewListingPage() {
                               ) : null}
                               <button
                                 type="button"
-                                onClick={() => handleRemovePhoto(url)}
+                                onClick={() => handleRemovePhoto(photo.id)}
                                 className="absolute right-4 top-4 flex size-9 items-center justify-center rounded-full bg-white text-neutral-950 shadow-sm"
                                 aria-label="Remove photo"
                               >
@@ -993,16 +1014,10 @@ export default function NewListingPage() {
                         type="time"
                         value={form.checkInEndTime ?? ""}
                         onChange={(event) =>
-                          update(
-                            "checkInEndTime",
-                            event.target.value || undefined,
-                          )
+                          update("checkInEndTime", event.target.value)
                         }
                         className="mt-2 h-12 w-full rounded-xl border border-neutral-300 px-4 outline-none focus:border-neutral-950"
                       />
-                      <span className="mt-1 block text-xs text-neutral-500">
-                        Optional
-                      </span>
                     </label>
                     <label className="block">
                       <span className="text-sm font-semibold text-neutral-950">
@@ -1113,7 +1128,7 @@ export default function NewListingPage() {
             <div className="overflow-hidden rounded-3xl border border-neutral-200 bg-white shadow-[0_18px_55px_rgba(15,23,42,0.12)]">
               <div className="relative aspect-[4/3] bg-neutral-100">
                 <Image
-                  src={photoUrls[0] || fallbackPreview}
+                  src={photoUrls[0]?.url || fallbackPreview}
                   alt="Listing preview"
                   fill
                   className="object-cover"

@@ -17,10 +17,13 @@ import { useParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSelector } from "react-redux";
 import {
+  acceptComplaintHostResponse,
   cancelBooking,
   confirmCancellationQuote,
   createComplaint,
+  escalateComplaint,
   getBookingDetail,
+  getMyComplaints,
   requestCancellationQuote,
 } from "@/api/endpoints/booking";
 import { BookingStatusBadge } from "@/components/trips/BookingStatusBadge";
@@ -30,6 +33,16 @@ import { PaymentCountdownTimer } from "@/components/trips/PaymentCountdownTimer"
 import { ReservationStatusBadge } from "@/components/trips/ReservationStatusBadge";
 import { TripDetailSkeleton } from "@/components/trips/SkeletonLoader";
 import { usePaymentCountdown } from "@/components/trips/usePaymentCountdown";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { useResumePayment } from "@/hooks/useResumePayment";
 import { useSingleFlight } from "@/hooks/useSingleFlight";
 import {
@@ -44,10 +57,11 @@ import { extractApiErrorMessage } from "@/types/api.type";
 import type {
   BookingDetailResponse,
   BookingStatus,
+  ComplaintResponse,
   ComplaintType,
   GuestCancellationQuoteResponse,
 } from "@/types/booking.type";
-import { parseBackendInstant } from "@/lib/server-clock";
+import { parseBackendInstant, serverNow } from "@/lib/server-clock";
 
 const fallbackImage = "/header/home.png";
 
@@ -139,8 +153,11 @@ export default function ManageReservationPage() {
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [quoteError, setQuoteError] = useState<string | null>(null);
   const [cancelSubmitting, setCancelSubmitting] = useState(false);
+  const [abandonConfirmOpen, setAbandonConfirmOpen] = useState(false);
   const quoteFlight = useSingleFlight();
   const cancelFlight = useSingleFlight();
+  const complaintActionFlight = useSingleFlight();
+  const [complaint, setComplaint] = useState<ComplaintResponse | null>(null);
   const [complaintType, setComplaintType] =
     useState<ComplaintType>("NOT_AS_DESCRIBED");
   const [complaintDescription, setComplaintDescription] = useState("");
@@ -170,13 +187,25 @@ export default function ManageReservationPage() {
         setLoading(true);
         setError(false);
         setErrorMessage(null);
-        const response = await getBookingDetail(token, params.bookingId);
+        const [detailRes, complaintsRes] = await Promise.allSettled([
+          getBookingDetail(token, params.bookingId),
+          getMyComplaints(token),
+        ]);
+        if (detailRes.status === "rejected") {
+          throw detailRes.reason;
+        }
         if (!cancelled) {
-          setBooking(response.data);
+          setBooking(detailRes.value.data);
           const notesKey = tripNotesStorageKey(token, params.bookingId);
           setNotes(
             notesKey ? (window.localStorage.getItem(notesKey) ?? "") : "",
           );
+          if (complaintsRes.status === "fulfilled") {
+            const matching = (complaintsRes.value.data ?? []).find(
+              (item) => item.bookingId === params.bookingId,
+            );
+            setComplaint(matching ?? null);
+          }
         }
       } catch (err) {
         console.error("Failed to fetch booking detail", err);
@@ -224,10 +253,13 @@ export default function ManageReservationPage() {
     () => Number(booking?.payment?.totalAmount ?? 0),
     [booking],
   );
+  const checkedInAtMs = booking?.checkedInAt
+    ? parseBackendInstant(booking.checkedInAt)
+    : Number.NaN;
   const canCreateComplaint =
     booking?.status === "CHECKED_IN" &&
-    booking.checkedInAt &&
-    Date.now() - new Date(booking.checkedInAt).getTime() <= 24 * 60 * 60 * 1000;
+    Number.isFinite(checkedInAtMs) &&
+    serverNow() - checkedInAtMs <= 24 * 60 * 60 * 1000;
 
   const saveNotes = () => {
     if (!token) return;
@@ -302,6 +334,7 @@ export default function ManageReservationPage() {
             : current,
         );
         setCancelRequestSent(true);
+        setAbandonConfirmOpen(false);
       } catch (err) {
         console.error("Failed to expire pending booking", err);
         setQuoteError(
@@ -351,10 +384,11 @@ export default function ManageReservationPage() {
     try {
       setComplaintSubmitting(true);
       setComplaintMessage("");
-      await createComplaint(token, booking.bookingId, {
+      const res = await createComplaint(token, booking.bookingId, {
         type: complaintType,
         description: complaintDescription.trim(),
       });
+      setComplaint(res.data ?? null);
       setComplaintDescription("");
       setComplaintMessage(
         "Complaint submitted. The host has 24 hours to respond.",
@@ -371,6 +405,47 @@ export default function ManageReservationPage() {
       setComplaintSubmitting(false);
     }
   };
+
+  const handleAcceptHostResponse = () =>
+    complaintActionFlight.run(async () => {
+      if (!complaint) return;
+      try {
+        setComplaintMessage("");
+        const res = await acceptComplaintHostResponse(
+          token,
+          complaint.complaintId,
+        );
+        setComplaint(res.data ?? complaint);
+        setComplaintMessage("Resolution accepted. Complaint marked as resolved.");
+      } catch (err) {
+        console.error("Failed to accept complaint resolution", err);
+        setComplaintMessage(
+          extractApiErrorMessage(
+            err,
+            "Unable to accept host resolution. Please try again.",
+          ),
+        );
+      }
+    });
+
+  const handleEscalateComplaint = () =>
+    complaintActionFlight.run(async () => {
+      if (!complaint) return;
+      try {
+        setComplaintMessage("");
+        const res = await escalateComplaint(token, complaint.complaintId);
+        setComplaint(res.data ?? complaint);
+        setComplaintMessage("Complaint escalated to admin for review.");
+      } catch (err) {
+        console.error("Failed to escalate complaint", err);
+        setComplaintMessage(
+          extractApiErrorMessage(
+            err,
+            "Unable to escalate complaint. Please try again.",
+          ),
+        );
+      }
+    });
 
   if (loading) {
     return (
@@ -405,6 +480,87 @@ export default function ManageReservationPage() {
   }
 
   const coverSrc = coverImage(booking);
+  const totalGuests =
+    (booking.numAdults ?? 0) +
+    (booking.numChildren ?? 0) +
+    (booking.numInfants ?? 0);
+  const numPets = booking.numPets ?? 0;
+
+  const isCancelledBooking =
+    effectiveStatus === "CANCELLED_BY_GUEST" ||
+    effectiveStatus === "CANCELLED_BY_HOST" ||
+    effectiveStatus === "CANCELLED_BY_ADMIN" ||
+    effectiveStatus === "EXPIRED";
+
+  const paymentSummaryMeta = (() => {
+    if (isPaymentPending) {
+      return {
+        border: "border-amber-100",
+        iconBg: "bg-amber-50 text-amber-600",
+        title: "Complete your payment",
+        subtitle: "Complete payment to confirm this reservation.",
+      };
+    }
+    if (paymentStatus === "refunded") {
+      return {
+        border: "border-sky-100",
+        iconBg: "bg-sky-50 text-sky-600",
+        title: "Refund processed",
+        subtitle:
+          booking.payment?.paymentStatus === "REFUND_PENDING"
+            ? "Your refund is currently being processed."
+            : booking.payment?.paymentStatus === "PARTIALLY_REFUNDED"
+              ? "A partial refund has been issued according to the cancellation policy."
+              : "Your payment has been refunded.",
+      };
+    }
+    if (paymentStatus === "failed") {
+      return {
+        border: "border-red-100",
+        iconBg: "bg-red-50 text-red-600",
+        title: "Payment failed",
+        subtitle: "This payment did not succeed and no charge was confirmed.",
+      };
+    }
+    if (paymentStatus === "cancelled" || isCancelledBooking) {
+      return {
+        border: "border-slate-200",
+        iconBg: "bg-slate-100 text-slate-600",
+        title:
+          effectiveStatus === "EXPIRED"
+            ? "Reservation expired"
+            : "Reservation cancelled",
+        subtitle:
+          effectiveStatus === "EXPIRED"
+            ? "The payment window expired and this hold was released."
+            : "This reservation has been cancelled.",
+      };
+    }
+    return {
+      border: "border-slate-100",
+      iconBg: "bg-emerald-50 text-emerald-600",
+      title: "Payment confirmed",
+      subtitle: "Your payment has been processed successfully.",
+    };
+  })();
+
+  const complaintCanRespond =
+    complaint != null &&
+    (complaint.status === "WAITING_HOST_RESPONSE" ||
+      complaint.status === "OPEN");
+  const complaintDeadlineLabel = complaint?.hostResponseDeadline
+    ? (() => {
+        const ms = parseBackendInstant(complaint.hostResponseDeadline);
+        return Number.isFinite(ms)
+          ? new Date(ms).toLocaleString("en-US", {
+              month: "short",
+              day: "numeric",
+              hour: "numeric",
+              minute: "2-digit",
+            })
+          : null;
+      })()
+    : null;
 
   return (
     <div className="min-h-screen bg-[#fafaf9]">
@@ -445,7 +601,13 @@ export default function ManageReservationPage() {
               {formatCurrency(totalAmount, booking.currency)}
             </p>
             <p className="text-xs text-slate-400">
-              {paymentStatus === "pending" ? "Total due" : "Total paid"}
+              {paymentStatus === "pending"
+                ? "Total due"
+                : paymentStatus === "refunded"
+                  ? "Total refunded"
+                  : paymentStatus === "paid"
+                    ? "Total paid"
+                    : "Total"}
             </p>
           </div>
         </div>
@@ -455,18 +617,12 @@ export default function ManageReservationPage() {
             <ExpiredReservationState />
           ) : (
             <div
-              className={`rounded-2xl border bg-white p-6 shadow-sm ${
-                isPaymentPending ? "border-amber-100" : "border-slate-100"
-              }`}
+              className={`rounded-2xl border bg-white p-6 shadow-sm ${paymentSummaryMeta.border}`}
             >
               <div className="mb-4 flex items-start justify-between gap-4">
                 <div className="flex items-center gap-3">
                   <div
-                    className={`flex h-9 w-9 items-center justify-center rounded-xl ${
-                      isPaymentPending
-                        ? "bg-amber-50 text-amber-600"
-                        : "bg-emerald-50 text-emerald-600"
-                    }`}
+                    className={`flex h-9 w-9 items-center justify-center rounded-xl ${paymentSummaryMeta.iconBg}`}
                   >
                     <AlarmClock className="h-4 w-4" />
                   </div>
@@ -475,9 +631,7 @@ export default function ManageReservationPage() {
                       Payment status
                     </p>
                     <h2 className="font-display font-semibold text-slate-900">
-                      {isPaymentPending
-                        ? "Complete your payment"
-                        : "Payment confirmed"}
+                      {paymentSummaryMeta.title}
                     </h2>
                   </div>
                 </div>
@@ -487,9 +641,7 @@ export default function ManageReservationPage() {
               <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <p className="text-sm text-slate-600">
-                    {isPaymentPending
-                      ? "Complete payment to confirm this reservation."
-                      : "Your payment has been processed successfully."}
+                    {paymentSummaryMeta.subtitle}
                   </p>
                   {isPaymentPending && expiresTime ? (
                     <p className="mt-1 text-xs text-slate-400">
@@ -569,13 +721,21 @@ export default function ManageReservationPage() {
           </div>
 
           <div className="animate-fade-in-up-delay-1 rounded-2xl border border-slate-100 bg-white p-6 shadow-sm">
-            <div className="mb-5 flex items-center gap-3">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50">
-                <Users className="h-4 w-4 text-blue-500" />
+            <div className="mb-5 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50">
+                  <Users className="h-4 w-4 text-blue-500" />
+                </div>
+                <h2 className="font-display font-semibold text-slate-900">
+                  Guest information
+                </h2>
               </div>
-              <h2 className="font-display font-semibold text-slate-900">
-                Guest information
-              </h2>
+              <span className="text-xs font-medium text-slate-500">
+                {totalGuests} {totalGuests === 1 ? "guest" : "guests"}
+                {numPets > 0
+                  ? `, ${numPets} ${numPets === 1 ? "pet" : "pets"}`
+                  : ""}
+              </span>
             </div>
             <div className="mb-4 space-y-3">
               <div className="flex items-center justify-between rounded-xl bg-slate-50 px-4 py-3">
@@ -596,6 +756,24 @@ export default function ManageReservationPage() {
                   {booking.numChildren ?? 0}
                 </span>
               </div>
+              <div className="flex items-center justify-between rounded-xl bg-slate-50 px-4 py-3">
+                <div>
+                  <p className="text-sm font-medium text-slate-800">Infants</p>
+                  <p className="text-xs text-slate-400">Under 2</p>
+                </div>
+                <span className="font-semibold text-slate-900">
+                  {booking.numInfants ?? 0}
+                </span>
+              </div>
+              <div className="flex items-center justify-between rounded-xl bg-slate-50 px-4 py-3">
+                <div>
+                  <p className="text-sm font-medium text-slate-800">Pets</p>
+                  <p className="text-xs text-slate-400">Service or allowed pets</p>
+                </div>
+                <span className="font-semibold text-slate-900">
+                  {numPets}
+                </span>
+              </div>
             </div>
             <p className="text-xs text-slate-500">
               Online guest count updates are coming soon.
@@ -613,7 +791,7 @@ export default function ManageReservationPage() {
             </div>
             <div className="mb-4 flex items-center gap-4 rounded-xl bg-slate-50 p-4">
               <div className="flex h-8 w-12 items-center justify-center rounded-lg border border-slate-100 bg-white shadow-sm">
-                <span className="text-xs font-bold text-slate-700">ST</span>
+                <span className="text-xs font-bold text-slate-700">VN</span>
               </div>
               <div>
                 <p className="text-sm font-semibold text-slate-900">
@@ -688,7 +866,112 @@ export default function ManageReservationPage() {
             </div>
           </div>
 
-          {canCreateComplaint ? (
+          {complaint ? (
+            <div className="animate-fade-in-up-delay-3 rounded-2xl border border-amber-100 bg-white p-6 shadow-sm">
+              <div className="mb-4 flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-50">
+                    <AlertTriangle className="h-4 w-4 text-amber-600" />
+                  </div>
+                  <div>
+                    <h2 className="font-display font-semibold text-slate-900">
+                      Check-in complaint
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      {complaintTypes.find((t) => t.value === complaint.type)
+                        ?.label ?? complaint.type}
+                    </p>
+                  </div>
+                </div>
+                <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700">
+                  {complaint.status.replaceAll("_", " ")}
+                </span>
+              </div>
+
+              <div className="space-y-3 text-sm">
+                <div className="rounded-xl bg-slate-50 p-3">
+                  <p className="text-xs font-medium text-slate-500">
+                    Your description
+                  </p>
+                  <p className="mt-1 whitespace-pre-line text-slate-700">
+                    {complaint.description}
+                  </p>
+                </div>
+
+                {complaintDeadlineLabel ? (
+                  <p className="text-xs text-slate-500">
+                    Host response deadline: {complaintDeadlineLabel}
+                  </p>
+                ) : null}
+
+                {complaint.hostResponse ? (
+                  <div className="rounded-xl border border-slate-200 bg-white p-3">
+                    <p className="text-xs font-medium text-slate-500">
+                      Host response
+                    </p>
+                    <p className="mt-1 whitespace-pre-line text-slate-800">
+                      {complaint.hostResponse}
+                    </p>
+                  </div>
+                ) : null}
+
+                {complaint.adminNote || complaint.adminDecision ? (
+                  <div className="rounded-xl border border-sky-100 bg-sky-50 p-3">
+                    <p className="text-xs font-medium text-sky-700">
+                      Admin decision
+                      {complaint.adminDecision
+                        ? `: ${complaint.adminDecision.replaceAll("_", " ")}`
+                        : ""}
+                    </p>
+                    {complaint.adminNote ? (
+                      <p className="mt-1 text-slate-700">
+                        {complaint.adminNote}
+                      </p>
+                    ) : null}
+                    {typeof complaint.refundAmount === "number" &&
+                    complaint.refundAmount > 0 ? (
+                      <p className="mt-1 font-semibold text-emerald-700">
+                        Refund:{" "}
+                        {formatCurrency(
+                          complaint.refundAmount,
+                          booking.currency,
+                        )}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+
+              {complaintCanRespond ? (
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {complaint.hostResponse ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleAcceptHostResponse()}
+                      disabled={complaintActionFlight.pending}
+                      className="flex-1 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      Accept resolution
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => void handleEscalateComplaint()}
+                    disabled={complaintActionFlight.pending}
+                    className="flex-1 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm font-medium text-amber-800 transition hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    Escalate to admin
+                  </button>
+                </div>
+              ) : null}
+
+              {complaintMessage ? (
+                <p className="mt-3 text-sm font-medium text-slate-600">
+                  {complaintMessage}
+                </p>
+              ) : null}
+            </div>
+          ) : canCreateComplaint ? (
             <div className="animate-fade-in-up-delay-3 rounded-2xl border border-amber-100 bg-white p-6 shadow-sm">
               <div className="mb-4 flex items-center gap-3">
                 <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-50">
@@ -800,13 +1083,15 @@ export default function ManageReservationPage() {
                 type="button"
                 onClick={
                   booking.status === "PENDING_PAYMENT"
-                    ? () => void handleCancelPendingHold()
+                    ? () => setAbandonConfirmOpen(true)
                     : openCancellationModal
                 }
                 disabled={cancelFlight.pending}
-                className="w-full rounded-xl border border-red-200 py-2.5 text-sm font-medium text-red-600 transition-all hover:bg-red-50"
+                className="w-full rounded-xl border border-red-200 py-2.5 text-sm font-medium text-red-600 transition-all hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                Cancel this reservation
+                {cancelFlight.pending
+                  ? "Cancelling..."
+                  : "Cancel this reservation"}
               </button>
               {quoteError && !cancelOpen ? (
                 <p className="mt-3 rounded-xl border border-red-100 bg-red-50 p-3 text-sm font-medium text-red-700">
@@ -837,6 +1122,37 @@ export default function ManageReservationPage() {
           void handleCancelReservation(reason, quoteId)
         }
       />
+
+      <AlertDialog
+        open={abandonConfirmOpen}
+        onOpenChange={(open) => {
+          if (!cancelFlight.pending) setAbandonConfirmOpen(open);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Cancel this reservation?</AlertDialogTitle>
+            <AlertDialogDescription>
+              The dates held for you are released immediately and you
+              haven&apos;t been charged. This cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={cancelFlight.pending}>
+              Keep reservation
+            </AlertDialogCancel>
+            <AlertDialogAction
+              disabled={cancelFlight.pending}
+              onClick={(event) => {
+                event.preventDefault();
+                void handleCancelPendingHold();
+              }}
+            >
+              {cancelFlight.pending ? "Cancelling..." : "Cancel reservation"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

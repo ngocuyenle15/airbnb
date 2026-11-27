@@ -12,15 +12,23 @@ export const dynamic = "force-dynamic";
 
 const cookieOptions = {
   httpOnly: true,
-  sameSite: "strict" as const,
+  sameSite: "lax" as const,
   secure: process.env.NODE_ENV === "production",
   path: "/",
+};
+
+const noStoreHeaders = {
+  "Cache-Control": "no-store",
 };
 
 /** Rejects cross-site calls (logout CSRF); same-origin fetches always send Origin on POST/DELETE. */
 function isSameOrigin(request: NextRequest) {
   const origin = request.headers.get("origin");
-  if (!origin) return true;
+  if (!origin) {
+    const fetchSite = request.headers.get("sec-fetch-site");
+    if (!fetchSite) return true;
+    return fetchSite === "same-origin" || fetchSite === "none";
+  }
   try {
     // Compare hosts as the browser saw them: behind a reverse proxy nextUrl.origin can be the
     // internal address, which would reject every legitimate call.
@@ -38,10 +46,13 @@ export async function POST(request: NextRequest) {
   const secret = getSessionSecret();
   if (!secret) {
     // Gating is disabled without a secret; the client treats this as "nothing to do".
-    return new NextResponse(null, { status: 204 });
+    return new NextResponse(null, { status: 204, headers: noStoreHeaders });
   }
   if (!isSameOrigin(request)) {
-    return NextResponse.json({ error: "forbidden" }, { status: 403 });
+    return NextResponse.json(
+      { error: "forbidden" },
+      { status: 403, headers: noStoreHeaders },
+    );
   }
 
   const authorization = request.headers.get("authorization") ?? "";
@@ -52,9 +63,12 @@ export async function POST(request: NextRequest) {
   if (!verified) {
     const response = NextResponse.json(
       { error: "invalid token" },
-      { status: 401 },
+      { status: 401, headers: noStoreHeaders },
     );
-    response.cookies.delete(SESSION_COOKIE_NAME);
+    response.cookies.set(SESSION_COOKIE_NAME, "", {
+      ...cookieOptions,
+      maxAge: 0,
+    });
     return response;
   }
 
@@ -63,7 +77,10 @@ export async function POST(request: NextRequest) {
     { sub: verified.sub, roles: verified.roles, exp },
     secret,
   );
-  const response = new NextResponse(null, { status: 204 });
+  const response = new NextResponse(null, {
+    status: 204,
+    headers: noStoreHeaders,
+  });
   response.cookies.set(SESSION_COOKIE_NAME, value, {
     ...cookieOptions,
     maxAge: SESSION_COOKIE_MAX_AGE_SECONDS,
@@ -73,9 +90,15 @@ export async function POST(request: NextRequest) {
 
 export async function DELETE(request: NextRequest) {
   if (!isSameOrigin(request)) {
-    return NextResponse.json({ error: "forbidden" }, { status: 403 });
+    return NextResponse.json(
+      { error: "forbidden" },
+      { status: 403, headers: noStoreHeaders },
+    );
   }
-  const response = new NextResponse(null, { status: 204 });
+  const response = new NextResponse(null, {
+    status: 204,
+    headers: noStoreHeaders,
+  });
   response.cookies.set(SESSION_COOKIE_NAME, "", {
     ...cookieOptions,
     maxAge: 0,
