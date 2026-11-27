@@ -7,6 +7,10 @@ import { useSelector } from "react-redux";
 import { ChevronRight } from "lucide-react";
 import { listingAPI, unwrapApiData } from "@/api/endpoints/listing";
 import { useWishlistStore } from "@/hooks/useWishlistStore";
+import {
+  isFlakyImageHost,
+  resolveListingImageUrl,
+} from "@/lib/safe-image-url";
 import type { RootState } from "@/store";
 import { selectIsAuthenticated } from "@/features/auth/authSelectors";
 
@@ -28,6 +32,7 @@ const placeholderImage =
 
 export default function WishlistsPage() {
   const isAuthenticated = useSelector(selectIsAuthenticated);
+  const authStatus = useSelector((state: RootState) => state.auth.status);
   const token = useSelector((state: RootState) => state.auth.token);
 
   const { hydrateWishlist, collections, items, loading, error } =
@@ -38,24 +43,33 @@ export default function WishlistsPage() {
   const [pageLoading, setPageLoading] = useState(true);
 
   useEffect(() => {
+    if (authStatus !== "ready") return;
+    let cancelled = false;
+
     const run = async () => {
       if (!isAuthenticated || !token) {
-        setPageLoading(false);
+        if (!cancelled) setPageLoading(false);
         return;
       }
 
-      setPageLoading(true);
+      if (!cancelled) setPageLoading(true);
       await hydrateWishlist(token);
-      setPageLoading(false);
+      if (!cancelled) setPageLoading(false);
     };
 
     void run();
-  }, [hydrateWishlist, isAuthenticated, token]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authStatus, hydrateWishlist, isAuthenticated, token]);
 
   useEffect(() => {
+    let cancelled = false;
+
     const loadPreviews = async () => {
       if (!collections.length) {
-        setPreviewMap({});
+        if (!cancelled) setPreviewMap({});
         return;
       }
 
@@ -72,10 +86,11 @@ export default function WishlistsPage() {
                 const res = await listingAPI.getRoomById(item.listingId);
                 const listing = unwrapApiData(res.data);
 
-                const imageFromRoom =
+                const imageFromRoom = resolveListingImageUrl(
                   listing?.photos?.find((photo) => photo.isCover)?.photoUrl ||
-                  listing?.photos?.[0]?.photoUrl ||
-                  placeholderImage;
+                    listing?.photos?.[0]?.photoUrl,
+                  placeholderImage,
+                );
 
                 return {
                   listingId: item.listingId,
@@ -96,10 +111,16 @@ export default function WishlistsPage() {
         }),
       );
 
-      setPreviewMap(nextPreviewMap);
+      if (!cancelled) {
+        setPreviewMap(nextPreviewMap);
+      }
     };
 
     void loadPreviews();
+
+    return () => {
+      cancelled = true;
+    };
   }, [collections, items]);
 
   const collectionsWithPreview: CollectionWithPreview[] = useMemo(() => {
@@ -114,50 +135,50 @@ export default function WishlistsPage() {
     });
   }, [collections, items, previewMap]);
 
+  if (authStatus !== "ready" || pageLoading || loading) {
+    return (
+      <div className="mx-auto w-full max-w-7xl px-4 pb-10 sm:px-8">
+        <h1 className="text-4xl font-semibold tracking-tight text-neutral-900">
+          Wishlists
+        </h1>
+        <p className="mt-4 text-neutral-600">Loading collections...</p>
+      </div>
+    );
+  }
+
   if (!isAuthenticated) {
     return (
-      <main className="mx-auto w-full max-w-7xl px-4 pb-10 sm:px-8">
+      <div className="mx-auto w-full max-w-7xl px-4 pb-10 sm:px-8">
         <h1 className="text-4xl font-semibold tracking-tight text-neutral-900">
           Wishlists
         </h1>
         <p className="mt-4 text-neutral-600">
           Please log in to view your collection.
         </p>
-      </main>
-    );
-  }
-
-  if (pageLoading || loading) {
-    return (
-      <main className="mx-auto w-full max-w-7xl px-4 pb-10 sm:px-8">
-        <h1 className="text-4xl font-semibold tracking-tight text-neutral-900">
-          Wishlists
-        </h1>
-        <p className="mt-4 text-neutral-600">Loading collections...</p>
-      </main>
+      </div>
     );
   }
 
   if (error) {
     return (
-      <main className="mx-auto w-full max-w-7xl px-4 pb-10 sm:px-8">
+      <div className="mx-auto w-full max-w-7xl px-4 pb-10 sm:px-8">
         <h1 className="text-4xl font-semibold tracking-tight text-neutral-900">
           Wishlists
         </h1>
         <p className="mt-4 text-red-500">{error}</p>
-      </main>
+      </div>
     );
   }
 
   return (
-    <main className="mx-auto w-full max-w-7xl px-4 pb-10 sm:px-8">
+    <div className="mx-auto w-full max-w-7xl px-4 pb-10 sm:px-8">
       <h1 className="text-5xl font-semibold tracking-tight text-neutral-900">
         Wishlists
       </h1>
 
       {collectionsWithPreview.length === 0 ? (
         <div className="mt-10 rounded-2xl border border-neutral-200 bg-white p-8">
-          <p className="text-neutral-700">You dont't have any collections.</p>
+          <p className="text-neutral-700">You don&apos;t have any collections.</p>
         </div>
       ) : (
         <section className="mt-10 grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-3">
@@ -171,15 +192,20 @@ export default function WishlistsPage() {
                 <div className="grid grid-cols-2 grid-rows-2 gap-1 bg-neutral-100 p-1">
                   {[0, 1, 2, 3].map((idx) => {
                     const preview = collection.previews[idx];
+                    const previewSrc = resolveListingImageUrl(
+                      preview?.coverImageUrl,
+                      placeholderImage,
+                    );
                     return (
                       <div
                         key={idx}
                         className="relative aspect-square overflow-hidden rounded-2xl bg-neutral-200"
                       >
                         <Image
-                          src={preview?.coverImageUrl || placeholderImage}
+                          src={previewSrc}
                           alt={preview?.title || collection.name}
                           fill
+                          unoptimized={isFlakyImageHost(previewSrc)}
                           className="object-cover transition duration-300 group-hover:scale-105"
                           sizes="(max-width: 640px) 48vw, (max-width: 1024px) 32vw, 24vw"
                         />
@@ -204,6 +230,6 @@ export default function WishlistsPage() {
           ))}
         </section>
       )}
-    </main>
+    </div>
   );
 }

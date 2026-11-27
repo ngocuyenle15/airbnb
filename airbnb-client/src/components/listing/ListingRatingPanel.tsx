@@ -144,7 +144,9 @@ export function ListingRatingPanel({
               {hasRating ? formatRating(computedAverage) : "--"}
             </h2>
           </div>
-          <p className="mt-2 text-sm text-zinc-500">Guest favorite</p>
+          {totalReviews > 0 && computedAverage >= 4.8 ? (
+            <p className="mt-2 text-sm text-zinc-500">Guest favorite</p>
+          ) : null}
           <p className="text-sm text-zinc-400">
             Based on {totalReviews} review{totalReviews === 1 ? "" : "s"}
           </p>
@@ -250,7 +252,7 @@ export function ListingRatingPanel({
                   </span>
                 </div>
 
-                <p className="mt-3 text-sm leading-6 text-zinc-700 line-clamp-4">
+                <p className="mt-3 text-sm leading-6 text-zinc-700">
                   {rating.review}
                 </p>
 
@@ -282,15 +284,6 @@ export function ListingRatingPanel({
                     ))}
                   </div>
                 ) : null}
-
-                <details className="group mt-2">
-                  <summary className="cursor-pointer list-none text-sm font-medium text-[#222222] underline underline-offset-4">
-                    Show more
-                  </summary>
-                  <p className="mt-2 text-sm leading-6 text-zinc-700">
-                    {rating.review}
-                  </p>
-                </details>
               </article>
             );
           })}

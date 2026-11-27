@@ -1,7 +1,5 @@
 import type { ApiResponse } from "@/types/api.type";
 import type {
-  AdminComplaintDecision,
-  AdminComplaintsPageResponse,
   BookingAvailabilityCalendarResponse,
   BookingDetailResponse,
   BookingFilterType,
@@ -10,7 +8,6 @@ import type {
   CheckoutRequest,
   CheckoutResponse,
   ComplaintResponse,
-  ComplaintStatus,
   ComplaintType,
   GuestCancellationQuoteResponse,
   HostCancellationQuoteResponse,
@@ -30,6 +27,10 @@ const publicRequest = {
   _skipAuthRefresh: true,
 };
 
+const authConfig = (token: string | null) => ({
+  headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+});
+
 /**
  * 1 call -> tạo Booking + PaymentIntent.
  * Backend tạo booking PENDING_PAYMENT và trả URL VNPAY để client tiếp tục thanh toán.
@@ -39,15 +40,14 @@ export async function checkout(
   data: CheckoutRequest,
   idempotencyKey?: string,
 ): Promise<CheckoutResponse> {
+  const headers: Record<string, string> = {
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
+  };
   const res = await apiClient.post<CheckoutResponse>(
     `${prefix}/payments/checkout`,
     data,
-    {
-      headers: {
-        Authorization: `Bearer ${token}`,
-        ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
-      },
-    },
+    Object.keys(headers).length > 0 ? { headers } : undefined,
   );
   return res.data;
 }
@@ -63,7 +63,7 @@ export async function resumeBookingPayment(
   const res = await apiClient.post<CheckoutResponse>(
     `${prefix}/payments/bookings/${encodeURIComponent(bookingId)}/resume`,
     {},
-    { headers: { Authorization: `Bearer ${token}` } },
+    authConfig(token),
   );
   return res.data;
 }
@@ -85,8 +85,8 @@ export async function getPaymentStatus(
   paymentId: string,
 ): Promise<VnpayPaymentStatusResponse> {
   const res = await apiClient.get<VnpayPaymentStatusResponse>(
-    `${prefix}/payments/${paymentId}/status`,
-    { headers: { Authorization: `Bearer ${token}` } },
+    `${prefix}/payments/${encodeURIComponent(paymentId)}/status`,
+    authConfig(token),
   );
   return res.data;
 }
@@ -99,7 +99,7 @@ export async function getMyBookings(
     `${prefix}/bookings/me`,
     {
       params: { type },
-      headers: { Authorization: `Bearer ${token}` },
+      ...authConfig(token),
     },
   );
 
@@ -118,9 +118,7 @@ export async function getListingUnavailableDates(
     ApiResponse<BookingAvailabilityCalendarResponse>
   >(`${prefix}/bookings/availability/calendar`, {
     params: { listingId, ...params },
-    ...(token
-      ? { headers: { Authorization: `Bearer ${token}` } }
-      : publicRequest),
+    ...(token ? authConfig(token) : publicRequest),
   });
 
   return res.data;
@@ -131,10 +129,8 @@ export async function getBookingDetail(
   bookingId: string,
 ): Promise<ApiResponse<BookingDetailResponse>> {
   const res = await apiClient.get<ApiResponse<BookingDetailResponse>>(
-    `${prefix}/bookings/${bookingId}/detail`,
-    {
-      headers: { Authorization: `Bearer ${token}` },
-    },
+    `${prefix}/bookings/${encodeURIComponent(bookingId)}/detail`,
+    authConfig(token),
   );
 
   return res.data;
@@ -146,9 +142,9 @@ export async function cancelBooking(
   reason: string,
 ): Promise<ApiResponse<{ status: BookingStatus }>> {
   const res = await apiClient.post<ApiResponse<{ status: BookingStatus }>>(
-    `${prefix}/bookings/${bookingId}/cancel`,
+    `${prefix}/bookings/${encodeURIComponent(bookingId)}/cancel`,
     { reason },
-    { headers: { Authorization: `Bearer ${token}` } },
+    authConfig(token),
   );
 
   return res.data;
@@ -159,9 +155,9 @@ export async function requestCancellationQuote(
   bookingId: string,
 ): Promise<ApiResponse<GuestCancellationQuoteResponse>> {
   const res = await apiClient.post<ApiResponse<GuestCancellationQuoteResponse>>(
-    `${prefix}/bookings/${bookingId}/cancellation-quotes`,
+    `${prefix}/bookings/${encodeURIComponent(bookingId)}/cancellation-quotes`,
     {},
-    { headers: { Authorization: `Bearer ${token}` } },
+    authConfig(token),
   );
 
   return res.data;
@@ -174,9 +170,9 @@ export async function confirmCancellationQuote(
   reason: string,
 ): Promise<ApiResponse<{ status: BookingStatus }>> {
   const res = await apiClient.post<ApiResponse<{ status: BookingStatus }>>(
-    `${prefix}/bookings/${bookingId}/cancel/confirm`,
+    `${prefix}/bookings/${encodeURIComponent(bookingId)}/cancel/confirm`,
     { quoteId, reason },
-    { headers: { Authorization: `Bearer ${token}` } },
+    authConfig(token),
   );
 
   return res.data;
@@ -192,9 +188,9 @@ export async function createComplaint(
   },
 ): Promise<ApiResponse<ComplaintResponse>> {
   const res = await apiClient.post<ApiResponse<ComplaintResponse>>(
-    `${prefix}/bookings/${bookingId}/complaints`,
+    `${prefix}/bookings/${encodeURIComponent(bookingId)}/complaints`,
     data,
-    { headers: { Authorization: `Bearer ${token}` } },
+    authConfig(token),
   );
 
   return res.data;
@@ -205,9 +201,7 @@ export async function getMyComplaints(
 ): Promise<ApiResponse<ComplaintResponse[]>> {
   const res = await apiClient.get<ApiResponse<ComplaintResponse[]>>(
     `${prefix}/bookings/me/complaints`,
-    {
-      headers: { Authorization: `Bearer ${token}` },
-    },
+    authConfig(token),
   );
 
   return res.data;
@@ -218,9 +212,9 @@ export async function acceptComplaintHostResponse(
   complaintId: string,
 ): Promise<ApiResponse<ComplaintResponse>> {
   const res = await apiClient.post<ApiResponse<ComplaintResponse>>(
-    `${prefix}/bookings/complaints/${complaintId}/accept`,
+    `${prefix}/bookings/complaints/${encodeURIComponent(complaintId)}/accept`,
     {},
-    { headers: { Authorization: `Bearer ${token}` } },
+    authConfig(token),
   );
 
   return res.data;
@@ -231,9 +225,9 @@ export async function escalateComplaint(
   complaintId: string,
 ): Promise<ApiResponse<ComplaintResponse>> {
   const res = await apiClient.post<ApiResponse<ComplaintResponse>>(
-    `${prefix}/bookings/complaints/${complaintId}/escalate`,
+    `${prefix}/bookings/complaints/${encodeURIComponent(complaintId)}/escalate`,
     {},
-    { headers: { Authorization: `Bearer ${token}` } },
+    authConfig(token),
   );
 
   return res.data;
@@ -257,8 +251,8 @@ export async function getHostReservationsByListing(
 
   const query = params.toString();
   const res = await apiClient.get<ApiResponse<HostReservationResponse[]>>(
-    `${prefix}/bookings/host/listings/${listingId}/reservations${query ? `?${query}` : ""}`,
-    { headers: { Authorization: `Bearer ${token}` } },
+    `${prefix}/bookings/host/listings/${encodeURIComponent(listingId)}/reservations${query ? `?${query}` : ""}`,
+    authConfig(token),
   );
 
   return res.data;
@@ -290,7 +284,7 @@ export async function getHostReservations(
     `${prefix}/bookings/host/reservations?${params.toString()}`,
     {
       signal,
-      headers: { Authorization: `Bearer ${token}` },
+      ...authConfig(token),
     },
   );
 
@@ -302,8 +296,8 @@ export async function getHostReservationDetail(
   reservationId: string,
 ): Promise<ApiResponse<HostReservationDetailResponse>> {
   const res = await apiClient.get<ApiResponse<HostReservationDetailResponse>>(
-    `${prefix}/bookings/host/reservations/${reservationId}`,
-    { headers: { Authorization: `Bearer ${token}` } },
+    `${prefix}/bookings/host/reservations/${encodeURIComponent(reservationId)}`,
+    authConfig(token),
   );
 
   return res.data;
@@ -315,9 +309,9 @@ export async function updateHostReservationStatus(
   data: UpdateReservationStatusRequest,
 ): Promise<ApiResponse<HostReservationDetailResponse>> {
   const res = await apiClient.patch<ApiResponse<HostReservationDetailResponse>>(
-    `${prefix}/bookings/host/reservations/${reservationId}/status`,
+    `${prefix}/bookings/host/reservations/${encodeURIComponent(reservationId)}/status`,
     data,
-    { headers: { Authorization: `Bearer ${token}` } },
+    authConfig(token),
   );
 
   return res.data;
@@ -329,9 +323,9 @@ export async function requestHostCancellationQuote(
   reasonCode: HostCancellationReasonCode,
 ): Promise<ApiResponse<HostCancellationQuoteResponse>> {
   const res = await apiClient.post<ApiResponse<HostCancellationQuoteResponse>>(
-    `${prefix}/bookings/host/reservations/${reservationId}/cancellation-quotes`,
+    `${prefix}/bookings/host/reservations/${encodeURIComponent(reservationId)}/cancellation-quotes`,
     { reasonCode },
-    { headers: { Authorization: `Bearer ${token}` } },
+    authConfig(token),
   );
 
   return res.data;
@@ -344,9 +338,9 @@ export async function confirmHostCancellationQuote(
   reason: string,
 ): Promise<ApiResponse<HostReservationDetailResponse>> {
   const res = await apiClient.post<ApiResponse<HostReservationDetailResponse>>(
-    `${prefix}/bookings/host/reservations/${reservationId}/cancel/confirm`,
+    `${prefix}/bookings/host/reservations/${encodeURIComponent(reservationId)}/cancel/confirm`,
     { quoteId, reason },
-    { headers: { Authorization: `Bearer ${token}` } },
+    authConfig(token),
   );
 
   return res.data;
@@ -357,9 +351,7 @@ export async function getHostComplaints(
 ): Promise<ApiResponse<ComplaintResponse[]>> {
   const res = await apiClient.get<ApiResponse<ComplaintResponse[]>>(
     `${prefix}/bookings/host/complaints`,
-    {
-      headers: { Authorization: `Bearer ${token}` },
-    },
+    authConfig(token),
   );
 
   return res.data;
@@ -371,107 +363,9 @@ export async function respondToComplaint(
   response: string,
 ): Promise<ApiResponse<ComplaintResponse>> {
   const res = await apiClient.post<ApiResponse<ComplaintResponse>>(
-    `${prefix}/bookings/host/complaints/${complaintId}/respond`,
+    `${prefix}/bookings/host/complaints/${encodeURIComponent(complaintId)}/respond`,
     { response },
-    { headers: { Authorization: `Bearer ${token}` } },
-  );
-
-  return res.data;
-}
-
-export async function getAdminComplaints(
-  token: string | null,
-  status?: ComplaintStatus,
-  page = 0,
-  size = 25,
-): Promise<ApiResponse<AdminComplaintsPageResponse>> {
-  const res = await apiClient.get<ApiResponse<AdminComplaintsPageResponse>>(
-    `${prefix}/bookings/admin/complaints`,
-    {
-      params: { ...(status ? { status } : {}), page, size },
-      headers: { Authorization: `Bearer ${token}` },
-    },
-  );
-
-  return res.data;
-}
-
-export async function decideComplaint(
-  token: string | null,
-  complaintId: string,
-  data: {
-    decision: AdminComplaintDecision;
-    adminNote: string;
-    refundAmount?: number;
-  },
-): Promise<ApiResponse<ComplaintResponse>> {
-  const res = await apiClient.post<ApiResponse<ComplaintResponse>>(
-    `${prefix}/bookings/admin/complaints/${complaintId}/decision`,
-    data,
-    { headers: { Authorization: `Bearer ${token}` } },
-  );
-
-  return res.data;
-}
-
-export async function forceCancelBooking(
-  token: string | null,
-  bookingId: string,
-  data: {
-    reason: string;
-    adminNote: string;
-    refundAmount?: number;
-  },
-): Promise<ApiResponse<HostReservationDetailResponse>> {
-  const res = await apiClient.post<ApiResponse<HostReservationDetailResponse>>(
-    `${prefix}/bookings/admin/bookings/${bookingId}/force-cancel`,
-    data,
-    { headers: { Authorization: `Bearer ${token}` } },
-  );
-
-  return res.data;
-}
-
-export async function waiveHostPenalty(
-  token: string | null,
-  penaltyId: string,
-  reason: string,
-): Promise<ApiResponse<unknown>> {
-  const res = await apiClient.post<ApiResponse<unknown>>(
-    `${prefix}/bookings/admin/host-penalties/${penaltyId}/waive`,
-    { reason },
-    { headers: { Authorization: `Bearer ${token}` } },
-  );
-
-  return res.data;
-}
-
-export async function adminSuspendListing(
-  token: string | null,
-  listingId: string,
-  data: {
-    suspendedUntil?: string;
-    reason: string;
-  },
-): Promise<ApiResponse<void>> {
-  const res = await apiClient.post<ApiResponse<void>>(
-    `${prefix}/bookings/admin/listings/${listingId}/suspend`,
-    data,
-    { headers: { Authorization: `Bearer ${token}` } },
-  );
-
-  return res.data;
-}
-
-export async function adminUnsuspendListing(
-  token: string | null,
-  listingId: string,
-  reason: string,
-): Promise<ApiResponse<void>> {
-  const res = await apiClient.post<ApiResponse<void>>(
-    `${prefix}/bookings/admin/listings/${listingId}/unsuspend`,
-    { reason },
-    { headers: { Authorization: `Bearer ${token}` } },
+    authConfig(token),
   );
 
   return res.data;

@@ -43,6 +43,14 @@ import {
   toDatetimeLocalValue,
 } from "@/lib/backend-local-datetime";
 
+function listingStatusTone(status?: string | null) {
+  const normalized = status?.toUpperCase();
+  if (normalized === "SUSPENDED") return "danger";
+  if (normalized === "ACTIVE") return "success";
+  if (normalized === "DRAFT") return "warning";
+  return "neutral";
+}
+
 export function ListingSuspensionManagementModule() {
   const { token } = useAdminToken();
   const [items, setItems] = useState<AdminListingItemRecord[]>([]);
@@ -68,6 +76,9 @@ export function ListingSuspensionManagementModule() {
     let active = true;
     setLoading(true);
     setError(null);
+    setListingId("");
+    setReason("");
+    setSuspendedUntil("");
 
     listAdminListingItems(token, { page, size: pageSize })
       .then((response) => {
@@ -176,11 +187,19 @@ export function ListingSuspensionManagementModule() {
     try {
       await unsuspendAdminListing(token, selectedListing.id, reason.trim());
       setActionMessage("Listing unsuspended.");
-      setItems((current) =>
-        current.map((item) =>
-          item.id === selectedListing.id ? { ...item, status: "ACTIVE" } : item,
-        ),
-      );
+      try {
+        const refreshed = await listAdminListingItems(token, {
+          page,
+          size: pageSize,
+        });
+        const data = refreshed.data;
+        if (data) {
+          setPageData(data);
+          setItems(data.content ?? []);
+        }
+      } catch {
+        // Keep current list if refresh fails; status will sync on next load.
+      }
     } catch (err) {
       setActionMessage(getAdminErrorMessage(err, "Unsuspend listing failed."));
     } finally {
@@ -255,11 +274,7 @@ export function ListingSuspensionManagementModule() {
                             {item.city}, {item.country}
                           </p>
                         </div>
-                        <TextStatusPill
-                          tone={
-                            item.status === "SUSPENDED" ? "danger" : "success"
-                          }
-                        >
+                        <TextStatusPill tone={listingStatusTone(item.status)}>
                           {item.status}
                         </TextStatusPill>
                       </div>
@@ -339,11 +354,7 @@ export function ListingSuspensionManagementModule() {
                       </p>
                     </div>
                     <TextStatusPill
-                      tone={
-                        selectedListing.status === "SUSPENDED"
-                          ? "danger"
-                          : "success"
-                      }
+                      tone={listingStatusTone(selectedListing.status)}
                     >
                       {selectedListing.status}
                     </TextStatusPill>
@@ -427,7 +438,7 @@ export function ListingSuspensionManagementModule() {
       <AlertDialog
         open={confirmAction !== null}
         onOpenChange={(open) => {
-          if (!open) setConfirmAction(null);
+          if (!open && !actionPending) setConfirmAction(null);
         }}
       >
         <AlertDialogContent>
@@ -454,11 +465,17 @@ export function ListingSuspensionManagementModule() {
             <AlertDialogAction
               variant={confirmAction === "suspend" ? "destructive" : "default"}
               disabled={actionPending}
-              onClick={() => {
+              onClick={(event) => {
+                event.preventDefault();
                 const action = confirmAction;
-                void runAction(() =>
-                  action === "suspend" ? submitSuspend() : submitUnsuspend(),
-                );
+                void runAction(async () => {
+                  if (action === "suspend") {
+                    await submitSuspend();
+                  } else {
+                    await submitUnsuspend();
+                  }
+                  setConfirmAction(null);
+                });
               }}
             >
               {confirmAction === "suspend"

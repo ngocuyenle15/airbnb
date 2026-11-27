@@ -44,7 +44,7 @@ export async function listHostIncomeTransactions(
   hostId: string,
 ): Promise<HostIncomeTransaction[]> {
   const res = await apiClient.get(
-    `${prefix}/payments/transactions/host/${hostId}/income`,
+    `${prefix}/payments/transactions/host/${encodeURIComponent(hostId)}/income`,
     authConfig(token),
   );
 

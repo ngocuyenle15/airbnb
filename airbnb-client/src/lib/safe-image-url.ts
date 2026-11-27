@@ -21,6 +21,8 @@ const allowedImageHosts = new Set(
     .filter(Boolean),
 );
 
+const FLAKY_IMAGE_HOSTS = ["loremflickr.com", "picsum.photos"];
+
 export function toSafeImageUrl(raw: string | null | undefined): string | null {
   if (!raw) return null;
   try {
@@ -32,4 +34,45 @@ export function toSafeImageUrl(raw: string | null | undefined): string | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * Returns true for third-party placeholder hosts that are flaky behind Next's image optimizer
+ * and should be rendered with `unoptimized`.
+ */
+export function isFlakyImageHost(src: string): boolean {
+  try {
+    const hostname = new URL(src).hostname.replace(/^www\./, "").toLowerCase();
+    return FLAKY_IMAGE_HOSTS.some(
+      (domain) => hostname === domain || hostname.endsWith(`.${domain}`),
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Resolves a listing/card image URL to a value safe for `next/image`, falling back to a local
+ * asset when the URL is missing, invalid, or on a host not configured in `next.config.ts`.
+ */
+export function resolveListingImageUrl(
+  raw: string | null | undefined,
+  fallback = "/header/home.png",
+): string {
+  const trimmed = raw?.trim();
+  if (!trimmed) return fallback;
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
+    return trimmed;
+  }
+  const safe = toSafeImageUrl(trimmed);
+  if (safe) return safe;
+  if (isFlakyImageHost(trimmed)) {
+    try {
+      const url = new URL(trimmed);
+      if (url.protocol === "https:") return url.toString();
+    } catch {
+      return fallback;
+    }
+  }
+  return fallback;
 }

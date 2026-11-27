@@ -19,7 +19,10 @@ export const activityAPI = {
     listingId: string,
     payload: ActivityRequest,
   ): Promise<AxiosResponse<ActivityResponse>> => {
-    return apiClient.post(`${prefix}/listings/${listingId}/activity`, payload);
+    return apiClient.post(
+      `${prefix}/listings/${encodeURIComponent(listingId)}/activity`,
+      payload,
+    );
   },
 };
 

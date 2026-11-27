@@ -191,19 +191,16 @@ export const loginThunk = createAsyncThunk<
   unknown,
   LoginCredentials,
   { rejectValue: string }
->("auth/login", async (credentials, { rejectWithValue, dispatch }) => {
+>("auth/login", async (credentials, { rejectWithValue }) => {
   try {
     const response = await authAPI.login(credentials);
     const normalized = normalizeAuthResponse(response.data);
 
     // Login là thời điểm session frontend mới bắt đầu. Persist token trước khi
-    // gọi /me giúp provider/interceptor khác nhìn thấy token ngay lập tức.
+    // trả về giúp provider/interceptor nhìn thấy token ngay lập tức; AuthInitializer
+    // chịu trách nhiệm gọi fetchMeThunk khi token trong Redux thay đổi.
     if (normalized.token || normalized.user) {
       saveAuthToStorage(normalized);
-    }
-
-    if (normalized.token) {
-      dispatch(fetchMeThunk(normalized.token));
     }
 
     return response.data;
@@ -219,6 +216,12 @@ export const registerThunk = createAsyncThunk<
 >("auth/register", async (userData, { rejectWithValue }) => {
   try {
     const response = await authAPI.register(userData);
+    const normalized = normalizeAuthResponse(response.data);
+
+    if (normalized.token || normalized.user) {
+      saveAuthToStorage(normalized);
+    }
+
     return response.data;
   } catch (error: unknown) {
     return rejectWithValue(getErrorMessage(error, "Đăng ký thất bại"));
@@ -229,18 +232,16 @@ export const refreshThunk = createAsyncThunk<
   unknown,
   void,
   { rejectValue: string }
->("auth/refresh", async (_, { rejectWithValue, dispatch }) => {
+>("auth/refresh", async (_, { rejectWithValue }) => {
   try {
     // S5: same single-flight refresh as the 401 interceptor; never call /refresh directly.
     // refreshThunk thủ công dùng cho các flow rõ ràng bên ngoài interceptor
-    // (ví dụ sau khi đổi role).
+    // (ví dụ sau khi đổi role). AuthInitializer sẽ gọi fetchMeThunk khi token mới được sync.
     const token = await refreshAccessTokenOnce();
     if (!token) {
       return rejectWithValue("Refresh token thất bại");
     }
 
-    // Hữu ích sau các flow có thể đổi profile/role.
-    dispatch(fetchMeThunk(token));
     return { access_token: token };
   } catch (error: unknown) {
     return rejectWithValue(getErrorMessage(error, "Refresh token thất bại"));
@@ -392,6 +393,7 @@ const authSlice = createSlice({
 
         state.loading = false;
         state.error = null;
+        state.status = "ready";
         state.registerSuccessMessage =
           normalized.message || "Đăng ký thành công";
 
@@ -503,7 +505,7 @@ export const logoutThunk = createAsyncThunk(
     // S3: an explicit logout also removes the user's private trip notes from this browser.
     purgeUserScopedStorage({ includeTripNotes: true });
     // Drop the server-side gating cookie so /admin and /host are no longer served.
-    void clearServerSession();
+    await clearServerSession();
     const { useWishlistStore } = await import("@/hooks/useWishlistStore");
     useWishlistStore.getState().reset();
     try {

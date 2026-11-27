@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useSelector } from "react-redux";
 import {
   getPaymentStatus,
@@ -12,10 +12,11 @@ import type { RootState } from "@/store";
 
 const MAX_POLL_ATTEMPTS = 15;
 
-export default function PaymentResultPage() {
+function PaymentResultContent() {
   const params = useSearchParams();
   const router = useRouter();
   const token = useSelector((state: RootState) => state.auth.token);
+  const authStatus = useSelector((state: RootState) => state.auth.status);
   const paymentId = params.get("paymentId");
   const [payment, setPayment] = useState<VnpayPaymentStatusResponse | null>(
     null,
@@ -25,6 +26,10 @@ export default function PaymentResultPage() {
   useEffect(() => {
     if (!paymentId) {
       setError("Thiếu mã thanh toán. Không thể kiểm tra giao dịch.");
+      return;
+    }
+
+    if (authStatus !== "ready") {
       return;
     }
 
@@ -68,7 +73,7 @@ export default function PaymentResultPage() {
       cancelled = true;
       if (timeoutId !== undefined) window.clearTimeout(timeoutId);
     };
-  }, [paymentId, token]);
+  }, [authStatus, paymentId, token]);
 
   const paid = payment?.status === "PAID";
   const failed =
@@ -91,7 +96,7 @@ export default function PaymentResultPage() {
         : "Vui lòng chờ trong khi hệ thống nhận xác nhận từ VNPAY.");
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-zinc-50 p-6">
+    <div className="flex min-h-screen items-center justify-center bg-zinc-50 p-6">
       <section className="w-full max-w-lg rounded-3xl bg-white p-8 text-center shadow-sm">
         <h1 className="text-2xl font-semibold">{title}</h1>
         <p className="mt-3 text-sm text-zinc-600">{description}</p>
@@ -108,6 +113,25 @@ export default function PaymentResultPage() {
           {paid ? "Xem chuyến đi" : "Về trang chủ"}
         </button>
       </section>
-    </main>
+    </div>
+  );
+}
+
+export default function PaymentResultPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-screen items-center justify-center bg-zinc-50 p-6">
+          <section className="w-full max-w-lg rounded-3xl bg-white p-8 text-center shadow-sm">
+            <h1 className="text-2xl font-semibold">Đang xác nhận thanh toán</h1>
+            <p className="mt-3 text-sm text-zinc-600">
+              Vui lòng chờ trong giây lát...
+            </p>
+          </section>
+        </div>
+      }
+    >
+      <PaymentResultContent />
+    </Suspense>
   );
 }

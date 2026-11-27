@@ -55,7 +55,13 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   // Pages only. Prefetches are NOT excluded: a prefetch of /admin must be gated too.
+  // /admin and /host are listed explicitly so a path ending in a static extension
+  // can never bypass the server-side gate.
   matcher: [
+    "/admin",
+    "/admin/:path*",
+    "/host",
+    "/host/:path*",
     "/((?!api/|_next/static|_next/image|favicon.ico|icon.png|apple-icon.png|header/|.*\\.(?:png|jpg|jpeg|gif|svg|webp|ico|txt|xml)$).*)",
   ],
 };

@@ -324,7 +324,6 @@ export default function NewListingPage() {
       return (
         basePrice > 0 &&
         !!form.checkInStartTime &&
-        !!form.checkInEndTime &&
         !!form.checkOutTime &&
         hasValidCheckInWindow(form)
       );
@@ -859,9 +858,11 @@ export default function NewListingPage() {
                         accept={PHOTO_ACCEPT}
                         multiple
                         disabled={uploading}
-                        onChange={(event) =>
-                          void handleUploadPhotos(event.target.files)
-                        }
+                        onChange={(event) => {
+                          const files = event.target.files;
+                          void handleUploadPhotos(files);
+                          event.target.value = "";
+                        }}
                         className="hidden"
                       />
                     </label>

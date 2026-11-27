@@ -54,6 +54,10 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useResumePayment } from "@/hooks/useResumePayment";
 import { useSingleFlight } from "@/hooks/useSingleFlight";
+import {
+  isFlakyImageHost,
+  resolveListingImageUrl,
+} from "@/lib/safe-image-url";
 import { formatDate, getNights } from "@/lib/utils";
 import type { RootState } from "@/store";
 import { extractApiErrorMessage } from "@/types/api.type";
@@ -224,6 +228,7 @@ function RuleItem({ label, value }: { label: string; value: string }) {
 export default function BookingDetailPage() {
   const params = useParams<{ bookingId: string }>();
   const token = useSelector((state: RootState) => state.auth.token);
+  const authStatus = useSelector((state: RootState) => state.auth.status);
   // B1: resume this booking's own payment; going through /checkout would create a new booking.
   const {
     resume: handlePayNow,
@@ -247,6 +252,7 @@ export default function BookingDetailPage() {
   const [abandonConfirmOpen, setAbandonConfirmOpen] = useState(false);
 
   useEffect(() => {
+    if (authStatus !== "ready") return;
     let cancelled = false;
 
     async function fetchDetail() {
@@ -283,7 +289,7 @@ export default function BookingDetailPage() {
     return () => {
       cancelled = true;
     };
-  }, [params.bookingId, token]);
+  }, [authStatus, params.bookingId, token]);
 
   const isPaymentPending = booking?.status === "PENDING_PAYMENT";
   const countdown = usePaymentCountdown(
@@ -310,7 +316,7 @@ export default function BookingDetailPage() {
   const images = useMemo(() => {
     const urls =
       booking?.listing?.photos
-        ?.map((photo) => photo.photoUrl)
+        ?.map((photo) => resolveListingImageUrl(photo.photoUrl, fallbackImage))
         .filter((url): url is string => !!url) ?? [];
     return urls.length > 0 ? urls : [fallbackImage];
   }, [booking]);
@@ -326,7 +332,7 @@ export default function BookingDetailPage() {
   if (error || !booking) {
     return (
       <div className="min-h-screen bg-[#fafaf9]">
-        <main className="mx-auto max-w-3xl px-4 py-12">
+        <div className="mx-auto max-w-3xl px-4 py-12">
           <div className="rounded-2xl border border-slate-100 bg-white p-8 text-center shadow-sm">
             <h1 className="font-display text-2xl font-semibold text-slate-900">
               Booking not found
@@ -342,7 +348,7 @@ export default function BookingDetailPage() {
               Back to trips
             </Link>
           </div>
-        </main>
+        </div>
       </div>
     );
   }
@@ -368,8 +374,11 @@ export default function BookingDetailPage() {
     "Before host check-out time",
   );
   const amenities = listing?.amenities ?? [];
-  const rating = Number(booking.reviewSummary?.averageRating ?? 4.8).toFixed(2);
+  const rawRating = Number(booking.reviewSummary?.averageRating);
   const reviewCount = booking.reviewSummary?.reviewCount ?? 0;
+  const hasRating =
+    Number.isFinite(rawRating) && rawRating > 0 && reviewCount > 0;
+  const rating = hasRating ? rawRating.toFixed(2) : null;
   const paymentStatus = mapPaymentStatus(booking);
   const guestBreakdown = [
     { label: "Adults", value: booking.numAdults ?? 0 },
@@ -476,7 +485,7 @@ export default function BookingDetailPage() {
 
   return (
     <div className="min-h-screen bg-[#fafaf9]">
-      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+      <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
         <div className="mb-6 animate-fade-in-up">
           <Link
             href="/trips"
@@ -497,14 +506,18 @@ export default function BookingDetailPage() {
               <div className="flex flex-wrap items-center gap-2 text-slate-500">
                 <MapPin className="h-4 w-4 text-rose-400" />
                 <span>{address || "Address not available"}</span>
-                <span className="text-slate-300">-</span>
-                <div className="flex items-center gap-1">
-                  <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
-                  <span>{rating}</span>
-                  <span className="text-slate-400">
-                    ({reviewCount} reviews)
-                  </span>
-                </div>
+                {rating ? (
+                  <>
+                    <span className="text-slate-300">-</span>
+                    <div className="flex items-center gap-1">
+                      <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                      <span>{rating}</span>
+                      <span className="text-slate-400">
+                        ({reviewCount} review{reviewCount === 1 ? "" : "s"})
+                      </span>
+                    </div>
+                  </>
+                ) : null}
               </div>
             </div>
 
@@ -563,36 +576,46 @@ export default function BookingDetailPage() {
               src={images[0]}
               alt={listing?.title ?? "Property photo"}
               fill
+              unoptimized={isFlakyImageHost(images[0])}
               className="object-cover transition-transform duration-300 group-hover:scale-105"
               sizes="50vw"
               priority
             />
             <div className="absolute inset-0 bg-black/0 transition-colors group-hover:bg-black/10" />
           </button>
-          {images.slice(1, 5).map((image, index) => (
-            <button
-              type="button"
-              key={image}
-              className="group relative cursor-pointer overflow-hidden"
-              onClick={() => openGallery(index + 1)}
-            >
-              <Image
-                src={image}
-                alt={`${listing?.title ?? "Property"} ${index + 2}`}
-                fill
-                className="object-cover transition-transform duration-300 group-hover:scale-105"
-                sizes="25vw"
-              />
-              <div className="absolute inset-0 bg-black/0 transition-colors group-hover:bg-black/10" />
-              {index === 3 && images.length > 5 ? (
-                <div className="absolute inset-0 flex items-center justify-center bg-black/40">
-                  <span className="flex items-center gap-1.5 font-semibold text-white">
-                    <Grid3X3 className="h-4 w-4" />+{images.length - 4} more
-                  </span>
-                </div>
-              ) : null}
-            </button>
-          ))}
+          {(() => {
+            const seen = new Map<string, number>();
+            return images.slice(1, 5).map((image, index) => {
+              const count = (seen.get(image) ?? 0) + 1;
+              seen.set(image, count);
+              const itemKey = count === 1 ? image : `${image}#${count}`;
+              return (
+                <button
+                  type="button"
+                  key={itemKey}
+                  className="group relative cursor-pointer overflow-hidden"
+                  onClick={() => openGallery(index + 1)}
+                >
+                  <Image
+                    src={image}
+                    alt={`${listing?.title ?? "Property"} ${index + 2}`}
+                    fill
+                    unoptimized={isFlakyImageHost(image)}
+                    className="object-cover transition-transform duration-300 group-hover:scale-105"
+                    sizes="25vw"
+                  />
+                  <div className="absolute inset-0 bg-black/0 transition-colors group-hover:bg-black/10" />
+                  {index === 3 && images.length > 5 ? (
+                    <div className="absolute inset-0 flex items-center justify-center bg-black/40">
+                      <span className="flex items-center gap-1.5 font-semibold text-white">
+                        <Grid3X3 className="h-4 w-4" />+{images.length - 4} more
+                      </span>
+                    </div>
+                  ) : null}
+                </button>
+              );
+            });
+          })()}
         </div>
 
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-3">
@@ -959,7 +982,7 @@ export default function BookingDetailPage() {
             </div>
           </div>
         </div>
-      </main>
+      </div>
 
       <GalleryModal
         images={images}

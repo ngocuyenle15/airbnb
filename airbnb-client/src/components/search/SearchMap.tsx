@@ -5,6 +5,10 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ListingResponse } from "@/api/endpoints/listing";
 import { formatPrice } from "@/contants";
+import {
+  isFlakyImageHost,
+  resolveListingImageUrl,
+} from "@/lib/safe-image-url";
 
 declare global {
   interface Window {
@@ -163,11 +167,10 @@ function loadGoogleMaps() {
 }
 
 function resolveCoverImage(listing: ListingResponse) {
-  return (
+  const raw =
     listing.photos?.find((photo) => photo.isCover)?.photoUrl ??
-    listing.photos?.[0]?.photoUrl ??
-    fallbackImage
-  );
+    listing.photos?.[0]?.photoUrl;
+  return resolveListingImageUrl(raw, fallbackImage);
 }
 
 function createPriceOverlay({
@@ -361,7 +364,9 @@ export default function SearchMap({ destination, listings }: SearchMapProps) {
           map.setZoom(16);
         }
       })
-      .catch(() => setLoadFailed(true));
+      .catch(() => {
+        if (!cancelled) setLoadFailed(true);
+      });
 
     return () => {
       cancelled = true;
@@ -383,9 +388,8 @@ export default function SearchMap({ destination, listings }: SearchMapProps) {
           loading="lazy"
           referrerPolicy="no-referrer-when-downgrade"
         />
-        <div className="absolute left-4 top-4 rounded-lg bg-white px-4 py-3 text-sm font-semibold text-neutral-800 shadow-md">
-          Add <span className="font-bold">NEXT_PUBLIC_GOOGLE_MAPS_API_KEY</span>{" "}
-          to show price pins.
+        <div className="absolute left-4 top-4 rounded-lg bg-white px-4 py-3 text-sm font-medium text-neutral-700 shadow-md">
+          Interactive price pins are currently unavailable.
         </div>
       </div>
     );
@@ -404,6 +408,9 @@ export default function SearchMap({ destination, listings }: SearchMapProps) {
                   src={resolveCoverImage(selectedListing)}
                   alt={selectedListing.title}
                   fill
+                  unoptimized={isFlakyImageHost(
+                    resolveCoverImage(selectedListing),
+                  )}
                   className="object-cover"
                   sizes="124px"
                 />

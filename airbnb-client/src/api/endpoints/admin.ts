@@ -324,7 +324,7 @@ export async function getAdminReservationDetail(
 ): Promise<ApiResponse<AdminReservationDetail>> {
   return unwrap(
     await apiClient.get(
-      `${prefix}/bookings/admin/reservations/${bookingId}`,
+      `${prefix}/bookings/admin/reservations/${encodeURIComponent(bookingId)}`,
       authConfig(token),
     ),
   );
@@ -341,7 +341,7 @@ export async function forceCancelAdminBooking(
 ): Promise<ApiResponse<unknown>> {
   return unwrap(
     await apiClient.post(
-      `${prefix}/bookings/admin/bookings/${bookingId}/force-cancel`,
+      `${prefix}/bookings/admin/bookings/${encodeURIComponent(bookingId)}/force-cancel`,
       data,
       authConfig(token),
     ),
@@ -393,7 +393,7 @@ export async function markAdminHostPayableSettled(
 ): Promise<ApiResponse<AdminHostPayable>> {
   return unwrap(
     await apiClient.post(
-      `${prefix}/payments/admin/host-payables/${payoutId}/mark-settled`,
+      `${prefix}/payments/admin/host-payables/${encodeURIComponent(payoutId)}/mark-settled`,
       data,
       authConfig(token),
     ),
@@ -425,7 +425,7 @@ export async function decideAdminComplaint(
 ): Promise<ApiResponse<ComplaintResponse>> {
   return unwrap(
     await apiClient.post(
-      `${prefix}/bookings/admin/complaints/${complaintId}/decision`,
+      `${prefix}/bookings/admin/complaints/${encodeURIComponent(complaintId)}/decision`,
       data,
       authConfig(token),
     ),
@@ -450,7 +450,7 @@ export async function waiveAdminHostPenalty(
 ): Promise<ApiResponse<unknown>> {
   return unwrap(
     await apiClient.post(
-      `${prefix}/bookings/admin/host-penalties/${penaltyId}/waive`,
+      `${prefix}/bookings/admin/host-penalties/${encodeURIComponent(penaltyId)}/waive`,
       { reason },
       authConfig(token),
     ),
@@ -528,7 +528,7 @@ export async function blockAdminUser(
 ): Promise<ApiResponse<void>> {
   return unwrap(
     await apiClient.put(
-      `${prefix}/users/admin/users/${keycloakUserId}/block`,
+      `${prefix}/users/admin/users/${encodeURIComponent(keycloakUserId)}/block`,
       undefined,
       authConfig(token),
     ),
@@ -541,7 +541,7 @@ export async function unblockAdminUser(
 ): Promise<ApiResponse<void>> {
   return unwrap(
     await apiClient.put(
-      `${prefix}/users/admin/users/${keycloakUserId}/unblock`,
+      `${prefix}/users/admin/users/${encodeURIComponent(keycloakUserId)}/unblock`,
       undefined,
       authConfig(token),
     ),
@@ -555,7 +555,7 @@ export async function suspendAdminListing(
 ): Promise<ApiResponse<void>> {
   return unwrap(
     await apiClient.post(
-      `${prefix}/bookings/admin/listings/${listingId}/suspend`,
+      `${prefix}/bookings/admin/listings/${encodeURIComponent(listingId)}/suspend`,
       data,
       authConfig(token),
     ),
@@ -569,7 +569,7 @@ export async function unsuspendAdminListing(
 ): Promise<ApiResponse<void>> {
   return unwrap(
     await apiClient.post(
-      `${prefix}/bookings/admin/listings/${listingId}/unsuspend`,
+      `${prefix}/bookings/admin/listings/${encodeURIComponent(listingId)}/unsuspend`,
       { reason },
       authConfig(token),
     ),

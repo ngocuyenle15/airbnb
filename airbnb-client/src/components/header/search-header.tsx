@@ -24,6 +24,7 @@ import {
   selectIsAuthenticated,
 } from "@/features/auth/authSelectors";
 import { hasRealmRole } from "@/lib/jwt";
+import { toSafeImageUrl } from "@/lib/safe-image-url";
 import {
   applySearchFilters,
   DIALOG_AMENITY_LABELS,
@@ -621,10 +622,18 @@ function FilterDialog({
  */
 function SearchHeader() {
   const user = useSelector(selectCurrentUser);
-  const isAuthenticated = useSelector(selectIsAuthenticated);
-  const token = useSelector((state: RootState) => state.auth.token);
+  const rawIsAuthenticated = useSelector(selectIsAuthenticated);
+  const rawToken = useSelector((state: RootState) => state.auth.token);
+  const [mounted, setMounted] = useState(false);
 
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  const token = mounted ? rawToken : null;
+  const isAuthenticated = mounted && rawIsAuthenticated;
   const isHost = useMemo(() => !!token && hasRealmRole(token, "HOST"), [token]);
+  const safeAvatarUrl = mounted ? toSafeImageUrl(user?.avatarUrl) : null;
 
   const pathname = usePathname();
 
@@ -692,6 +701,7 @@ function SearchHeader() {
 
           {/* Nav items — hiển thị khi expanded */}
           <nav
+            inert={!showFullSearch ? true : undefined}
             className={cn(
               "hidden md:flex items-center gap-3 font-medium transition-all duration-300 absolute left-1/2 -translate-x-1/2",
               showFullSearch
@@ -758,9 +768,9 @@ function SearchHeader() {
               </Link>
             )}
 
-            {isAuthenticated && user?.avatarUrl ? (
+            {isAuthenticated && safeAvatarUrl ? (
               <Image
-                src={user.avatarUrl}
+                src={safeAvatarUrl}
                 alt="avatar"
                 width={32}
                 height={32}
@@ -778,6 +788,7 @@ function SearchHeader() {
 
         {/* Expanded Search Bar */}
         <div
+          inert={!showFullSearch ? true : undefined}
           className={cn(
             "transition-all duration-300 overflow-visible",
             showFullSearch
@@ -785,7 +796,10 @@ function SearchHeader() {
               : "opacity-0 pointer-events-none h-0 mt-0",
           )}
         >
-          <SearchBar className="mt-0" />
+          <SearchBar
+            className="mt-0"
+            onSearch={() => setSearchExpanded(false)}
+          />
         </div>
       </header>
     </>

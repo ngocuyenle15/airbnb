@@ -150,12 +150,16 @@ export const authStorage = {
   setUser: (user: StoredAuthUser | null | undefined) => {
     if (!isBrowser()) return;
 
-    if (user) {
-      localStorage.setItem(AUTH_USER_KEY, JSON.stringify(user));
-      return;
-    }
+    try {
+      if (user) {
+        localStorage.setItem(AUTH_USER_KEY, JSON.stringify(user));
+        return;
+      }
 
-    localStorage.removeItem(AUTH_USER_KEY);
+      localStorage.removeItem(AUTH_USER_KEY);
+    } catch {
+      // storage may be unavailable (private mode or quota exceeded)
+    }
   },
 
   saveAuth: ({
@@ -184,7 +188,11 @@ export const authStorage = {
     // expire cookie. Nếu logout cần invalidate refresh token phía server, hãy
     // gọi API đó trước khi clear UI state local.
     accessTokenInMemory = null;
-    localStorage.removeItem(AUTH_USER_KEY);
+    try {
+      localStorage.removeItem(AUTH_USER_KEY);
+    } catch {
+      // storage may be unavailable (private mode)
+    }
     purgeUserScopedStorage();
   },
 };

@@ -345,7 +345,21 @@ export const listingAPI = {
   getRoomById: (
     id: string,
   ): Promise<AxiosResponse<ApiResponse<ListingResponse>>> => {
-    return apiClient.get(`${prefix}/listings/${id}`, publicRequest);
+    return apiClient.get(
+      `${prefix}/listings/${encodeURIComponent(id)}`,
+      publicRequest,
+    );
+  },
+
+  /** Authenticated variant for the host/admin editor so DRAFT/INACTIVE/SUSPENDED listings load. */
+  getHostListingById: (
+    token: string,
+    id: string,
+  ): Promise<AxiosResponse<ApiResponse<ListingResponse>>> => {
+    return apiClient.get(
+      `${prefix}/listings/${encodeURIComponent(id)}`,
+      withAuth(token),
+    );
   },
 
   getAllListings: (): Promise<
@@ -396,10 +410,13 @@ export const listingAPI = {
       pets?: number;
     },
   ): Promise<AxiosResponse<any>> => {
-    return apiClient.get(`${prefix}/listings/${id}/detail`, {
-      params,
-      ...publicRequest,
-    });
+    return apiClient.get(
+      `${prefix}/listings/${encodeURIComponent(id)}/detail`,
+      {
+        params,
+        ...publicRequest,
+      },
+    );
   },
 
   getListingsByHost: (
@@ -415,9 +432,12 @@ export const listingAPI = {
       PageResponse<ListingItemResponse> | ApiResponse<ListingResponse[]>
     >
   > => {
-    return apiClient.get(`${prefix}/listings/host/${hostId}/paginated`, {
-      params,
-    });
+    return apiClient.get(
+      `${prefix}/listings/host/${encodeURIComponent(hostId)}/paginated`,
+      {
+        params,
+      },
+    );
   },
 
   createListing: (
@@ -433,7 +453,7 @@ export const listingAPI = {
     payload: Partial<ListingMutationPayload>,
   ): Promise<AxiosResponse<ApiResponse<ListingResponse>>> => {
     return apiClient.put(
-      `${prefix}/listings/${listingId}`,
+      `${prefix}/listings/${encodeURIComponent(listingId)}`,
       payload,
       withAuth(token),
     );
@@ -443,7 +463,10 @@ export const listingAPI = {
     token: string | null,
     listingId: string,
   ): Promise<AxiosResponse<ApiResponse<null>>> => {
-    return apiClient.delete(`${prefix}/listings/${listingId}`, withAuth(token));
+    return apiClient.delete(
+      `${prefix}/listings/${encodeURIComponent(listingId)}`,
+      withAuth(token),
+    );
   },
 
   activateListing: (
@@ -451,7 +474,7 @@ export const listingAPI = {
     listingId: string,
   ): Promise<AxiosResponse<ApiResponse<null>>> => {
     return apiClient.patch(
-      `${prefix}/listings/${listingId}/activate`,
+      `${prefix}/listings/${encodeURIComponent(listingId)}/activate`,
       {},
       withAuth(token),
     );
@@ -462,7 +485,7 @@ export const listingAPI = {
     listingId: string,
   ): Promise<AxiosResponse<ApiResponse<null>>> => {
     return apiClient.patch(
-      `${prefix}/listings/${listingId}/deactivate`,
+      `${prefix}/listings/${encodeURIComponent(listingId)}/deactivate`,
       {},
       withAuth(token),
     );
@@ -474,7 +497,7 @@ export const listingAPI = {
     payload: ListingPricingPayload,
   ): Promise<AxiosResponse<ApiResponse<ListingPricingResponse>>> => {
     return apiClient.post(
-      `${prefix}/listings/${listingId}/pricing`,
+      `${prefix}/listings/${encodeURIComponent(listingId)}/pricing`,
       payload,
       withAuth(token),
     );
@@ -486,7 +509,7 @@ export const listingAPI = {
     payload: ListingPhotoPayload,
   ): Promise<AxiosResponse<ApiResponse<ListingPhotoResponse>>> => {
     return apiClient.post(
-      `${prefix}/listings/${listingId}/photos`,
+      `${prefix}/listings/${encodeURIComponent(listingId)}/photos`,
       payload,
       withAuth(token),
     );
@@ -498,7 +521,7 @@ export const listingAPI = {
     photoId: string,
   ): Promise<AxiosResponse<ApiResponse<null>>> => {
     return apiClient.delete(
-      `${prefix}/listings/${listingId}/photos/${photoId}`,
+      `${prefix}/listings/${encodeURIComponent(listingId)}/photos/${encodeURIComponent(photoId)}`,
       withAuth(token),
     );
   },
@@ -509,7 +532,7 @@ export const listingAPI = {
     photoId: string,
   ): Promise<AxiosResponse<ApiResponse<ListingPhotoResponse>>> => {
     return apiClient.patch(
-      `${prefix}/listings/${listingId}/photos/${photoId}/set-cover`,
+      `${prefix}/listings/${encodeURIComponent(listingId)}/photos/${encodeURIComponent(photoId)}/set-cover`,
       {},
       withAuth(token),
     );
@@ -521,7 +544,7 @@ export const listingAPI = {
     payload: HouseRulesPayload,
   ): Promise<AxiosResponse<ApiResponse<HouseRulesResponse>>> => {
     return apiClient.post(
-      `${prefix}/listings/${listingId}/house-rules`,
+      `${prefix}/listings/${encodeURIComponent(listingId)}/house-rules`,
       payload,
       withAuth(token),
     );
@@ -537,7 +560,7 @@ export const listingAPI = {
     listingId: string,
   ): Promise<AxiosResponse<ApiResponse<ListingAccessInfoResponse>>> => {
     return apiClient.get(
-      `${prefix}/listings/${listingId}/access-info`,
+      `${prefix}/listings/${encodeURIComponent(listingId)}/access-info`,
       withAuth(token),
     );
   },
@@ -548,7 +571,7 @@ export const listingAPI = {
     payload: ListingAccessInfoPayload,
   ): Promise<AxiosResponse<ApiResponse<ListingAccessInfoResponse>>> => {
     return apiClient.post(
-      `${prefix}/listings/${listingId}/access-info`,
+      `${prefix}/listings/${encodeURIComponent(listingId)}/access-info`,
       payload,
       withAuth(token),
     );
@@ -560,7 +583,7 @@ export const listingAPI = {
     amenityIds: string[],
   ): Promise<AxiosResponse<ApiResponse<null>>> => {
     return apiClient.put(
-      `${prefix}/listings/${listingId}/amenities`,
+      `${prefix}/listings/${encodeURIComponent(listingId)}/amenities`,
       amenityIds,
       withAuth(token),
     );
@@ -572,7 +595,7 @@ export const listingAPI = {
     amenityNames: string[],
   ): Promise<AxiosResponse<ApiResponse<null>>> => {
     return apiClient.put(
-      `${prefix}/listings/${listingId}/amenities/names`,
+      `${prefix}/listings/${encodeURIComponent(listingId)}/amenities/names`,
       amenityNames,
       withAuth(token),
     );
@@ -584,7 +607,7 @@ export const listingAPI = {
     payload: AvailabilityPayload,
   ): Promise<AxiosResponse<ApiResponse<AvailabilityResponse>>> => {
     return apiClient.post(
-      `${prefix}/listings/${listingId}/availability`,
+      `${prefix}/listings/${encodeURIComponent(listingId)}/availability`,
       payload,
       withAuth(token),
     );
@@ -597,10 +620,13 @@ export const listingAPI = {
       endDate: string;
     },
   ): Promise<AxiosResponse<ApiResponse<boolean>>> => {
-    return apiClient.get(`${prefix}/listings/${listingId}/availability/check`, {
-      params,
-      ...publicRequest,
-    });
+    return apiClient.get(
+      `${prefix}/listings/${encodeURIComponent(listingId)}/availability/check`,
+      {
+        params,
+        ...publicRequest,
+      },
+    );
   },
 
   getAvailability: (
@@ -610,10 +636,13 @@ export const listingAPI = {
       endDate: string;
     },
   ): Promise<AxiosResponse<ApiResponse<AvailabilityResponse[]>>> => {
-    return apiClient.get(`${prefix}/listings/${listingId}/availability`, {
-      params,
-      ...publicRequest,
-    });
+    return apiClient.get(
+      `${prefix}/listings/${encodeURIComponent(listingId)}/availability`,
+      {
+        params,
+        ...publicRequest,
+      },
+    );
   },
 };
 

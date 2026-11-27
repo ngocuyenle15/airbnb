@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { differenceInDays, format, startOfDay } from "date-fns";
 import { CalendarDays, Star, Users2, ShieldCheck } from "lucide-react";
-import { DateRange } from "react-day-picker";
+import type { DateRange } from "react-day-picker";
 
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
@@ -13,7 +13,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { formatPrice } from "@/contants";
-import GuestSelector, { GuestCounts } from "@/components/booking/GuestSelector";
+import GuestSelector, { type GuestCounts } from "@/components/booking/GuestSelector";
 import { useRouter } from "next/navigation";
 
 interface PricingProps {
@@ -55,6 +55,7 @@ export function BookingCard({
     from: undefined,
     to: undefined,
   });
+  const [datePopoverOpen, setDatePopoverOpen] = useState(false);
 
   const [guests, setGuests] = useState<GuestCounts>({
     adults: 1,
@@ -75,7 +76,11 @@ export function BookingCard({
   const total = subtotal + pricing.cleaningFee + serviceFee;
 
   const handleReserve = () => {
-    if (!date?.from || !date?.to || !canReserve) return;
+    if (!date?.from || !date?.to) {
+      setDatePopoverOpen(true);
+      return;
+    }
+    if (!canReserve) return;
 
     const params = new URLSearchParams({
       checkin: format(date.from, "yyyy-MM-dd"),
@@ -122,7 +127,7 @@ export function BookingCard({
       </div>
 
       <div className="mt-4 overflow-hidden rounded-[18px] border border-[#dddddd]">
-        <Popover>
+        <Popover open={datePopoverOpen} onOpenChange={setDatePopoverOpen}>
           <PopoverTrigger asChild>
             <button
               type="button"
@@ -207,18 +212,50 @@ export function BookingCard({
       </div>
 
       <div className="mt-4 space-y-2 text-sm text-zinc-600">
-        <div className="flex items-center justify-between">
-          <span className="underline">Base price</span>
-          <span>{formatPrice(pricing.basePrice, pricing.currency)}</span>
-        </div>
-        <div className="flex items-center justify-between">
-          <span className="underline">Cleaning fee</span>
-          <span>{formatPrice(pricing.cleaningFee ?? 0, pricing.currency)}</span>
-        </div>
-        <div className="flex items-center justify-between">
-          <span className="underline">Service fee</span>
-          <span>{pricing.serviceFeePercentage?.toFixed?.(0) ?? 0}%</span>
-        </div>
+        {canReserve ? (
+          <>
+            <div className="flex items-center justify-between">
+              <span className="underline">
+                {formatPrice(pricing.basePrice, pricing.currency)} ×{" "}
+                {nightCount} {nightCount === 1 ? "night" : "nights"}
+              </span>
+              <span>{formatPrice(subtotal, pricing.currency)}</span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="underline">Cleaning fee</span>
+              <span>
+                {formatPrice(pricing.cleaningFee ?? 0, pricing.currency)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="underline">
+                Service fee ({pricing.serviceFeePercentage?.toFixed?.(0) ?? 0}%)
+              </span>
+              <span>{formatPrice(serviceFee, pricing.currency)}</span>
+            </div>
+            <div className="flex items-center justify-between border-t border-[#ebebeb] pt-3 font-semibold text-[#222222]">
+              <span>Total</span>
+              <span>{formatPrice(total, pricing.currency)}</span>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="flex items-center justify-between">
+              <span className="underline">Base price</span>
+              <span>{formatPrice(pricing.basePrice, pricing.currency)}</span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="underline">Cleaning fee</span>
+              <span>
+                {formatPrice(pricing.cleaningFee ?? 0, pricing.currency)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="underline">Service fee</span>
+              <span>{pricing.serviceFeePercentage?.toFixed?.(0) ?? 0}%</span>
+            </div>
+          </>
+        )}
       </div>
     </aside>
   );

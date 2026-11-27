@@ -11,38 +11,63 @@ import { fromBase64Url } from "@/lib/session-cookie";
 type Jwk = JsonWebKey & { kid?: string; use?: string; alg?: string };
 
 const JWKS_CACHE_MS = 5 * 60 * 1000;
+const JWKS_FORCE_REFRESH_COOLDOWN_MS = 30 * 1000;
+const JWKS_FETCH_TIMEOUT_MS = 5000;
 let jwksCache: { fetchedAt: number; keys: Jwk[] } | null = null;
+let lastForcedRefreshAt = 0;
+let jwksInFlight: Promise<Jwk[]> | null = null;
 
-function issuer() {
-  return (
-    process.env.KEYCLOAK_ISSUER_URI?.trim() ||
-    "http://localhost:8080/realms/airbnb"
-  ).replace(/\/+$/, "");
+function issuer(): string | null {
+  const configured = process.env.KEYCLOAK_ISSUER_URI?.trim();
+  if (configured) return configured.replace(/\/+$/, "");
+  if (process.env.NODE_ENV === "production") return null;
+  return "http://localhost:8080/realms/airbnb";
 }
 
-function jwksUri() {
+function jwksUri(resolvedIssuer: string) {
   return (
     process.env.KEYCLOAK_JWKS_URI?.trim() ||
-    `${issuer()}/protocol/openid-connect/certs`
+    `${resolvedIssuer}/protocol/openid-connect/certs`
   );
 }
 
-async function loadKeys(forceRefresh: boolean): Promise<Jwk[]> {
+async function loadKeys(
+  forceRefresh: boolean,
+  resolvedIssuer: string,
+): Promise<Jwk[]> {
+  const now = Date.now();
+  if (!forceRefresh && jwksCache && now - jwksCache.fetchedAt < JWKS_CACHE_MS) {
+    return jwksCache.keys;
+  }
   if (
-    !forceRefresh &&
+    forceRefresh &&
     jwksCache &&
-    Date.now() - jwksCache.fetchedAt < JWKS_CACHE_MS
+    now - lastForcedRefreshAt < JWKS_FORCE_REFRESH_COOLDOWN_MS
   ) {
     return jwksCache.keys;
   }
-  const response = await fetch(jwksUri(), { cache: "no-store" });
-  if (!response.ok) throw new Error(`JWKS request failed: ${response.status}`);
-  const body = (await response.json()) as { keys?: Jwk[] };
-  const keys = (body.keys ?? []).filter(
-    (key) => key.kty === "RSA" && (!key.use || key.use === "sig"),
-  );
-  jwksCache = { fetchedAt: Date.now(), keys };
-  return keys;
+  if (jwksInFlight) {
+    return jwksInFlight;
+  }
+  if (forceRefresh) {
+    lastForcedRefreshAt = now;
+  }
+  jwksInFlight = (async () => {
+    const response = await fetch(jwksUri(resolvedIssuer), {
+      cache: "no-store",
+      signal: AbortSignal.timeout(JWKS_FETCH_TIMEOUT_MS),
+    });
+    if (!response.ok) throw new Error(`JWKS request failed: ${response.status}`);
+    const body = (await response.json()) as { keys?: Jwk[] };
+    const keys = (body.keys ?? []).filter(
+      (key) => key.kty === "RSA" && (!key.use || key.use === "sig"),
+    );
+    jwksCache = { fetchedAt: Date.now(), keys };
+    return keys;
+  })().finally(() => {
+    jwksInFlight = null;
+  });
+  return jwksInFlight;
 }
 
 export type VerifiedAccessToken = { sub: string; roles: string[]; exp: number };
@@ -50,6 +75,9 @@ export type VerifiedAccessToken = { sub: string; roles: string[]; exp: number };
 export async function verifyKeycloakAccessToken(
   token: string,
 ): Promise<VerifiedAccessToken | null> {
+  const expectedIssuer = issuer();
+  if (!expectedIssuer) return null;
+
   const parts = token.split(".");
   if (parts.length !== 3) return null;
   try {
@@ -58,10 +86,14 @@ export async function verifyKeycloakAccessToken(
     const header = decode(parts[0]) as { alg?: string; kid?: string };
     if (header.alg !== "RS256" || !header.kid) return null;
 
-    let jwk = (await loadKeys(false)).find((key) => key.kid === header.kid);
+    let jwk = (await loadKeys(false, expectedIssuer)).find(
+      (key) => key.kid === header.kid,
+    );
     if (!jwk) {
       // Keycloak rotated its keys since the last fetch.
-      jwk = (await loadKeys(true)).find((key) => key.kid === header.kid);
+      jwk = (await loadKeys(true, expectedIssuer)).find(
+        (key) => key.kid === header.kid,
+      );
     }
     if (!jwk) return null;
 
@@ -84,16 +116,31 @@ export async function verifyKeycloakAccessToken(
       sub?: string;
       iss?: string;
       exp?: number;
+      nbf?: number;
+      typ?: string;
+      azp?: string;
+      aud?: string | string[];
       realm_access?: { roles?: unknown };
     };
     const now = Math.floor(Date.now() / 1000);
     if (
       typeof payload.sub !== "string" ||
-      payload.iss?.replace(/\/+$/, "") !== issuer() ||
+      payload.iss?.replace(/\/+$/, "") !== expectedIssuer ||
       typeof payload.exp !== "number" ||
-      payload.exp <= now
+      payload.exp <= now ||
+      (typeof payload.nbf === "number" && payload.nbf > now) ||
+      (typeof payload.typ === "string" && payload.typ !== "Bearer")
     ) {
       return null;
+    }
+    const clientId = process.env.KEYCLOAK_CLIENT_ID?.trim();
+    if (clientId) {
+      const audMatches = Array.isArray(payload.aud)
+        ? payload.aud.includes(clientId)
+        : payload.aud === clientId;
+      if (payload.azp !== clientId && !audMatches) {
+        return null;
+      }
     }
     const roles = Array.isArray(payload.realm_access?.roles)
       ? payload.realm_access.roles.filter(

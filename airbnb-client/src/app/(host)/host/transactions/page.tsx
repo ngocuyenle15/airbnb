@@ -10,7 +10,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSelector } from "react-redux";
 import { getHostReservations } from "@/api/endpoints/booking";
 import {
@@ -20,7 +20,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { authStorage } from "@/lib/auth-storage";
+import { selectAuthStatus } from "@/features/auth/authSelectors";
 import {
   type CurrencyTotal,
   fetchPagesUntilCovered,
@@ -114,9 +114,9 @@ function SummaryCard({
 }
 
 export default function HostTransactionsPage() {
-  const reduxToken = useSelector((state: RootState) => state.auth.token);
-  const [storageToken, setStorageToken] = useState<string | null>(null);
-  const [authStorageChecked, setAuthStorageChecked] = useState(false);
+  const token = useSelector((state: RootState) => state.auth.token);
+  const authStatus = useSelector(selectAuthStatus);
+  const authReady = Boolean(token) || authStatus === "ready";
   const [transactions, setTransactions] = useState<HostIncomeTransaction[]>([]);
   const [reservations, setReservations] = useState<HostReservationResponse[]>(
     [],
@@ -125,44 +125,24 @@ export default function HostTransactionsPage() {
   const [error, setError] = useState("");
   const [page, setPage] = useState(1);
 
-  const effectiveToken = reduxToken ?? storageToken;
-  const isHost = useMemo(
-    () => !!effectiveToken && hasRealmRole(effectiveToken, "HOST"),
-    [effectiveToken],
-  );
+  const isHost = useMemo(() => !!token && hasRealmRole(token, "HOST"), [token]);
   const hostId = useMemo(
-    () => (effectiveToken ? parseJwt(effectiveToken)?.sub : undefined),
-    [effectiveToken],
+    () => (token ? parseJwt(token)?.sub : undefined),
+    [token],
   );
-  const hasToken = !!effectiveToken;
+  const hasToken = !!token;
   // Token refreshes change the token string but not the user. Read the latest token from a ref so
   // a refresh does not refetch everything and reset the table to page 1.
-  const tokenRef = useRef(effectiveToken);
+  const tokenRef = useRef(token);
   useEffect(() => {
-    tokenRef.current = effectiveToken;
-  }, [effectiveToken]);
+    tokenRef.current = token;
+  }, [token]);
 
-  useEffect(() => {
-    const syncStorageToken = () => {
-      setStorageToken(authStorage.getAccessToken());
-      setAuthStorageChecked(true);
-    };
-
-    syncStorageToken();
-    window.addEventListener("auth-token-refreshed", syncStorageToken);
-
-    return () => {
-      window.removeEventListener("auth-token-refreshed", syncStorageToken);
-    };
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-
-    async function loadTransactions() {
-      const token = tokenRef.current;
-      if (!hasToken || !token || !isHost || !hostId) {
-        if (!authStorageChecked) return;
+  const loadTransactions = useCallback(
+    async (signal?: AbortSignal) => {
+      const currentToken = tokenRef.current;
+      if (!hasToken || !currentToken || !isHost || !hostId) {
+        if (!authReady) return;
         setLoading(false);
         return;
       }
@@ -170,13 +150,17 @@ export default function HostTransactionsPage() {
       setLoading(true);
       setError("");
       try {
-        const incomeData = await listHostIncomeTransactions(token, hostId);
-        if (!active) return;
+        const incomeData = await listHostIncomeTransactions(
+          currentToken,
+          hostId,
+        );
+        if (signal?.aborted) return;
         const reservationData = await fetchPagesUntilCovered(
           async (reservationPage) => {
             const response = await getHostReservations(
-              tokenRef.current ?? token,
+              tokenRef.current ?? currentToken,
               { page: reservationPage, size: RESERVATIONS_PAGE_SIZE },
+              signal,
             );
             return {
               content: response.data?.content ?? [],
@@ -186,27 +170,32 @@ export default function HostTransactionsPage() {
           (reservation) => reservation.reservationId,
           incomeData.map((transaction) => transaction.bookingId),
           MAX_RESERVATION_PAGES,
+          signal,
         );
-        if (!active) return;
+        if (signal?.aborted) return;
         setTransactions(incomeData);
         setReservations(reservationData);
         setPage(1);
       } catch {
-        if (!active) return;
+        if (signal?.aborted) return;
         setTransactions([]);
         setReservations([]);
         setError("Unable to load host income transactions.");
       } finally {
-        if (active) setLoading(false);
+        if (!signal?.aborted) setLoading(false);
       }
-    }
+    },
+    [authReady, hasToken, hostId, isHost],
+  );
 
-    void loadTransactions();
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadTransactions(controller.signal);
 
     return () => {
-      active = false;
+      controller.abort();
     };
-  }, [authStorageChecked, hasToken, hostId, isHost]);
+  }, [loadTransactions]);
 
   const completedIncome = sumByCurrency(transactions.filter(isCompleted));
   const pendingIncome = sumByCurrency(transactions.filter(isPending));
@@ -229,7 +218,7 @@ export default function HostTransactionsPage() {
     page * PAGE_SIZE,
   );
 
-  if (authStorageChecked && !loading && (!effectiveToken || !isHost)) {
+  if (authReady && !loading && (!token || !isHost)) {
     return (
       <main className="min-h-screen bg-[#f7f7f7] px-6 py-10">
         <div className="mx-auto max-w-3xl rounded-[18px] border border-[#ebebeb] bg-white p-8 text-center">
@@ -264,9 +253,10 @@ export default function HostTransactionsPage() {
             type="button"
             variant="outline"
             className="h-10 rounded-full"
-            onClick={() => window.location.reload()}
+            disabled={loading}
+            onClick={() => void loadTransactions()}
           >
-            <RefreshCw className="size-4" />
+            <RefreshCw className={cn("size-4", loading && "animate-spin")} />
             Refresh
           </Button>
         </div>

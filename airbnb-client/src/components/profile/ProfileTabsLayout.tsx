@@ -17,16 +17,29 @@ const tabs = [
   { label: "Connections", href: "/users/profile/connections" },
 ];
 
+const PRIVATE_PROFILE_SEGMENTS = new Set([
+  "about",
+  "past-trips",
+  "connections",
+]);
+
 export default function ProfileTabsLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
-  const isPublicProfilePage = /^\/users\/profile\/[^/]+$/.test(pathname || "");
+  const profileSegmentMatch = (pathname || "").match(
+    /^\/users\/profile\/([^/]+)$/,
+  );
+  const isPublicProfilePage = Boolean(
+    profileSegmentMatch &&
+      !PRIVATE_PROFILE_SEGMENTS.has(profileSegmentMatch[1]),
+  );
   const router = useRouter();
   const loginModal = useLoginModal();
   const isAuthenticated = useSelector(selectIsAuthenticated);
+  const authStatus = useSelector((state: RootState) => state.auth.status);
   const token = useSelector((state: RootState) => state.auth.token);
   const [checkedAuth, setCheckedAuth] = useState(false);
   const [storageToken, setStorageToken] = useState<string | null>(null);
@@ -34,6 +47,10 @@ export default function ProfileTabsLayout({
   useEffect(() => {
     if (isPublicProfilePage) {
       setCheckedAuth(true);
+      return;
+    }
+
+    if (authStatus !== "ready") {
       return;
     }
 
@@ -52,7 +69,14 @@ export default function ProfileTabsLayout({
     setCheckedAuth(true);
     router.replace("/");
     loginModal.onOpen();
-  }, [isAuthenticated, token, router, loginModal, isPublicProfilePage]);
+  }, [
+    authStatus,
+    isAuthenticated,
+    token,
+    router,
+    loginModal,
+    isPublicProfilePage,
+  ]);
 
   if (isPublicProfilePage) {
     return (

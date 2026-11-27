@@ -3,25 +3,32 @@
 import Logo from "../logo";
 import UserMenu from "./user-menu";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { useSelector } from "react-redux";
 import {
   selectCurrentUser,
   selectIsAuthenticated,
 } from "@/features/auth/authSelectors";
-import { RootState } from "@/store";
-import { useMemo } from "react";
+import type { RootState } from "@/store";
+import { useEffect, useMemo, useState } from "react";
 import { hasRealmRole } from "@/lib/jwt";
+import { toSafeImageUrl } from "@/lib/safe-image-url";
 import { GlobeIcon } from "lucide-react";
 import Image from "next/image";
 
 function SecondaryHeader() {
-  const pathname = usePathname();
   const user = useSelector(selectCurrentUser);
-  const isAuthenticated = useSelector(selectIsAuthenticated);
-  const token = useSelector((state: RootState) => state.auth.token);
+  const rawIsAuthenticated = useSelector(selectIsAuthenticated);
+  const rawToken = useSelector((state: RootState) => state.auth.token);
+  const [mounted, setMounted] = useState(false);
 
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  const token = mounted ? rawToken : null;
+  const isAuthenticated = mounted && rawIsAuthenticated;
   const isHost = useMemo(() => !!token && hasRealmRole(token, "HOST"), [token]);
+  const safeAvatarUrl = mounted ? toSafeImageUrl(user?.avatarUrl) : null;
 
   return (
     <header className="fixed top-0 left-0 right-0 z-50 border-b bg-white">
@@ -40,9 +47,9 @@ function SecondaryHeader() {
             </Link>
           )}
 
-          {isAuthenticated && user?.avatarUrl ? (
+          {isAuthenticated && safeAvatarUrl ? (
             <Image
-              src={user.avatarUrl}
+              src={safeAvatarUrl}
               alt="avatar"
               width={32}
               height={32}

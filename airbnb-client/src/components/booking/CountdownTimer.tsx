@@ -1,7 +1,7 @@
 // components/CountdownTimer.tsx
 // Hiển thị đếm ngược thời gian còn lại để thanh toán
 
-import { useState, useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 
 interface CountdownTimerProps {
   secondsRemaining: number;
@@ -19,30 +19,37 @@ export default function CountdownTimer({
   onExpire,
 }: CountdownTimerProps) {
   const [timeLeft, setTimeLeft] = useState(secondsRemaining);
+  const onExpireRef = useRef(onExpire);
+  onExpireRef.current = onExpire;
+  const expiredFiredRef = useRef(false);
 
   useEffect(() => {
     setTimeLeft(secondsRemaining);
+    expiredFiredRef.current = false;
   }, [secondsRemaining]);
 
   useEffect(() => {
-    if (timeLeft <= 0) {
-      onExpire?.();
-      return;
-    }
+    if (secondsRemaining <= 0) return;
 
-    const timer = setInterval(() => {
+    const timer = window.setInterval(() => {
       setTimeLeft((prev) => {
         if (prev <= 1) {
-          clearInterval(timer);
-          onExpire?.();
+          window.clearInterval(timer);
           return 0;
         }
         return prev - 1;
       });
     }, 1000);
 
-    return () => clearInterval(timer);
-  }, [timeLeft, onExpire]);
+    return () => window.clearInterval(timer);
+  }, [secondsRemaining]);
+
+  useEffect(() => {
+    if (timeLeft <= 0 && !expiredFiredRef.current) {
+      expiredFiredRef.current = true;
+      onExpireRef.current?.();
+    }
+  }, [timeLeft]);
 
   const minutes = Math.floor(timeLeft / 60);
   const seconds = timeLeft % 60;

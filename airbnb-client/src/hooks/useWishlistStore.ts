@@ -104,6 +104,8 @@ const initialWishlistState = {
 // when it starts and drops its writes if a reset happened meanwhile, so a response for the
 // previous user can never repopulate the store for the next one.
 let storeGeneration = 0;
+let defaultCollectionPromise: Promise<WishlistCategoryResponse | null> | null =
+  null;
 
 export const useWishlistStore = create<WishlistState>((rawSet, get) => {
   const guard = () => {
@@ -193,12 +195,18 @@ export const useWishlistStore = create<WishlistState>((rawSet, get) => {
         const res = await wishlistAPI.addItem(token, categoryId, payload);
 
         const currentItems = get().items[categoryId] || [];
+        const nextCategoryItems = [...currentItems, res.data.result];
         const nextItems = {
           ...get().items,
-          [categoryId]: [...currentItems, res.data.result],
+          [categoryId]: nextCategoryItems,
         };
 
         set({
+          collections: get().collections.map((collection) =>
+            collection.categoryId === categoryId
+              ? { ...collection, itemCount: nextCategoryItems.length }
+              : collection,
+          ),
           items: nextItems,
           listingMap: buildListingMap(nextItems),
         });
@@ -221,6 +229,14 @@ export const useWishlistStore = create<WishlistState>((rawSet, get) => {
         );
 
         set({
+          collections: get().collections.map((collection) =>
+            collection.categoryId in nextItems
+              ? {
+                  ...collection,
+                  itemCount: nextItems[collection.categoryId].length,
+                }
+              : collection,
+          ),
           items: nextItems,
           listingMap: buildListingMap(nextItems),
         });
@@ -285,7 +301,7 @@ export const useWishlistStore = create<WishlistState>((rawSet, get) => {
       if (get().pendingByListingId[listingId]) {
         return !!get().listingMap[listingId];
       }
-      const { set } = guard();
+      const { set, isCurrent } = guard();
       set({
         pendingByListingId: {
           ...get().pendingByListingId,
@@ -298,28 +314,37 @@ export const useWishlistStore = create<WishlistState>((rawSet, get) => {
         const existing = get().listingMap[listingId];
         if (existing) {
           await get().deleteItem(token, existing.itemId);
-          return false;
+          return Boolean(get().listingMap[listingId]);
         }
 
         let targetCollection = findTargetCollection(get().collections);
         if (!targetCollection) {
-          const created = await get().createCollection(
-            token,
-            DEFAULT_COLLECTION_PAYLOAD,
-          );
-          if (!created) {
+          if (!defaultCollectionPromise) {
+            const pending = get()
+              .createCollection(token, DEFAULT_COLLECTION_PAYLOAD)
+              .finally(() => {
+                if (defaultCollectionPromise === pending) {
+                  defaultCollectionPromise = null;
+                }
+              });
+            defaultCollectionPromise = pending;
+          }
+          const created = await defaultCollectionPromise;
+          if (!created || !isCurrent()) {
             throw new Error("Cannot create wishlist collection");
           }
           targetCollection = created;
         }
 
         await get().addItem(token, targetCollection.categoryId, { listingId });
-        void activityAPI
-          .recordActivity(listingId, { eventType: "WISHLIST" })
-          .catch(() => {
-            // tracking is best effort; never surface it as an unhandled rejection
-          });
-        return true;
+        if (isCurrent()) {
+          void activityAPI
+            .recordActivity(listingId, { eventType: "WISHLIST" })
+            .catch(() => {
+              // tracking is best effort; never surface it as an unhandled rejection
+            });
+        }
+        return Boolean(get().listingMap[listingId]);
       } catch (error) {
         set({ error: toErrorMessage(error) });
         return !!get().listingMap[listingId];
@@ -372,6 +397,7 @@ export const useWishlistStore = create<WishlistState>((rawSet, get) => {
       // reset này, user tiếp theo trên cùng browser session có thể tạm thấy
       // wishlist data của user trước đó.
       storeGeneration += 1;
+      defaultCollectionPromise = null;
       rawSet(initialWishlistState);
     },
   };

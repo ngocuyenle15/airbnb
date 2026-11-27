@@ -5,8 +5,6 @@ import {
   Building2,
   CalendarCheck,
   CreditCard,
-  Download,
-  MoreHorizontal,
   TrendingUp,
 } from "lucide-react";
 import Link from "next/link";
@@ -423,7 +421,7 @@ export function AdminOverviewModule() {
         ? openReservations.toLocaleString("en-US")
         : "...",
       note: reservationsReady
-        ? `${reservations.length} total reservation rows`
+        ? `of recent ${reservations.length} reservations (max 40)`
         : "Loading",
       href: "/admin/reservations",
       icon: CalendarCheck,
@@ -437,12 +435,6 @@ export function AdminOverviewModule() {
         eyebrow="Admin overview"
         title="Operations Dashboard"
         description={getDateRange()}
-        action={
-          <Button variant="outline" className="h-10 rounded-[8px]">
-            <Download className="mr-2 size-4" />
-            Download
-          </Button>
-        }
       />
 
       <main className="mx-auto max-w-[1440px] space-y-4 p-5 sm:p-8">
@@ -612,7 +604,9 @@ export function AdminOverviewModule() {
               <CardTitle className="text-base text-[#222222]">
                 Reservation Status
               </CardTitle>
-              <CardDescription>Booking lifecycle distribution</CardDescription>
+              <CardDescription>
+                Booking lifecycle distribution (recent 40 reservations)
+              </CardDescription>
             </CardHeader>
             <CardContent>
               {reservationsStatus === "loading" ? (
@@ -750,7 +744,6 @@ export function AdminOverviewModule() {
                         <TableHead>Type</TableHead>
                         <TableHead>Amount</TableHead>
                         <TableHead>Status</TableHead>
-                        <TableHead className="w-12" />
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -778,21 +771,11 @@ export function AdminOverviewModule() {
                               {displayStatus(item.status)}
                             </TextStatusPill>
                           </TableCell>
-                          <TableCell>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="size-8 rounded-full"
-                            >
-                              <MoreHorizontal className="size-4" />
-                              <span className="sr-only">Open menu</span>
-                            </Button>
-                          </TableCell>
                         </TableRow>
                       ))}
                       {!reservations.length ? (
                         <TableRow>
-                          <TableCell colSpan={6} className="h-24 text-center">
+                          <TableCell colSpan={5} className="h-24 text-center">
                             No reservations returned.
                           </TableCell>
                         </TableRow>
@@ -814,7 +797,8 @@ export function AdminOverviewModule() {
                 Top Booked Listings
               </CardTitle>
               <CardDescription>
-                Listings ranked by reservation count
+                Ranked across recent 40 reservations (up to 20 listings
+                metadata)
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-2">
@@ -826,7 +810,7 @@ export function AdminOverviewModule() {
                 topBookedListings.map((item) => (
                   <div
                     key={item.listingId}
-                    className="grid grid-cols-[minmax(0,1fr)_76px_64px_32px] items-center gap-3 rounded-[12px] p-2 hover:bg-[#f7f7f7]"
+                    className="grid grid-cols-[minmax(0,1fr)_76px_64px] items-center gap-3 rounded-[12px] p-2 hover:bg-[#f7f7f7]"
                   >
                     <div className="flex min-w-0 items-center gap-3">
                       <Avatar className="size-11 rounded-[10px]">
@@ -855,14 +839,6 @@ export function AdminOverviewModule() {
                     <p className="text-sm text-[#6a6a6a]">
                       {formatCurrency(item.revenue, item.currency)}
                     </p>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="size-8 rounded-full"
-                    >
-                      <MoreHorizontal className="size-4" />
-                      <span className="sr-only">Open menu</span>
-                    </Button>
                   </div>
                 ))
               ) : (

@@ -37,7 +37,7 @@ function UserMenu({ buttonClassName }: { buttonClassName?: string }) {
 
       {open && (
         <div className="absolute right-0 top-full mt-2 z-50">
-          <Dropdown />
+          <Dropdown onClose={() => setOpen(false)} />
         </div>
       )}
     </div>

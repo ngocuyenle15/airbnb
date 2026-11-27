@@ -1,5 +1,5 @@
-import { redirect } from "next/navigation";
+import { ComplaintsManagementModule } from "@/components/admin/modules/complaints-management";
 
 export default function AdminComplaintsPage() {
-  redirect("/admin/reservations");
+  return <ComplaintsManagementModule />;
 }

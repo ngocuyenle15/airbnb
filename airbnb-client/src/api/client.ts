@@ -18,7 +18,7 @@ const apiClient: AxiosInstance = axios.create({
   timeout: 20000,
 });
 
-const prefix = process.env.NEXT_PUBLIC_PREFIX as string;
+const prefix = process.env.NEXT_PUBLIC_PREFIX ?? "";
 const refreshEndpoint = `${prefix}/users/auth/refresh`;
 
 type RetryableRequestConfig = InternalAxiosRequestConfig & {
@@ -105,7 +105,7 @@ const refreshAccessToken = async () => {
   // tiếp, tạo vòng lặp. Refresh endpoint là cơ chế recover, nó không được tự
   // recover lại chính nó.
   const response = await axios.post<AuthRefreshResponse>(
-    `${process.env.NEXT_PUBLIC_API_BASE_URL}${refreshEndpoint}`,
+    `${apiBaseURL ?? ""}${refreshEndpoint}`,
     {},
     {
       timeout: 20000,
@@ -193,9 +193,11 @@ apiClient.interceptors.response.use(
      *   cho caller xử lý, không được kích hoạt session recovery toàn cục
      */
     if (
+      typeof window === "undefined" ||
       status !== 401 ||
       !originalRequest ||
       originalRequest._retry ||
+      originalRequest._skipAuth ||
       originalRequest._skipAuthRefresh ||
       isAuthEndpoint(originalRequest.url)
     ) {

@@ -84,6 +84,7 @@ function AboutPageContent() {
 
   const user = useSelector(selectCurrentUser);
   const isAuthenticated = useSelector(selectIsAuthenticated);
+  const authStatus = useSelector((state: RootState) => state.auth.status);
   const token = useSelector((state: RootState) => state.auth.token);
 
   const [profile, setProfile] = useState<MeResponse | null>(null);
@@ -129,6 +130,7 @@ function AboutPageContent() {
   }, []);
 
   useEffect(() => {
+    if (authStatus !== "ready") return;
     let cancelled = false;
     // A different user must never inherit the previous user's unsaved edits.
     formDirtyRef.current = false;
@@ -163,7 +165,7 @@ function AboutPageContent() {
     return () => {
       cancelled = true;
     };
-  }, [syncForm, userSub]);
+  }, [authStatus, syncForm, userSub]);
 
   const toggleEditMode = (enabled: boolean) => {
     // Leaving edit mode discards unsaved edits.
@@ -239,6 +241,12 @@ function AboutPageContent() {
       .trim()
       .toUpperCase() || "U";
 
+  if (authStatus !== "ready") {
+    return (
+      <div className="rounded-2xl border bg-white p-6">Loading profile...</div>
+    );
+  }
+
   if (!isAuthenticated) {
     return (
       <div className="rounded-2xl border bg-white p-6">
@@ -282,9 +290,17 @@ function AboutPageContent() {
                   accept="image/*"
                   onChange={(event) => {
                     const file = event.target.files?.[0];
-                    if (file) {
-                      void onUploadAvatar(file);
+                    event.target.value = "";
+                    if (!file) return;
+                    if (!file.type.startsWith("image/")) {
+                      toast.error("Please select a valid image file.");
+                      return;
                     }
+                    if (file.size > 5 * 1024 * 1024) {
+                      toast.error("Avatar image must be 5 MB or smaller.");
+                      return;
+                    }
+                    void onUploadAvatar(file);
                   }}
                 />
                 <Button

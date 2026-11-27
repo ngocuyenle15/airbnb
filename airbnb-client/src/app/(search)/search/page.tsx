@@ -98,29 +98,37 @@ function getPaginationItems(currentPage: number, pageCount: number) {
     .sort((a, b) => a - b);
 }
 
+function parseFiniteNumber(value?: string): number | undefined {
+  if (!value) return undefined;
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
 export default async function SearchPage({ searchParams }: SearchPageProps) {
   const query = await searchParams;
   const rawDestination = query.city ?? query.q ?? "";
   const destination = normalizeDestination(rawDestination);
   const country = query.country;
-  const maxGuests = query.guests ? Number(query.guests) : undefined;
-  const minPrice = query.minPrice ? Number(query.minPrice) : undefined;
-  const maxPrice = query.maxPrice ? Number(query.maxPrice) : undefined;
+  const maxGuests = parseFiniteNumber(query.guests);
+  const minPrice = parseFiniteNumber(query.minPrice);
+  const maxPrice = parseFiniteNumber(query.maxPrice);
   const roomTypes = query.roomType
     ? query.roomType
         .split(",")
         .map((value) => value.trim())
         .filter(Boolean)
     : [];
-  const bedrooms = query.bedrooms ? Number(query.bedrooms) : undefined;
-  const beds = query.beds ? Number(query.beds) : undefined;
-  const bathrooms = query.bathrooms ? Number(query.bathrooms) : undefined;
+  const bedrooms = parseFiniteNumber(query.bedrooms);
+  const beds = parseFiniteNumber(query.beds);
+  const bathrooms = parseFiniteNumber(query.bathrooms);
   const amenities = query.amenities ? getAmenities(query) : [];
   const instantBook = query.instantBook === "true";
-  const requestedPage = query.page ? Number(query.page) : 1;
-  const latitude = query.latitude ? Number(query.latitude) : undefined;
-  const longitude = query.longitude ? Number(query.longitude) : undefined;
-  const radius = query.radius ? Number(query.radius) : 25;
+  const requestedPage = parseFiniteNumber(query.page) ?? 1;
+  const latitude = parseFiniteNumber(query.latitude);
+  const longitude = parseFiniteNumber(query.longitude);
+  const radius = parseFiniteNumber(query.radius) ?? 25;
   const hasNearbySearch =
     Number.isFinite(latitude) && Number.isFinite(longitude);
   const checkIn = query.checkIn;
@@ -188,7 +196,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
     : (query.locationKeyword ?? destination);
 
   return (
-    <main className="min-h-screen bg-white pt-41">
+    <div className="min-h-screen bg-white pt-41">
       <div className="mx-auto grid w-full max-w-440 gap-10 px-4 py-6 sm:px-8 lg:grid-cols-[minmax(0,1fr)_minmax(360px,46vw)] xl:px-10">
         {/* Left: Listings */}
         <section>
@@ -317,6 +325,6 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
           </div>
         </aside>
       </div>
-    </main>
+    </div>
   );
 }

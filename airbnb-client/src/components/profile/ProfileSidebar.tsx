@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 
 import type { PublicProfilePageData } from "@/api/endpoints/user";
+import { toSafeImageUrl } from "@/lib/safe-image-url";
 
 function initials(name?: string) {
   if (!name || !name.trim()) {
@@ -81,6 +82,7 @@ export default function ProfileSidebar({
   joinedText: string;
 }) {
   const [open, setOpen] = useState(false);
+  const safeAvatarUrl = toSafeImageUrl(profile.host?.avatarUrl);
   const rating = getHostAverageRating(profile);
   const reviewsCount =
     profile.stats?.reviewsCount ??
@@ -123,9 +125,9 @@ export default function ProfileSidebar({
           {open ? (
             <>
               <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-[18px] bg-[#f7f7f7]">
-                {profile.host?.avatarUrl ? (
+                {safeAvatarUrl ? (
                   <Image
-                    src={profile.host.avatarUrl}
+                    src={safeAvatarUrl}
                     alt={displayName}
                     width={64}
                     height={64}
@@ -167,7 +169,7 @@ export default function ProfileSidebar({
               <div className="flex items-center gap-3 rounded-[16px] bg-[#f7f7f7] px-4 py-3">
                 <ShieldCheck className="h-4 w-4 text-emerald-600" />
                 <span className="text-sm text-[#222222]">
-                  {profile.host?.identityVerified !== false
+                  {profile.host?.identityVerified === true
                     ? "Identity verified"
                     : "Identity not verified"}
                 </span>

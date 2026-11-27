@@ -124,4 +124,40 @@ describe("useWishlistStore", () => {
     await expect(first).resolves.toBe("removed");
     expect(api.deleteItem).toHaveBeenCalledTimes(1);
   });
+
+  it("deduplicates concurrent default collection creation in toggleListing", async () => {
+    const created = deferred<unknown>();
+    api.createCollection.mockReturnValue(created.promise);
+    api.addItem.mockImplementation((_t: string, _c: string, p: { listingId: string }) =>
+      Promise.resolve(ok({ itemId: `i-${p.listingId}`, listingId: p.listingId })),
+    );
+
+    const first = useWishlistStore.getState().toggleListing("t", "L1");
+    const second = useWishlistStore.getState().toggleListing("t", "L2");
+    expect(api.createCollection).toHaveBeenCalledTimes(1);
+
+    created.resolve(ok({ categoryId: "c1", isDefault: true, itemCount: 0 }));
+    await expect(Promise.all([first, second])).resolves.toEqual([true, true]);
+    expect(useWishlistStore.getState().collections[0]?.itemCount).toBe(2);
+  });
+
+  it("toggleListing returns true after deleteItem if listing still exists in another collection", async () => {
+    useWishlistStore.setState({
+      collections: [
+        { categoryId: "c1", isDefault: true, itemCount: 1 } as never,
+        { categoryId: "c2", isDefault: false, itemCount: 1 } as never,
+      ],
+      items: {
+        c1: [{ itemId: "i1", listingId: "L1" } as never],
+        c2: [{ itemId: "i2", listingId: "L1" } as never],
+      },
+      listingMap: { L1: { itemId: "i2", categoryId: "c2" } },
+    });
+    api.deleteItem.mockResolvedValue(ok(null));
+
+    const result = await useWishlistStore.getState().toggleListing("t", "L1");
+    expect(result).toBe(true);
+    expect(useWishlistStore.getState().collections[1]?.itemCount).toBe(0);
+    expect(useWishlistStore.getState().collections[0]?.itemCount).toBe(1);
+  });
 });

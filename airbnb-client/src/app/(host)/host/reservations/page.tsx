@@ -16,8 +16,15 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useSelector } from "react-redux";
 import { getHostReservations } from "@/api/endpoints/booking";
 import {
@@ -54,9 +61,10 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { authStorage } from "@/lib/auth-storage";
+import { selectAuthStatus } from "@/features/auth/authSelectors";
 import { hasRealmRole, parseJwt } from "@/lib/jwt";
 import { cn, formatCurrency } from "@/lib/utils";
+import { zonedDateTimeToInstant } from "@/lib/zoned-time";
 import type { RootState } from "@/store";
 import type {
   BookingStatus,
@@ -291,12 +299,17 @@ function listingPageTotalPages(payload: unknown) {
  * - Loop này dừng theo `totalPages` backend trả về và có guard 200 page để tránh vòng lặp vô hạn nếu API
  *   trả metadata sai.
  */
-async function loadAllHostListingOptions(hostId: string) {
+async function loadAllHostListingOptions(
+  hostId: string,
+  signal?: AbortSignal,
+) {
+  if (signal?.aborted) return [];
   const size = 100;
   const firstResponse = await listingAPI.getListingsByHost(hostId, {
     page: 0,
     size,
   });
+  if (signal?.aborted) return [];
   const items = normalizeListings(firstResponse.data);
   const totalPages = listingPageTotalPages(firstResponse.data);
 
@@ -305,10 +318,12 @@ async function loadAllHostListingOptions(hostId: string) {
     nextPage < totalPages && nextPage < 200;
     nextPage += 1
   ) {
+    if (signal?.aborted) break;
     const response = await listingAPI.getListingsByHost(hostId, {
       page: nextPage,
       size,
     });
+    if (signal?.aborted) break;
     items.push(...normalizeListings(response.data));
   }
 
@@ -423,7 +438,7 @@ function parseDateTime(value?: string | null) {
 }
 
 function dateAtTime(dateValue: string, time: string) {
-  return new Date(`${dateValue}T${time}:00`);
+  return zonedDateTimeToInstant(dateValue, time);
 }
 
 function scheduledCheckInAt(reservation: HostReservationResponse) {
@@ -877,13 +892,16 @@ function NextStaySkeleton() {
  * 5. Trong lúc API chưa resolve, chỉ render skeleton đúng layout; không render nhầm số 0/empty state.
  * 6. Filter, stats, calendar và pagination đều tính từ `scopedReservations` đã xác nhận đúng scope.
  */
-export default function HostReservationsPage() {
+function HostReservationsContent() {
   const router = useRouter();
-  const reduxToken = useSelector((state: RootState) => state.auth.token);
-  const [storageToken, setStorageToken] = useState<string | null>(null);
-  const [authStorageChecked, setAuthStorageChecked] = useState(false);
-  const [selectedListingId, setSelectedListingId] =
-    useState<string>(ALL_LISTINGS_ID);
+  const searchParams = useSearchParams();
+  const urlListingId = searchParams.get("listingId");
+  const token = useSelector((state: RootState) => state.auth.token);
+  const authStatus = useSelector(selectAuthStatus);
+  const authReady = Boolean(token) || authStatus === "ready";
+  const [selectedListingId, setSelectedListingId] = useState<string>(
+    urlListingId || ALL_LISTINGS_ID,
+  );
   const [listingsState, setListingsState] = useState<ListingsState>({
     status: "loading",
     items: [],
@@ -908,8 +926,9 @@ export default function HostReservationsPage() {
   const [appliedDateTo, setAppliedDateTo] = useState("");
   const [search, setSearch] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
-  const [appliedListingId, setAppliedListingId] =
-    useState<string>(ALL_LISTINGS_ID);
+  const [appliedListingId, setAppliedListingId] = useState<string>(
+    urlListingId || ALL_LISTINGS_ID,
+  );
   const [page, setPage] = useState(1);
   const [loadingReservations, setLoadingReservations] = useState(false);
   const [error, setError] = useState("");
@@ -919,32 +938,14 @@ export default function HostReservationsPage() {
   >(null);
   const reservationRequestId = useRef(0);
 
-  // Redux auth được hydrate từ localStorage sau lần render đầu của client.
-  // Đọc thêm token trực tiếp từ authStorage giúp hard reload không bị một frame "chưa đăng nhập",
-  // vốn là nguyên nhân làm dashboard từng flash số 0/empty state trước khi dữ liệu thật về.
-  const effectiveToken = reduxToken ?? storageToken;
-  const isHost = useMemo(
-    () => !!effectiveToken && hasRealmRole(effectiveToken, "HOST"),
-    [effectiveToken],
-  );
+  const isHost = useMemo(() => !!token && hasRealmRole(token, "HOST"), [token]);
   const hostId = useMemo(
-    () => (effectiveToken ? parseJwt(effectiveToken)?.sub : undefined),
-    [effectiveToken],
+    () => (token ? parseJwt(token)?.sub : undefined),
+    [token],
   );
   const listings = listingsState.items;
   const loadingListings = listingsState.status === "loading";
-  const listingsResolved =
-    listingsState.status === "success" || listingsState.status === "error";
 
-  // Reservation luôn gắn với "scope" đang chọn.
-  // - Scope một listing: chính là listingId.
-  // - Scope "All listings": phải kèm danh sách listing id hiện tại.
-  // Nếu chỉ dùng key "__all_listings__", lần render đầu có thể fetch khi listing còn rỗng,
-  // sau đó response rỗng bị hiểu nhầm là dữ liệu thật dù listing của host vừa load xong.
-  const listingIdsKey = useMemo(
-    () => listings.map((listing) => listing.id).join("|"),
-    [listings],
-  );
   const buildReservationQueryKey = (
     listingId: string,
     statusFilter: StatusFilterKey,
@@ -954,9 +955,7 @@ export default function HostReservationsPage() {
     pageNumber: number,
   ) =>
     [
-      listingId === ALL_LISTINGS_ID
-        ? `${ALL_LISTINGS_ID}:${listingIdsKey}`
-        : listingId,
+      listingId,
       statusFilter,
       fromDate,
       toDate,
@@ -984,38 +983,18 @@ export default function HostReservationsPage() {
     (loadingReservations && scopedReservations.length === 0);
 
   useEffect(() => {
-    const syncStorageToken = () => {
-      setStorageToken(authStorage.getAccessToken());
-      setAuthStorageChecked(true);
-    };
-
-    syncStorageToken();
-    window.addEventListener("auth-token-refreshed", syncStorageToken);
-
-    return () => {
-      window.removeEventListener("auth-token-refreshed", syncStorageToken);
-    };
-  }, []);
+    const nextListingId = urlListingId || ALL_LISTINGS_ID;
+    setSelectedListingId(nextListingId);
+    setAppliedListingId(nextListingId);
+  }, [urlListingId]);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-
-    const listingId = new URLSearchParams(window.location.search).get(
-      "listingId",
-    );
-    if (listingId) {
-      setSelectedListingId(listingId);
-      setAppliedListingId(listingId);
-    }
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
 
     async function loadListings() {
-      if (!authStorageChecked) return;
+      if (!authReady) return;
 
-      if (!effectiveToken || !isHost || !hostId) {
+      if (!token || !isHost || !hostId) {
         setListingsState({ status: "idle", items: [] });
         return;
       }
@@ -1029,16 +1008,19 @@ export default function HostReservationsPage() {
       }));
       setError("");
       try {
-        const items = await loadAllHostListingOptions(hostId);
+        const items = await loadAllHostListingOptions(
+          hostId,
+          controller.signal,
+        );
 
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setListingsState({
             status: "success",
             items,
           });
         }
       } catch {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setListingsState((current) => ({
             status: "error",
             items: current.items,
@@ -1051,9 +1033,9 @@ export default function HostReservationsPage() {
     void loadListings();
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
-  }, [authStorageChecked, effectiveToken, hostId, isHost]);
+  }, [authReady, token, hostId, isHost]);
 
   const currentView =
     statusViews.find((option) => option.key === appliedFilter) ??
@@ -1061,9 +1043,9 @@ export default function HostReservationsPage() {
 
   const loadReservations = useCallback(
     async (signal?: AbortSignal) => {
-      if (!authStorageChecked) return;
+      if (!authReady) return;
 
-      if (!effectiveToken || !isHost || !appliedListingId) {
+      if (!token || !isHost || !appliedListingId) {
         setReservations([]);
         setReservationTotal(0);
         setReservationPageCount(1);
@@ -1073,29 +1055,6 @@ export default function HostReservationsPage() {
         setNextReservations([]);
         setLoadingReservations(false);
         setLoadedReservationScope(null);
-        return;
-      }
-
-      if (appliedListingId === ALL_LISTINGS_ID && !listingsResolved) return;
-
-      // Chỉ được kết luận host không có listing/reservation sau khi request listing đã resolve.
-      // Trước thời điểm đó, `listings.length === 0` chỉ có nghĩa là "chưa tải xong",
-      // không phải "host không có listing".
-      if (
-        appliedListingId === ALL_LISTINGS_ID &&
-        listingsState.status === "success" &&
-        listings.length === 0
-      ) {
-        setReservations([]);
-        setReservationTotal(0);
-        setReservationPageCount(1);
-        setStats(emptyStats);
-        setStatusCounts(emptyStatusCounts);
-        setCalendarDates([]);
-        setNextReservations([]);
-        setLastSyncedAt(new Date());
-        setLoadedReservationScope(selectedReservationQueryKey);
-        setLoadingReservations(false);
         return;
       }
 
@@ -1110,7 +1069,7 @@ export default function HostReservationsPage() {
         // Ví dụ: request All đang chạy, host bấm sang Listing A, response All về sau.
         // Nếu không guard bằng requestId, dữ liệu All sẽ ghi đè lên màn Listing A.
         const response = await getHostReservations(
-          effectiveToken,
+          token,
           {
             listingId:
               appliedListingId === ALL_LISTINGS_ID
@@ -1173,8 +1132,6 @@ export default function HostReservationsPage() {
       }
     },
     [
-      listingsResolved,
-      listingsState.status,
       appliedListingId,
       selectedReservationQueryKey,
       currentView.statuses,
@@ -1182,10 +1139,9 @@ export default function HostReservationsPage() {
       appliedDateFrom,
       appliedDateTo,
       page,
-      authStorageChecked,
-      effectiveToken,
+      authReady,
+      token,
       isHost,
-      listings.length,
     ],
   );
 
@@ -1316,7 +1272,7 @@ export default function HostReservationsPage() {
     dateTo !== appliedDateTo ||
     search.trim() !== appliedSearch.trim();
 
-  if (authStorageChecked && !effectiveToken) {
+  if (authReady && !token) {
     return (
       <main className="min-h-[calc(100vh-96px)] bg-white px-6 py-12">
         <div className="mx-auto max-w-3xl rounded-[14px] border border-[#dddddd] bg-white p-8 text-[#3f3f3f]">
@@ -1326,7 +1282,7 @@ export default function HostReservationsPage() {
     );
   }
 
-  if (authStorageChecked && effectiveToken && !isHost) {
+  if (authReady && token && !isHost) {
     return (
       <main className="min-h-[calc(100vh-96px)] bg-white px-6 py-12">
         <div className="mx-auto max-w-3xl rounded-[14px] border border-[#dddddd] bg-white p-8">
@@ -1810,5 +1766,22 @@ export default function HostReservationsPage() {
         </div>
       </section>
     </main>
+  );
+}
+
+export default function HostReservationsPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="min-h-[calc(100vh-96px)] bg-white px-6 py-12">
+          <div className="mx-auto max-w-7xl space-y-4">
+            <Shimmer className="h-10 w-48" />
+            <Shimmer className="h-32 w-full" />
+          </div>
+        </main>
+      }
+    >
+      <HostReservationsContent />
+    </Suspense>
   );
 }

@@ -53,6 +53,7 @@ import {
 } from "@/components/ui/table";
 import { useSingleFlight } from "@/hooks/useSingleFlight";
 import { parseJwt } from "@/lib/jwt";
+import { hasRole } from "@/lib/route-access";
 
 function getInitials(name?: string | null) {
   const source = name?.trim() || "User";
@@ -67,15 +68,15 @@ function getInitials(name?: string | null) {
 
 function roleTone(user: AdminUserRecord) {
   const roles = user.roles ?? [];
-  if (roles.includes("ADMIN")) return "danger";
-  if (roles.includes("HOST")) return "brand";
+  if (hasRole(roles, "ADMIN")) return "danger";
+  if (hasRole(roles, "HOST")) return "brand";
   return "neutral";
 }
 
 function roleLabel(user: AdminUserRecord) {
   const roles = user.roles ?? [];
-  if (roles.includes("ADMIN")) return "ADMIN";
-  if (roles.includes("HOST")) return "HOST";
+  if (hasRole(roles, "ADMIN")) return "ADMIN";
+  if (hasRole(roles, "HOST")) return "HOST";
 
   return "USER";
 }
@@ -114,20 +115,21 @@ export function UsersManagementModule() {
   } | null>(null);
 
   const loadUsers = useCallback(
-    (active: () => boolean = () => true) => {
+    (active: () => boolean = () => true): Promise<boolean> => {
       setLoading(true);
       setError(null);
 
       return listAdminUsers(token, { page, size: pageSize, role: roleFilter })
         .then((response) => {
-          if (!active()) return;
+          if (!active()) return false;
           const data = response.data;
           setPageData(data ?? null);
           setItems(data?.content ?? []);
           setActionMessage(null);
+          return true;
         })
         .catch((err) => {
-          if (!active()) return;
+          if (!active()) return false;
           setItems([]);
           setPageData(null);
           setError(
@@ -136,6 +138,7 @@ export function UsersManagementModule() {
               "Unable to load users from /users/admin/users.",
             ),
           );
+          return false;
         })
         .finally(() => {
           if (active()) setLoading(false);
@@ -213,10 +216,16 @@ export function UsersManagementModule() {
     setActionMessage(null);
     try {
       const response = await syncAdminUsersFromKeycloak(token);
-      await loadUsers();
-      setActionMessage(
-        `${response.data ?? 0} user account${response.data === 1 ? "" : "s"} synced from Keycloak.`,
-      );
+      const refreshed = await loadUsers();
+      if (refreshed) {
+        setActionMessage(
+          `${response.data ?? 0} user account${response.data === 1 ? "" : "s"} synced from Keycloak.`,
+        );
+      } else {
+        setActionMessage(
+          "Synced from Keycloak, but failed to refresh the user list.",
+        );
+      }
     } catch (err) {
       setActionMessage(
         getAdminErrorMessage(err, "Sync users from Keycloak failed."),
@@ -436,7 +445,7 @@ export function UsersManagementModule() {
       <AlertDialog
         open={pendingBlock !== null}
         onOpenChange={(open) => {
-          if (!open) setPendingBlock(null);
+          if (!open && !blockActionPending) setPendingBlock(null);
         }}
       >
         <AlertDialogContent>
@@ -459,13 +468,15 @@ export function UsersManagementModule() {
             <AlertDialogAction
               variant={pendingBlock?.blocked ? "destructive" : "default"}
               disabled={blockActionPending}
-              onClick={() => {
-                if (pendingBlock) {
-                  void updateUserBlocked(
-                    pendingBlock.item,
-                    pendingBlock.blocked,
-                  );
-                }
+              onClick={(event) => {
+                event.preventDefault();
+                if (!pendingBlock) return;
+                const target = pendingBlock;
+                void updateUserBlocked(target.item, target.blocked).finally(
+                  () => {
+                    setPendingBlock(null);
+                  },
+                );
               }}
             >
               {pendingBlock?.blocked ? "Block user" : "Unblock user"}

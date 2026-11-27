@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 
 interface SearchBarProps {
   className?: string;
+  onSearch?: () => void;
 }
 
 type Destination = {
@@ -293,7 +294,7 @@ function formatGuestLabel(guests: GuestCounts) {
   return parts.length > 0 ? parts.join(", ") : "Add guests";
 }
 
-export default function SearchBar({ className }: SearchBarProps) {
+export default function SearchBar({ className, onSearch }: SearchBarProps) {
   const [activeTab, setActiveTab] = useState<"where" | "when" | "who" | null>(
     null,
   );
@@ -376,6 +377,8 @@ export default function SearchBar({ className }: SearchBarProps) {
       query.set("checkOut", checkOut);
     }
 
+    setActiveTab(null);
+    onSearch?.();
     router.push(`/search${query.toString() ? `?${query.toString()}` : ""}`);
   };
 
@@ -445,6 +448,8 @@ export default function SearchBar({ className }: SearchBarProps) {
         setWhere("Nearby");
         setLocationKeyword("Vị trí hiện tại, Việt Nam");
         setLocationStatus("idle");
+        setActiveTab(null);
+        onSearch?.();
         router.push(`/search?${query.toString()}`);
       },
       () => {
@@ -467,8 +472,8 @@ export default function SearchBar({ className }: SearchBarProps) {
 
   return (
     // className prop overrides the default mt-10 (e.g. pass "mt-0" from Header)
-    <div className={cn("w-full flex justify-center mt-10", className)}>
-      <div ref={searchRef} className="relative w-[850px]">
+    <div className={cn("w-full max-w-full flex justify-center mt-10 px-2 sm:px-0", className)}>
+      <div ref={searchRef} className="relative w-full max-w-[850px]">
         {/* THANH SEARCH CHÍNH */}
         <div
           className={cn(
@@ -578,7 +583,7 @@ export default function SearchBar({ className }: SearchBarProps) {
         {/* PANELS (Dropdowns) — absolute positioned, never clipped */}
         <div className="absolute top-[80px] left-0 right-0 z-30">
           {activeTab === "where" && (
-            <div className="absolute left-0 max-h-[min(78vh,720px)] w-[460px] overflow-y-auto bg-white rounded-3xl shadow-2xl border p-8 animate-in fade-in slide-in-from-top-2 duration-300">
+            <div className="absolute left-0 max-h-[min(78vh,720px)] w-[460px] max-w-[calc(100vw-2rem)] overflow-y-auto bg-white rounded-3xl shadow-2xl border p-8 animate-in fade-in slide-in-from-top-2 duration-300">
               <p className="font-bold mb-4">Search by region</p>
               <button
                 type="button"
@@ -658,7 +663,7 @@ export default function SearchBar({ className }: SearchBarProps) {
           )}
 
           {activeTab === "when" && (
-            <div className="absolute left-1/2 -translate-x-1/2 w-[820px] bg-white rounded-3xl shadow-2xl border p-8 animate-in fade-in slide-in-from-top-2 duration-300">
+            <div className="absolute left-1/2 -translate-x-1/2 w-[820px] max-w-[calc(100vw-2rem)] overflow-x-auto bg-white rounded-3xl shadow-2xl border p-8 animate-in fade-in slide-in-from-top-2 duration-300">
               <div className="mb-6 flex items-center justify-between">
                 <button
                   type="button"
@@ -766,7 +771,7 @@ export default function SearchBar({ className }: SearchBarProps) {
           )}
 
           {activeTab === "who" && (
-            <div className="absolute right-0 w-[430px] bg-white rounded-3xl shadow-2xl border px-8 py-6 animate-in fade-in slide-in-from-top-2 duration-300">
+            <div className="absolute right-0 w-[430px] max-w-[calc(100vw-2rem)] bg-white rounded-3xl shadow-2xl border px-8 py-6 animate-in fade-in slide-in-from-top-2 duration-300">
               <GuestSelector
                 value={guests}
                 onChange={setGuests}

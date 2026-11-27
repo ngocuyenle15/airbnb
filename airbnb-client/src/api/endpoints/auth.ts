@@ -61,19 +61,6 @@ export const authAPI = {
     });
   },
 
-  refresh: (): Promise<AxiosResponse<AuthResponse>> => {
-    return apiClient.post(
-      `${prefix}/users/auth/refresh`,
-      {},
-      {
-        // Refresh token được gửi bằng cookie, không phải Authorization header.
-        // Nếu /refresh trả 401 và Network tab không có Cookie header, đây là
-        // chỗ đầu tiên cần kiểm tra.
-        withCredentials: true,
-      },
-    );
-  },
-
   logout: (): Promise<
     AxiosResponse<{ success?: boolean; message?: string }>
   > => {
@@ -87,7 +74,9 @@ export const authAPI = {
   },
 
   register: (userData: RegisterData): Promise<AxiosResponse<AuthResponse>> => {
-    return apiClient.post(`${prefix}/users/auth/register`, userData);
+    return apiClient.post(`${prefix}/users/auth/register`, userData, {
+      withCredentials: true,
+    });
   },
 
   getMe: (token: string): Promise<AxiosResponse<{ data: MeResponse }>> => {

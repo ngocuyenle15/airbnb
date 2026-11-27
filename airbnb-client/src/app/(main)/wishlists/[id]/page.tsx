@@ -63,6 +63,7 @@ export default function WishlistCollectionDetailPage() {
     ? (routeId[0] ?? "")
     : (routeId ?? "");
 
+  const authStatus = useSelector((state: RootState) => state.auth.status);
   const token = useSelector((state: RootState) => state.auth.token);
 
   const {
@@ -78,15 +79,21 @@ export default function WishlistCollectionDetailPage() {
   const [cards, setCards] = useState<HomeListingCardResponse[]>([]);
 
   useEffect(() => {
+    if (authStatus !== "ready") return;
+    let cancelled = false;
+
     const run = async () => {
       if (!token || !categoryId) {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
         return;
       }
 
-      setLoading(true);
-      await fetchCollections(token);
-      await fetchItems(token, categoryId);
+      if (!cancelled) setLoading(true);
+      await Promise.all([
+        fetchCollections(token),
+        fetchItems(token, categoryId),
+      ]);
+      if (cancelled) return;
 
       const categoryItems = (
         useWishlistStore.getState().items[categoryId] || []
@@ -105,12 +112,18 @@ export default function WishlistCollectionDetailPage() {
         )
       ).filter(Boolean) as HomeListingCardResponse[];
 
-      setCards(listingCards);
-      setLoading(false);
+      if (!cancelled) {
+        setCards(listingCards);
+        setLoading(false);
+      }
     };
 
     void run();
-  }, [token, categoryId, fetchCollections, fetchItems]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authStatus, token, categoryId, fetchCollections, fetchItems]);
 
   const collection = useMemo(
     () => collections.find((c) => c.categoryId === categoryId),
@@ -132,18 +145,26 @@ export default function WishlistCollectionDetailPage() {
     }
   };
 
+  if (authStatus !== "ready") {
+    return (
+      <div className="mx-auto w-full max-w-7xl px-4 pb-10 sm:px-8">
+        <p className="text-neutral-600">Loading collection...</p>
+      </div>
+    );
+  }
+
   if (!token) {
     return (
-      <main className="mx-auto w-full max-w-7xl px-4 pb-10 sm:px-8">
+      <div className="mx-auto w-full max-w-7xl px-4 pb-10 sm:px-8">
         <p className="text-neutral-600">
           Please log in to view your collection.
         </p>
-      </main>
+      </div>
     );
   }
 
   return (
-    <main className="mx-auto w-full max-w-7xl px-4 pb-10 sm:px-8">
+    <div className="mx-auto w-full max-w-7xl px-4 pb-10 sm:px-8">
       <Link
         href="/wishlists"
         className="inline-flex items-center gap-2 text-sm text-neutral-600 hover:text-neutral-900"
@@ -180,6 +201,6 @@ export default function WishlistCollectionDetailPage() {
           ))}
         </section>
       )}
-    </main>
+    </div>
   );
 }

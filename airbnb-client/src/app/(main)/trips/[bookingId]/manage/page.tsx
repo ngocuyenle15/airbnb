@@ -14,7 +14,7 @@ import {
 import Image from "next/image";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSelector } from "react-redux";
 import {
   cancelBooking,
@@ -32,6 +32,10 @@ import { TripDetailSkeleton } from "@/components/trips/SkeletonLoader";
 import { usePaymentCountdown } from "@/components/trips/usePaymentCountdown";
 import { useResumePayment } from "@/hooks/useResumePayment";
 import { useSingleFlight } from "@/hooks/useSingleFlight";
+import {
+  isFlakyImageHost,
+  resolveListingImageUrl,
+} from "@/lib/safe-image-url";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { TRIP_NOTES_KEY_PREFIX } from "@/lib/auth-storage";
 import { parseJwt } from "@/lib/jwt";
@@ -98,11 +102,10 @@ function mapPaymentStatus(booking: BookingDetailResponse) {
 }
 
 function coverImage(booking: BookingDetailResponse) {
-  return (
+  const raw =
     booking.listing?.photos?.find((photo) => photo.isCover)?.photoUrl ??
-    booking.listing?.photos?.[0]?.photoUrl ??
-    fallbackImage
-  );
+    booking.listing?.photos?.[0]?.photoUrl;
+  return resolveListingImageUrl(raw, fallbackImage);
 }
 
 function locationLabel(booking: BookingDetailResponse) {
@@ -114,6 +117,7 @@ function locationLabel(booking: BookingDetailResponse) {
 export default function ManageReservationPage() {
   const params = useParams<{ bookingId: string }>();
   const token = useSelector((state: RootState) => state.auth.token);
+  const authStatus = useSelector((state: RootState) => state.auth.status);
   // B1: resume this booking's own payment; going through /checkout would create a new booking.
   const {
     resume: resumePayment,
@@ -128,8 +132,7 @@ export default function ManageReservationPage() {
   const [notes, setNotes] = useState("");
   const [notesSaved, setNotesSaved] = useState(false);
   const [notesError, setNotesError] = useState("");
-  const [adults, setAdults] = useState(1);
-  const [children, setChildren] = useState(0);
+  const notesSavedTimeoutRef = useRef<number | null>(null);
   const [cancelRequestSent, setCancelRequestSent] = useState(false);
   const [cancellationQuote, setCancellationQuote] =
     useState<GuestCancellationQuoteResponse | null>(null);
@@ -145,6 +148,15 @@ export default function ManageReservationPage() {
   const [complaintMessage, setComplaintMessage] = useState("");
 
   useEffect(() => {
+    return () => {
+      if (notesSavedTimeoutRef.current !== null) {
+        window.clearTimeout(notesSavedTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (authStatus !== "ready") return;
     let cancelled = false;
 
     async function fetchDetail() {
@@ -165,8 +177,6 @@ export default function ManageReservationPage() {
           setNotes(
             notesKey ? (window.localStorage.getItem(notesKey) ?? "") : "",
           );
-          setAdults(response.data.numAdults ?? 1);
-          setChildren(response.data.numChildren ?? 0);
         }
       } catch (err) {
         console.error("Failed to fetch booking detail", err);
@@ -189,7 +199,7 @@ export default function ManageReservationPage() {
     return () => {
       cancelled = true;
     };
-  }, [params.bookingId, token]);
+  }, [authStatus, params.bookingId, token]);
 
   const isPaymentPending = booking?.status === "PENDING_PAYMENT";
   const countdown = usePaymentCountdown(
@@ -227,7 +237,13 @@ export default function ManageReservationPage() {
       window.localStorage.setItem(notesKey, notes);
       setNotesError("");
       setNotesSaved(true);
-      window.setTimeout(() => setNotesSaved(false), 2000);
+      if (notesSavedTimeoutRef.current !== null) {
+        window.clearTimeout(notesSavedTimeoutRef.current);
+      }
+      notesSavedTimeoutRef.current = window.setTimeout(() => {
+        notesSavedTimeoutRef.current = null;
+        setNotesSaved(false);
+      }, 2000);
     } catch {
       setNotesSaved(false);
       setNotesError("Unable to save notes in this browser.");
@@ -367,7 +383,7 @@ export default function ManageReservationPage() {
   if (error || !booking) {
     return (
       <div className="min-h-screen bg-[#fafaf9]">
-        <main className="mx-auto max-w-3xl px-4 py-12">
+        <div className="mx-auto max-w-3xl px-4 py-12">
           <div className="rounded-2xl border border-slate-100 bg-white p-8 text-center shadow-sm">
             <h1 className="font-display text-2xl font-semibold text-slate-900">
               Booking not found
@@ -383,14 +399,16 @@ export default function ManageReservationPage() {
               Back to trips
             </Link>
           </div>
-        </main>
+        </div>
       </div>
     );
   }
 
+  const coverSrc = coverImage(booking);
+
   return (
     <div className="min-h-screen bg-[#fafaf9]">
-      <main className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
+      <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
         <Link
           href={`/trips/${booking.bookingId}`}
           className="group mb-6 inline-flex items-center gap-2 text-sm text-slate-500 transition-colors hover:text-slate-900"
@@ -402,9 +420,10 @@ export default function ManageReservationPage() {
         <div className="mb-8 flex animate-fade-in-up items-center gap-5 rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
           <div className="relative h-20 w-20 flex-shrink-0 overflow-hidden rounded-xl">
             <Image
-              src={coverImage(booking)}
+              src={coverSrc}
               alt={booking.listing?.title ?? "Trip"}
               fill
+              unoptimized={isFlakyImageHost(coverSrc)}
               className="object-cover"
               sizes="80px"
             />
@@ -543,12 +562,10 @@ export default function ManageReservationPage() {
                 </div>
               </div>
             </div>
-            <button
-              type="button"
-              className="w-full rounded-xl border border-rose-200 py-2.5 text-sm font-medium text-rose-600 transition-all hover:border-rose-300 hover:bg-rose-50"
-            >
-              Request date change
-            </button>
+            <p className="text-xs text-slate-500">
+              Online date changes are coming soon. To change dates, cancel this
+              reservation and create a new booking.
+            </p>
           </div>
 
           <div className="animate-fade-in-up-delay-1 rounded-2xl border border-slate-100 bg-white p-6 shadow-sm">
@@ -560,62 +577,29 @@ export default function ManageReservationPage() {
                 Guest information
               </h2>
             </div>
-            <div className="mb-4 space-y-4">
-              {[
-                {
-                  label: "Adults",
-                  value: adults,
-                  set: setAdults,
-                  min: 1,
-                  max: 8,
-                },
-                {
-                  label: "Children",
-                  value: children,
-                  set: setChildren,
-                  min: 0,
-                  max: 6,
-                },
-              ].map(({ label, value, set, min, max }) => (
-                <div key={label} className="flex items-center justify-between">
-                  <div>
-                    <p className="text-sm font-medium text-slate-800">
-                      {label}
-                    </p>
-                    <p className="text-xs text-slate-400">
-                      {label === "Adults" ? "Age 13+" : "Ages 2-12"}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <button
-                      type="button"
-                      onClick={() => set(Math.max(min, value - 1))}
-                      disabled={value <= min}
-                      className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 text-slate-600 transition-colors hover:border-slate-400 disabled:opacity-30"
-                    >
-                      -
-                    </button>
-                    <span className="w-4 text-center font-semibold text-slate-900">
-                      {value}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => set(Math.min(max, value + 1))}
-                      disabled={value >= max}
-                      className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 text-slate-600 transition-colors hover:border-slate-400 disabled:opacity-30"
-                    >
-                      +
-                    </button>
-                  </div>
+            <div className="mb-4 space-y-3">
+              <div className="flex items-center justify-between rounded-xl bg-slate-50 px-4 py-3">
+                <div>
+                  <p className="text-sm font-medium text-slate-800">Adults</p>
+                  <p className="text-xs text-slate-400">Age 13+</p>
                 </div>
-              ))}
+                <span className="font-semibold text-slate-900">
+                  {booking.numAdults ?? 1}
+                </span>
+              </div>
+              <div className="flex items-center justify-between rounded-xl bg-slate-50 px-4 py-3">
+                <div>
+                  <p className="text-sm font-medium text-slate-800">Children</p>
+                  <p className="text-xs text-slate-400">Ages 2-12</p>
+                </div>
+                <span className="font-semibold text-slate-900">
+                  {booking.numChildren ?? 0}
+                </span>
+              </div>
             </div>
-            <button
-              type="button"
-              className="w-full rounded-xl border border-blue-200 py-2.5 text-sm font-medium text-blue-600 transition-all hover:border-blue-300 hover:bg-blue-50"
-            >
-              Update guests
-            </button>
+            <p className="text-xs text-slate-500">
+              Online guest count updates are coming soon.
+            </p>
           </div>
 
           <div className="animate-fade-in-up-delay-2 rounded-2xl border border-slate-100 bg-white p-6 shadow-sm">
@@ -689,20 +673,18 @@ export default function ManageReservationPage() {
               </h2>
             </div>
             <div className="space-y-3">
-              <button
-                type="button"
-                className="flex w-full items-center gap-3 rounded-xl p-3 text-left transition-colors hover:bg-slate-50"
-              >
+              <div className="flex w-full items-center gap-3 rounded-xl bg-slate-50 p-3 text-left">
                 <HelpCircle className="h-4 w-4 flex-shrink-0 text-slate-400" />
                 <div>
                   <p className="text-sm font-medium text-slate-800">
-                    Get help from support
+                    Need help with your trip?
                   </p>
-                  <p className="text-xs text-slate-400">
-                    24/7 customer support
+                  <p className="text-xs text-slate-500">
+                    Live support chat is coming soon. For urgent check-in
+                    issues, use the complaint form after check-in.
                   </p>
                 </div>
-              </button>
+              </div>
             </div>
           </div>
 
@@ -839,7 +821,7 @@ export default function ManageReservationPage() {
             </div>
           ) : null}
         </div>
-      </main>
+      </div>
 
       <CancelReservationModal
         isOpen={cancelOpen}

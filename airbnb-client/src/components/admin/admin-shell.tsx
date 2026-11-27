@@ -37,6 +37,7 @@ import {
 import { logoutThunk } from "@/features/auth/authSlice";
 import { selectAuthStatus } from "@/features/auth/authSelectors";
 import { hasRealmRole, isJwtExpired, parseJwt } from "@/lib/jwt";
+import { hasRole } from "@/lib/route-access";
 import { cn } from "@/lib/utils";
 import type { AppDispatch, RootState } from "@/store";
 
@@ -132,7 +133,7 @@ export function AdminAccountMenu({
   const authUser = useSelector((state: RootState) => state.auth.user);
   const jwtUser = token ? parseJwt(token) : null;
   const roles = jwtUser?.realm_access?.roles ?? [];
-  const roleLabel = roles.includes("ADMIN") ? "ADMIN" : (roles[0] ?? "USER");
+  const roleLabel = hasRole(roles, "ADMIN") ? "ADMIN" : (roles[0] ?? "USER");
   const displayName =
     authUser?.fullName ||
     authUser?.name ||
@@ -141,8 +142,8 @@ export function AdminAccountMenu({
     "Admin";
   const email = authUser?.email || jwtUser?.email;
 
-  const handleLogout = () => {
-    dispatch(logoutThunk());
+  const handleLogout = async () => {
+    await dispatch(logoutThunk());
     router.push("/");
   };
 
@@ -210,7 +211,7 @@ export function AdminAccountMenu({
         <DropdownMenuSeparator />
         <DropdownMenuItem
           className="cursor-pointer rounded-[10px] text-[#c13515]"
-          onClick={handleLogout}
+          onClick={() => void handleLogout()}
         >
           <LogOut className="size-4" />
           Log out

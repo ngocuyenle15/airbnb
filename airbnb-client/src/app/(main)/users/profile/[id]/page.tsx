@@ -15,6 +15,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { type PublicProfilePageData, userAPI } from "@/api/endpoints/user";
+import { toSafeImageUrl } from "@/lib/safe-image-url";
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -299,16 +300,17 @@ export default async function PublicProfilePage({ params }: PageProps) {
     const reviewsCount = getHostReviewCount(profile);
     const listingsCount = getHostListingsCount(profile);
     const unavailableSections = profile.unavailableSections ?? [];
+    const safeHostAvatarUrl = toSafeImageUrl(profile.host.avatarUrl);
     return (
-      <main className="min-h-screen bg-white">
+      <div className="min-h-screen bg-white">
         <div className="mx-auto w-full max-w-7xl px-4 py-8 md:px-8 lg:px-10">
           <section className="border-b border-[#ebebeb] pb-8">
             <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
               <div className="flex items-start gap-5">
                 <div className="flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-[24px] border border-[#ebebeb] bg-[#f7f7f7]">
-                  {profile.host.avatarUrl ? (
+                  {safeHostAvatarUrl ? (
                     <Image
-                      src={profile.host.avatarUrl}
+                      src={safeHostAvatarUrl}
                       alt={displayName}
                       width={96}
                       height={96}
@@ -338,7 +340,7 @@ export default async function PublicProfilePage({ params }: PageProps) {
                       <ShieldCheck className="h-4 w-4 text-[#ff385c]" />
                       {getBadgeLabel(profile)}
                     </span>
-                    {profile.host.identityVerified !== false ? (
+                    {profile.host.identityVerified === true ? (
                       <span className="inline-flex items-center gap-2">
                         <BadgeCheck className="h-4 w-4 text-emerald-600" />
                         Identity verified
@@ -391,7 +393,7 @@ export default async function PublicProfilePage({ params }: PageProps) {
                     Identity
                   </div>
                   <p className="mt-3 text-sm leading-6 text-zinc-600">
-                    {profile.host.identityVerified !== false
+                    {profile.host.identityVerified === true
                       ? "Identity verification is marked as complete."
                       : "Identity verification is not marked as complete yet."}
                   </p>
@@ -418,32 +420,36 @@ export default async function PublicProfilePage({ params }: PageProps) {
 
               {reviews.length > 0 ? (
                 <div className="mt-5 grid grid-cols-1 gap-4 xl:grid-cols-2">
-                  {reviews.map((review, index) => (
-                    <article
-                      key={
-                        review.id ??
-                        review.listingId ??
-                        review.createdAt ??
-                        review.comment ??
-                        `review-${index}`
-                      }
-                      className="rounded-[16px] border border-[#ebebeb] bg-white p-5"
-                    >
-                      <div className="flex items-start gap-4">
-                        {review.reviewerAvatarUrl ? (
-                          <Image
-                            src={review.reviewerAvatarUrl}
-                            alt={review.reviewerName ?? "Reviewer"}
-                            width={48}
-                            height={48}
-                            unoptimized
-                            className="h-12 w-12 rounded-full object-cover"
-                          />
-                        ) : (
-                          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[#222222] text-sm font-semibold text-white">
-                            {initials(review.reviewerName)}
-                          </div>
-                        )}
+                  {reviews.map((review, index) => {
+                    const safeReviewerAvatarUrl = toSafeImageUrl(
+                      review.reviewerAvatarUrl,
+                    );
+                    return (
+                      <article
+                        key={
+                          review.id ??
+                          review.listingId ??
+                          review.createdAt ??
+                          review.comment ??
+                          `review-${index}`
+                        }
+                        className="rounded-[16px] border border-[#ebebeb] bg-white p-5"
+                      >
+                        <div className="flex items-start gap-4">
+                          {safeReviewerAvatarUrl ? (
+                            <Image
+                              src={safeReviewerAvatarUrl}
+                              alt={review.reviewerName ?? "Reviewer"}
+                              width={48}
+                              height={48}
+                              unoptimized
+                              className="h-12 w-12 rounded-full object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[#222222] text-sm font-semibold text-white">
+                              {initials(review.reviewerName)}
+                            </div>
+                          )}
 
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -480,7 +486,8 @@ export default async function PublicProfilePage({ params }: PageProps) {
                         </div>
                       </div>
                     </article>
-                  ))}
+                    );
+                  })}
                 </div>
               ) : (
                 <div className="mt-5 rounded-[16px] border border-dashed border-[#dddddd] bg-[#f7f7f7] px-6 py-10 text-center">
@@ -504,32 +511,36 @@ export default async function PublicProfilePage({ params }: PageProps) {
 
               {listings.length > 0 ? (
                 <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-                  {listings.map((listing, index) => (
-                    <article
-                      key={
-                        listing.id ??
-                        listing.title ??
-                        listing.city ??
-                        `listing-${index}`
-                      }
-                      className="overflow-hidden rounded-[16px] border border-[#ebebeb] bg-white"
-                    >
-                      <div className="aspect-[4/3] bg-[#f7f7f7]">
-                        {listing.thumbnailUrl ? (
-                          <Image
-                            src={listing.thumbnailUrl}
-                            alt={listing.title ?? "Listing"}
-                            width={800}
-                            height={600}
-                            unoptimized
-                            className="h-full w-full object-cover"
-                          />
-                        ) : (
-                          <div className="flex h-full w-full items-center justify-center text-[#ff385c]">
-                            <Home className="h-8 w-8" />
-                          </div>
-                        )}
-                      </div>
+                  {listings.map((listing, index) => {
+                    const safeThumbnailUrl = toSafeImageUrl(
+                      listing.thumbnailUrl,
+                    );
+                    return (
+                      <article
+                        key={
+                          listing.id ??
+                          listing.title ??
+                          listing.city ??
+                          `listing-${index}`
+                        }
+                        className="overflow-hidden rounded-[16px] border border-[#ebebeb] bg-white"
+                      >
+                        <div className="aspect-[4/3] bg-[#f7f7f7]">
+                          {safeThumbnailUrl ? (
+                            <Image
+                              src={safeThumbnailUrl}
+                              alt={listing.title ?? "Listing"}
+                              width={800}
+                              height={600}
+                              unoptimized
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center text-[#ff385c]">
+                              <Home className="h-8 w-8" />
+                            </div>
+                          )}
+                        </div>
 
                       <div className="p-5">
                         <div className="flex items-start justify-between gap-4">
@@ -568,7 +579,8 @@ export default async function PublicProfilePage({ params }: PageProps) {
                         </div>
                       </div>
                     </article>
-                  ))}
+                    );
+                  })}
                 </div>
               ) : (
                 <div className="mt-5 rounded-[16px] border border-dashed border-[#dddddd] bg-[#f7f7f7] px-6 py-10 text-center">
@@ -583,7 +595,7 @@ export default async function PublicProfilePage({ params }: PageProps) {
             </section>
           </div>
         </div>
-      </main>
+      </div>
     );
   } catch {
     return notFound();

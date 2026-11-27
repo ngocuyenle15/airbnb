@@ -7,6 +7,10 @@ import { useState } from "react";
 import { activityAPI } from "@/api/endpoints/activity";
 import { formatPrice } from "@/contants";
 import { authStorage } from "@/lib/auth-storage";
+import {
+  isFlakyImageHost,
+  resolveListingImageUrl,
+} from "@/lib/safe-image-url";
 
 export interface HomeListingCardProps {
   listingId: string;
@@ -29,18 +33,6 @@ interface ListingCardProps {
 }
 
 const listingFallbackImage = "/header/home.png";
-const flakyImageHosts = ["loremflickr.com", "picsum.photos"];
-
-function shouldBypassImageOptimizer(src: string) {
-  try {
-    const hostname = new URL(src).hostname.replace(/^www\./, "");
-    return flakyImageHosts.some(
-      (domain) => hostname === domain || hostname.endsWith(`.${domain}`),
-    );
-  } catch {
-    return false;
-  }
-}
 
 const ListingCard: React.FC<ListingCardProps> = ({
   listing,
@@ -49,10 +41,12 @@ const ListingCard: React.FC<ListingCardProps> = ({
   onToggleWishlist,
 }) => {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const safeCoverImageUrl = resolveListingImageUrl(
+    listing.coverImageUrl,
+    listingFallbackImage,
+  );
   const imageSource =
-    listing.coverImageUrl && failedSrc !== listing.coverImageUrl
-      ? listing.coverImageUrl
-      : listingFallbackImage;
+    failedSrc !== safeCoverImageUrl ? safeCoverImageUrl : listingFallbackImage;
 
   const recordClick = () => {
     const token =
@@ -82,9 +76,9 @@ const ListingCard: React.FC<ListingCardProps> = ({
             sizes="(max-width: 767px) 75vw, (max-width: 1023px) 20vw, 15vw"
             unoptimized={
               imageSource !== listingFallbackImage &&
-              shouldBypassImageOptimizer(imageSource)
+              isFlakyImageHost(imageSource)
             }
-            onError={() => setFailedSrc(listing.coverImageUrl)}
+            onError={() => setFailedSrc(safeCoverImageUrl)}
           />
 
           {(listing.isGuestFavorite || listing.instantBook) && (
@@ -112,8 +106,8 @@ const ListingCard: React.FC<ListingCardProps> = ({
             <span className="font-bold">
               {formatPrice(listing.basePrice, listing.currency)}
             </span>
-            <span className="text-neutral-600"> for 2 nights</span>
-            {listing.rating && (
+            <span className="text-neutral-600"> / night</span>
+            {listing.rating != null && listing.rating > 0 && (
               <div className="flex items-center gap-1">
                 <Star size={10} className="fill-neutral-900" />
                 <span className="text-[12px] font-medium">

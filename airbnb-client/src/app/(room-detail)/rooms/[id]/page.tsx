@@ -22,6 +22,7 @@ import Link from "next/link";
 import { notFound, useParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useSelector } from "react-redux";
+import { toast } from "sonner";
 
 import { activityAPI } from "@/api/endpoints/activity";
 import { getListingUnavailableDates } from "@/api/endpoints/booking";
@@ -348,6 +349,7 @@ export default function RoomDetail() {
   const [ratings, setRatings] = useState<RatingRecord[]>([]);
   const [averageRating, setAverageRating] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [isNotFound, setIsNotFound] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const availabilityThrough = endOfMonth(
     addMonths(startOfMonth(new Date()), 11),
@@ -489,7 +491,7 @@ export default function RoomDetail() {
         const listingData = unwrapApiData(listingResponse.data);
 
         if (!listingData) {
-          notFound();
+          if (!cancelled) setIsNotFound(true);
           return;
         }
 
@@ -532,9 +534,6 @@ export default function RoomDetail() {
         if (!nextHost?.fullName && !nextHost?.avatarUrl) {
           void fetchHost(listingData.hostId);
         }
-
-        void fetchRatings(listingData.listingId);
-        void fetchAvailability(listingData.listingId);
       } catch (fetchError) {
         console.error("Failed to fetch listing:", fetchError);
         if (!cancelled) {
@@ -560,7 +559,10 @@ export default function RoomDetail() {
       }
     };
 
-    fetchData();
+    setIsNotFound(false);
+    void fetchData();
+    void fetchRatings(id);
+    void fetchAvailability(id);
 
     return () => {
       cancelled = true;
@@ -595,6 +597,10 @@ export default function RoomDetail() {
 
   if (loading) {
     return <LoadingScreen />;
+  }
+
+  if (isNotFound) {
+    notFound();
   }
 
   if (errorMessage || !listing) {
@@ -636,8 +642,23 @@ export default function RoomDetail() {
     Math.round((listing.numBeds || sleepCount) / sleepCount),
   );
 
+  const handleShare = async () => {
+    const url = window.location.href;
+    try {
+      if (typeof navigator !== "undefined" && navigator.share) {
+        await navigator.share({ title: listing.title, url });
+        return;
+      }
+      await navigator.clipboard.writeText(url);
+      toast.success("Link copied to clipboard");
+    } catch (err) {
+      if ((err as { name?: string })?.name === "AbortError") return;
+      toast.error("Could not copy link");
+    }
+  };
+
   return (
-    <main className="min-h-screen bg-white">
+    <div className="min-h-screen bg-white">
       <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-10">
         <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-4 border-b border-[#ebebeb] pb-5">
@@ -663,6 +684,7 @@ export default function RoomDetail() {
               <div className="flex items-center gap-3">
                 <button
                   type="button"
+                  onClick={() => void handleShare()}
                   className="inline-flex items-center gap-2 rounded-full border border-[#dddddd] bg-white px-4 py-2 text-sm font-medium text-[#222222] transition hover:border-[#222222]"
                 >
                   <Share className="h-4 w-4" />
@@ -975,6 +997,6 @@ export default function RoomDetail() {
           </div>
         </div>
       </div>
-    </main>
+    </div>
   );
 }

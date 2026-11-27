@@ -22,8 +22,12 @@ export function decideRouteAccess(
   pathname: string,
   session: SessionClaims | null,
 ): RouteDecision {
-  const isAdmin = pathname === "/admin" || pathname.startsWith("/admin/");
-  const isHost = pathname === "/host" || pathname.startsWith("/host/");
+  const normalizedPath =
+    pathname.length > 1 ? pathname.replace(/\/+$/, "") || "/" : pathname;
+  const isAdmin =
+    normalizedPath === "/admin" || normalizedPath.startsWith("/admin/");
+  const isHost =
+    normalizedPath === "/host" || normalizedPath.startsWith("/host/");
   if (!isAdmin && !isHost) return { action: "allow" };
   if (!session) return { action: "login" };
 
@@ -33,7 +37,7 @@ export function decideRouteAccess(
       : { action: "forbidden" };
   }
   // Host onboarding only needs a signed-in user; the payout account belongs to that user.
-  if (pathname === "/host/become") return { action: "allow" };
+  if (normalizedPath === "/host/become") return { action: "allow" };
   return hasRole(session.roles, "HOST")
     ? { action: "allow" }
     : { action: "forbidden" };

@@ -14,11 +14,15 @@ import {
   formatCurrency,
   getDaysUntilCheckIn,
 } from "@/lib/utils";
+import {
+  isFlakyImageHost,
+  resolveListingImageUrl,
+} from "@/lib/safe-image-url";
 
 import { ReservationStatusBadge } from "./ReservationStatusBadge";
 import { PaymentCountdownTimer } from "./PaymentCountdownTimer";
 import { usePaymentCountdown } from "./usePaymentCountdown";
-import { BookingStatus, BookingTripsResponse } from "@/types/booking.type";
+import type { BookingStatus, BookingTripsResponse } from "@/types/booking.type";
 import { useResumePayment } from "@/hooks/useResumePayment";
 
 interface TripsCardProps {
@@ -84,9 +88,12 @@ export function TripsCard({ trip }: TripsCardProps) {
         {/* Image */}
         <div className="relative w-full h-52 overflow-hidden">
           <Image
-            src={trip.coverImageUrl}
+            src={resolveListingImageUrl(trip.coverImageUrl)}
             alt={trip.title}
             fill
+            unoptimized={isFlakyImageHost(
+              resolveListingImageUrl(trip.coverImageUrl),
+            )}
             className={cn(
               "object-cover transition-transform duration-500 group-hover:scale-105",
               isCancelled ? "grayscale" : "",

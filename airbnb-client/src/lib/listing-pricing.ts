@@ -29,7 +29,10 @@ export function buildPricingPayload(
   const cleaningFee = isBlank(pricing.cleaningFee)
     ? undefined
     : Number(pricing.cleaningFee);
-  if (cleaningFee !== undefined && cleaningFee < 0) {
+  if (
+    cleaningFee !== undefined &&
+    (!Number.isFinite(cleaningFee) || cleaningFee < 0)
+  ) {
     return { ok: false, error: "Cleaning fee cannot be negative." };
   }
 
@@ -39,7 +42,7 @@ export function buildPricingPayload(
   const weekendPrice = isBlank(pricing.weekendPrice)
     ? 0
     : Number(pricing.weekendPrice);
-  if (weekendPrice < 0) {
+  if (!Number.isFinite(weekendPrice) || weekendPrice < 0) {
     return {
       ok: false,
       error: "Weekend price cannot be negative. Leave it empty for none.",

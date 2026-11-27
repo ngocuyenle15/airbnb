@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import { useMemo, useState } from "react";
 import { Camera, Images } from "lucide-react";
 import {
@@ -9,12 +8,48 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { resolveListingImageUrl } from "@/lib/safe-image-url";
 
 type ListingPhoto = {
   photoUrl?: string;
   caption?: string;
   isCover?: boolean;
 };
+
+const FALLBACK_IMAGE = "/header/home.png";
+
+function SafeImage({
+  src,
+  alt,
+  className,
+  priority,
+}: {
+  src: string;
+  alt?: string;
+  className?: string;
+  sizes?: string;
+  priority?: boolean;
+  unoptimized?: boolean;
+}) {
+  const safeSrc = resolveListingImageUrl(src, FALLBACK_IMAGE);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const displaySrc = failedSrc === safeSrc ? FALLBACK_IMAGE : safeSrc;
+
+  return (
+    <img
+      src={displaySrc}
+      alt={alt ?? "photo"}
+      loading={priority ? "eager" : "lazy"}
+      className={`${className ?? ""} h-full w-full object-cover`}
+      onError={() => {
+        if (displaySrc !== FALLBACK_IMAGE) {
+          setFailedSrc(safeSrc);
+        }
+      }}
+      style={{ objectFit: "cover" }}
+    />
+  );
+}
 
 export function ListingGallery({
   photos = [],
@@ -23,42 +58,6 @@ export function ListingGallery({
   photos?: ListingPhoto[];
   title?: string;
 }) {
-  const [erroredMap, setErroredMap] = useState<Record<string, boolean>>({});
-
-  const SafeImage = ({
-    src,
-    alt,
-    className,
-    sizes,
-    priority,
-    unoptimized,
-  }: {
-    src: string;
-    alt?: string;
-    className?: string;
-    sizes?: string;
-    priority?: boolean;
-    unoptimized?: boolean;
-  }) => {
-    const hasErrored = !!erroredMap[src];
-    const fallback = "/header/home.png"; // public fallback image
-
-    const displaySrc = hasErrored ? fallback : src;
-
-    return (
-      <img
-        src={displaySrc}
-        alt={alt ?? "photo"}
-        loading={priority ? "eager" : "lazy"}
-        className={`${className ?? ""} h-full w-full object-cover`}
-        onError={(e) => {
-          // if the displaySrc already fallback, don't infinite loop
-          if (!hasErrored) setErroredMap((prev) => ({ ...prev, [src]: true }));
-        }}
-        style={{ objectFit: "cover" }}
-      />
-    );
-  };
 
   const normalizedPhotos = useMemo(
     () => photos.filter((photo): photo is ListingPhoto => !!photo?.photoUrl),

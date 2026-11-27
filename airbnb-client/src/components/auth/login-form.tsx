@@ -35,6 +35,7 @@ export function LoginForm({
 
   const [showPassword, setShowPassword] = useState(false);
   const [hasSubmitted, setHasSubmitted] = useState(false);
+  const [showForgotNote, setShowForgotNote] = useState(false);
 
   const {
     register,
@@ -133,13 +134,20 @@ export function LoginForm({
             </p>
           )}
 
-          <div className="mt-2 flex justify-end">
-            <Link
-              href="#"
+          <div className="mt-2 flex flex-col items-end gap-1">
+            <button
+              type="button"
+              onClick={() => setShowForgotNote((prev) => !prev)}
               className="text-sm font-semibold text-[#222222] underline underline-offset-2 hover:text-black"
             >
               Forgot password?
-            </Link>
+            </button>
+            {showForgotNote ? (
+              <p className="text-xs text-[#717171]">
+                Self-service password reset is not available yet. Please contact
+                support.
+              </p>
+            ) : null}
           </div>
         </div>
 

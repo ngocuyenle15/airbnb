@@ -275,8 +275,8 @@ export default function NotificationBell() {
   const sessionKey = isAuthenticated ? notificationCacheKey : null;
 
   const refreshNotifications = useCallback(
-    async (limit: number) => {
-      if (!sessionKey) return;
+    async (limit: number, signal?: AbortSignal) => {
+      if (!sessionKey || signal?.aborted) return;
 
       setLoading(true);
       try {
@@ -287,10 +287,14 @@ export default function NotificationBell() {
           limit + 1,
         );
 
+        if (signal?.aborted) return;
+
         const fetched = listResponse.data.items ?? [];
         const rawItems = fetched.slice(0, limit);
         const nextUnread = listResponse.data.totalUnread ?? 0;
 
+        itemsRef.current = rawItems;
+        unreadRef.current = nextUnread;
         setItems(rawItems);
         setHasMore(fetched.length > limit);
         setUnreadCount(nextUnread);
@@ -298,7 +302,9 @@ export default function NotificationBell() {
       } catch {
         // keep current state
       } finally {
-        setLoading(false);
+        if (!signal?.aborted) {
+          setLoading(false);
+        }
       }
     },
     [sessionKey, writeCache],
@@ -373,7 +379,7 @@ export default function NotificationBell() {
         }
 
         if (controller.signal.aborted) return;
-        await refreshNotifications(pageSizeRef.current);
+        await refreshNotifications(pageSizeRef.current, controller.signal);
         await waitForReconnect(reconnectDelayMs, controller.signal);
         reconnectDelayMs = Math.min(reconnectDelayMs * 2, 30000);
       }
@@ -396,12 +402,12 @@ export default function NotificationBell() {
 
   const handleMarkAllRead = async () => {
     if (unreadCount <= 0) return;
+    const nextItems = itemsRef.current.map((item) => ({ ...item, read: true }));
+    itemsRef.current = nextItems;
+    unreadRef.current = 0;
     setUnreadCount(0);
-    setItems((current) => {
-      const nextItems = current.map((item) => ({ ...item, read: true }));
-      writeCache(nextItems, 0);
-      return nextItems;
-    });
+    setItems(nextItems);
+    writeCache(nextItems, 0);
     try {
       await notificationAPI.markAllRead();
     } catch {
@@ -412,12 +418,15 @@ export default function NotificationBell() {
   const handleNotificationClick = useCallback(
     async (notification: NotificationItem) => {
       if (!notification.read) {
-        setUnreadCount((current) => Math.max(0, current - 1));
-        setItems((current) =>
-          current.map((item) =>
-            item.id === notification.id ? { ...item, read: true } : item,
-          ),
+        const nextUnread = Math.max(0, unreadRef.current - 1);
+        const nextItems = itemsRef.current.map((item) =>
+          item.id === notification.id ? { ...item, read: true } : item,
         );
+        itemsRef.current = nextItems;
+        unreadRef.current = nextUnread;
+        setUnreadCount(nextUnread);
+        setItems(nextItems);
+        writeCache(nextItems, nextUnread);
 
         if (isMongoObjectId(notification.id)) {
           void notificationAPI.markRead(notification.id).catch(() => {
@@ -428,7 +437,7 @@ export default function NotificationBell() {
 
       setOpen(false);
     },
-    [pageSize, refreshNotifications],
+    [pageSize, refreshNotifications, writeCache],
   );
 
   const renderNotificationItem = useCallback(
@@ -535,7 +544,7 @@ export default function NotificationBell() {
       </button>
 
       {open ? (
-        <div className="absolute right-0 top-full z-50 mt-3 w-[420px] overflow-hidden rounded-[20px] border border-zinc-200 bg-white shadow-[0_18px_60px_rgba(15,23,42,0.16)]">
+        <div className="absolute right-0 top-full z-50 mt-3 w-[420px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-[20px] border border-zinc-200 bg-white shadow-[0_18px_60px_rgba(15,23,42,0.16)]">
           <div className="border-b border-zinc-100 bg-zinc-50/80 px-4 py-3">
             <div className="flex items-start justify-between gap-3">
               <div>

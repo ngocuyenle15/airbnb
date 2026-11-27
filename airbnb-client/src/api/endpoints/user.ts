@@ -102,7 +102,7 @@ export const userAPI = {
     keycloakUserId: string,
   ): Promise<AxiosResponse<PublicHostResponseDTO>> => {
     return apiClient.get<PublicHostResponseDTO>(
-      `${prefix}/users/public/${keycloakUserId}`,
+      `${prefix}/users/public/${encodeURIComponent(keycloakUserId)}`,
       publicRequest,
     );
   },
@@ -122,10 +122,13 @@ export const userAPI = {
     params?: { reviewPage?: number; listingPage?: number },
   ): Promise<AxiosResponse<PublicUserProfile>> => {
     return apiClient
-      .get<HostProfileResponseDTO>(`${prefix}/profile/${id}`, {
-        params,
-        ...publicRequest,
-      })
+      .get<HostProfileResponseDTO>(
+        `${prefix}/profile/${encodeURIComponent(id)}`,
+        {
+          params,
+          ...publicRequest,
+        },
+      )
       .then((response) => {
         const host = response.data?.host;
 
@@ -149,9 +152,12 @@ export const userAPI = {
     id: string,
     params?: { reviewPage?: number; listingPage?: number },
   ): Promise<AxiosResponse<PublicProfilePageData>> => {
-    return apiClient.get<PublicProfilePageData>(`${prefix}/profile/${id}`, {
-      params,
-      ...publicRequest,
-    });
+    return apiClient.get<PublicProfilePageData>(
+      `${prefix}/profile/${encodeURIComponent(id)}`,
+      {
+        params,
+        ...publicRequest,
+      },
+    );
   },
 };

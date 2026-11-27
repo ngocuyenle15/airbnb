@@ -33,6 +33,9 @@ describe("decideRouteAccess", () => {
       "forbidden",
     );
     expect(decideRouteAccess("/host/become", session([])).action).toBe("allow");
+    expect(decideRouteAccess("/host/become/", session([])).action).toBe(
+      "allow",
+    );
   });
 });
 

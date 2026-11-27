@@ -35,14 +35,21 @@ export async function fetchPagesUntilCovered<T>(
   getId: (item: T) => string,
   neededIds: Iterable<string>,
   maxPages = 10,
+  signal?: AbortSignal,
 ): Promise<T[]> {
   const missing = new Set(neededIds);
   const collected: T[] = [];
   let page = 0;
   let totalPages = 1;
 
-  while (missing.size > 0 && page < totalPages && page < maxPages) {
+  while (
+    !signal?.aborted &&
+    missing.size > 0 &&
+    page < totalPages &&
+    page < maxPages
+  ) {
     const result = await fetchPage(page);
+    if (signal?.aborted) break;
     collected.push(...result.content);
     for (const item of result.content) missing.delete(getId(item));
     totalPages = result.totalPages;

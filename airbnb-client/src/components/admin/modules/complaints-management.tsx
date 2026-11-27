@@ -434,7 +434,12 @@ export function ComplaintsManagementModule() {
                 >
                   {submitting ? "Submitting..." : "Submit decision"}
                 </Button>
-                <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+                <AlertDialog
+                  open={confirmOpen}
+                  onOpenChange={(open) => {
+                    if (!open && !submitting) setConfirmOpen(false);
+                  }}
+                >
                   <AlertDialogContent>
                     <AlertDialogHeader>
                       <AlertDialogTitle>
@@ -455,7 +460,12 @@ export function ComplaintsManagementModule() {
                       </AlertDialogCancel>
                       <AlertDialogAction
                         disabled={submitting}
-                        onClick={() => void submitDecision()}
+                        onClick={(event) => {
+                          event.preventDefault();
+                          void submitDecision().finally(() => {
+                            setConfirmOpen(false);
+                          });
+                        }}
                       >
                         Confirm decision
                       </AlertDialogAction>

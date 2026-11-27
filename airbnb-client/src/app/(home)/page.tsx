@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import {
-  HomeSectionResponse,
+  type HomeSectionResponse,
   listingAPI,
   unwrapApiData,
 } from "@/api/endpoints/listing";
@@ -39,26 +39,46 @@ export default function Home() {
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
   const scrollRefs = useRef<Record<string, HTMLDivElement | null>>({});
-  const personalizedHomeLoadedRef = useRef(false);
   const loginModal = useLoginModal();
   const isAuthenticated = useSelector(selectIsAuthenticated);
+  const authStatus = useSelector((state: RootState) => state.auth.status);
   const token = useSelector((state: RootState) => state.auth.token);
 
   const { hydrateWishlist, toggleListing, listingMap, pendingByListingId } =
     useWishlistStore();
 
   useEffect(() => {
-    let cancelled = false;
+    if (authStatus !== "ready") return;
 
-    const fetchPublicData = async () => {
+    let cancelled = false;
+    const requestToken = token ?? authStorage.getAccessToken();
+
+    const fetchHomeSections = async () => {
+      setLoading(true);
       try {
+        if (isAuthenticated && requestToken) {
+          try {
+            const personalizedResponse = await listingAPI.getHomeSections(
+              undefined,
+              requestToken,
+            );
+            if (cancelled) return;
+            if (personalizedResponse.data.code === 1000) {
+              setSections(unwrapApiData(personalizedResponse.data));
+              setErrorMessage("");
+              return;
+            }
+          } catch {
+            if (cancelled) return;
+            // Fall back to public sections if personalized request fails.
+          }
+        }
+
         const response = await listingAPI.getPublicHomeSections(undefined);
         if (cancelled) return;
 
         if (response.data.code === 1000) {
-          if (!personalizedHomeLoadedRef.current) {
-            setSections(unwrapApiData(response.data));
-          }
+          setSections(unwrapApiData(response.data));
           setErrorMessage("");
         } else {
           setErrorMessage(response.data.message ?? "Khong the tai du lieu.");
@@ -73,54 +93,20 @@ export default function Home() {
       }
     };
 
-    setLoading(true);
-    void fetchPublicData();
+    void fetchHomeSections();
 
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [authStatus, isAuthenticated, token]);
 
   useEffect(() => {
-    const requestToken = token ?? authStorage.getAccessToken();
-    if (!isAuthenticated && !requestToken) return;
-    if (!requestToken) return;
-
-    let cancelled = false;
-
-    const fetchPersonalizedData = async () => {
-      try {
-        const response = await listingAPI.getHomeSections(
-          undefined,
-          requestToken,
-        );
-        if (cancelled) return;
-
-        if (response.data.code === 1000) {
-          personalizedHomeLoadedRef.current = true;
-          setSections(unwrapApiData(response.data));
-          setErrorMessage("");
-        }
-      } catch {
-        if (!cancelled) {
-          // Keep the public home sections already on screen.
-        }
-      }
-    };
-
-    void fetchPersonalizedData();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [isAuthenticated, token]);
-
-  useEffect(() => {
+    if (authStatus !== "ready") return;
     const requestToken = token ?? authStorage.getAccessToken();
     if (!isAuthenticated && !requestToken) return;
     if (!requestToken) return;
     void hydrateWishlist(requestToken);
-  }, [hydrateWishlist, isAuthenticated, token]);
+  }, [authStatus, hydrateWishlist, isAuthenticated, token]);
 
   const handleToggleWishlist = async (listingId: string) => {
     const authToken =
@@ -151,7 +137,7 @@ export default function Home() {
     return <div className="py-8 text-center text-red-500">{errorMessage}</div>;
 
   return (
-    <main className="mx-auto w-full max-w-630 px-4 pb-10 sm:px-8 lg:px-10 xl:px-24">
+    <div className="mx-auto w-full max-w-630 px-4 pb-10 sm:px-8 lg:px-10 xl:px-24">
       <div className="flex flex-col gap-12">
         {sections.map((section) => (
           <section
@@ -247,6 +233,6 @@ export default function Home() {
           </section>
         ))}
       </div>
-    </main>
+    </div>
   );
 }

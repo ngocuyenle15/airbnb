@@ -21,10 +21,16 @@ export function syncServerClock(): Promise<void> {
         const sentAt = Date.now();
         const response = await fetch("/api/time", { cache: "no-store" });
         const receivedAt = Date.now();
+        if (!response.ok) {
+          syncPromise = null;
+          return;
+        }
         const { now } = (await response.json()) as { now?: number };
         if (typeof now === "number" && Number.isFinite(now)) {
           // Assume the server read its clock halfway through the round trip.
           offsetMs = now - (sentAt + receivedAt) / 2;
+        } else {
+          syncPromise = null;
         }
       } catch {
         // Fail safe: keep the client clock and allow a later retry.

@@ -424,6 +424,10 @@ function timelineSteps(reservation: HostReservationDetailResponse) {
     reservation.status === "CANCELLED_BY_GUEST" ||
     reservation.status === "CANCELLED_BY_HOST" ||
     reservation.status === "CANCELLED_BY_ADMIN";
+  const stayActiveOrPast =
+    !cancelled &&
+    reservation.status !== "EXPIRED" &&
+    reservation.status !== "PENDING_PAYMENT";
   const now = new Date();
   const checkInAt = scheduledCheckInAt(reservation);
   const checkOutAt = scheduledCheckOutAt(reservation);
@@ -449,13 +453,14 @@ function timelineSteps(reservation: HostReservationDetailResponse) {
       key: "checked-in",
       label: "Check-in opens",
       value: formatDateTime(checkInAt.toISOString()),
-      done: now >= checkInAt || !!reservation.checkedInAt,
+      done: stayActiveOrPast && (now >= checkInAt || !!reservation.checkedInAt),
     },
     {
       key: "checked-out",
       label: "Checkout",
       value: formatDateTime(checkOutAt.toISOString()),
-      done: now >= checkOutAt || !!reservation.checkedOutAt,
+      done:
+        stayActiveOrPast && (now >= checkOutAt || !!reservation.checkedOutAt),
     },
     {
       key: "final",
@@ -464,7 +469,9 @@ function timelineSteps(reservation: HostReservationDetailResponse) {
         ? formatDateTime(reservation.cancelledAt)
         : formatDateTime(checkOutAt.toISOString()),
       done:
-        cancelled || now >= checkOutAt || reservation.status === "COMPLETED",
+        cancelled ||
+        (stayActiveOrPast &&
+          (now >= checkOutAt || reservation.status === "COMPLETED")),
       danger: cancelled,
     },
   ];

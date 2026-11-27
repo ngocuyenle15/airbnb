@@ -1,6 +1,6 @@
 "use client";
 
-import { Calendar, MoreHorizontal, Search, X } from "lucide-react";
+import { Calendar, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import {
   type AdminPaymentOverview,
@@ -10,17 +10,27 @@ import {
   listAdminHostPayables,
   listAdminReservations,
   listAdminTransactions,
+  markAdminHostPayableSettled,
 } from "@/api/endpoints/admin";
 import { useAdminToken } from "@/components/admin/admin-shell";
 import {
   AdminEmptyState,
   AdminErrorState,
   AdminLoadingRows,
+  AdminPageHeader,
   formatAdminDate,
   getAdminErrorMessage,
   TextStatusPill,
 } from "@/components/admin/admin-ui";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import {
   Table,
@@ -227,6 +237,11 @@ export function TransactionsManagementModule() {
   const [activeTab, setActiveTab] = useState<TransactionTab>("PAYMENTS");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
+  const [settlingPayout, setSettlingPayout] =
+    useState<AdminTransactionRecord | null>(null);
+  const [bankReference, setBankReference] = useState("");
+  const [settling, setSettling] = useState(false);
+  const [settleFeedback, setSettleFeedback] = useState<string | null>(null);
   const reservationsByBookingId = useMemo(
     () =>
       new Map(
@@ -237,6 +252,7 @@ export function TransactionsManagementModule() {
 
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
     setLoading(true);
     setError(null);
 
@@ -302,9 +318,11 @@ export function TransactionsManagementModule() {
           },
           (reservation) => reservation.bookingId,
           neededBookingIds,
+          10,
+          controller.signal,
         )
           .then((loaded) => {
-            if (active) setReservations(loaded);
+            if (active && !controller.signal.aborted) setReservations(loaded);
           })
           .catch(() => {
             // Names fall back to "Guest"/"Host"; the transactions stay visible.
@@ -328,8 +346,48 @@ export function TransactionsManagementModule() {
 
     return () => {
       active = false;
+      controller.abort();
     };
   }, [token]);
+
+  async function handleConfirmSettle() {
+    if (!settlingPayout || settling) return;
+    setSettling(true);
+    setSettleFeedback(null);
+    try {
+      const response = await markAdminHostPayableSettled(
+        token,
+        settlingPayout.id,
+        {
+          bankTransactionReference: bankReference.trim(),
+        },
+      );
+      const updated = response.data;
+      setTransactions((current) =>
+        current.map((item) =>
+          item.id === settlingPayout.id
+            ? {
+                ...item,
+                status: updated?.status ?? "COMPLETED",
+                providerId:
+                  updated?.bankTransactionReference ??
+                  (bankReference.trim() || item.providerId),
+                createdAt: updated?.settledAt ?? item.createdAt,
+              }
+            : item,
+        ),
+      );
+      setSettleFeedback("Payout marked as settled.");
+      setSettlingPayout(null);
+      setBankReference("");
+    } catch (err) {
+      setSettleFeedback(
+        getAdminErrorMessage(err, "Unable to mark payout as settled."),
+      );
+    } finally {
+      setSettling(false);
+    }
+  }
 
   const currency = overview.summary.currency || "USD";
   const rows = useMemo(
@@ -354,94 +412,90 @@ export function TransactionsManagementModule() {
   }, [page, totalPages]);
 
   return (
-    <main className="min-h-screen bg-white text-[#1a2b49]">
-      <div className="mx-auto max-w-[1520px] px-5 py-4 sm:px-8">
-        <div className="flex flex-col gap-4 border-b border-[#d9e2ef] pb-5 lg:flex-row lg:items-center lg:justify-between">
-          <div className="relative max-w-[460px] flex-1">
-            <Search className="absolute left-4 top-1/2 size-4 -translate-y-1/2 text-[#526680]" />
-            <Input
-              value={search}
-              onChange={(event) => {
-                setSearch(event.target.value);
-                setPage(1);
-              }}
-              placeholder="Search"
-              className="h-11 rounded-[8px] border-0 bg-[#f3f6fb] pl-11 text-[#1a2b49] shadow-none focus-visible:ring-[#635bff]"
-            />
-          </div>
-        </div>
-
-        <div className="mt-8 flex flex-col gap-5">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-            <div>
-              <h1 className="text-3xl font-semibold tracking-tight text-[#172033]">
-                Transactions
-              </h1>
-              <div className="mt-5 flex flex-wrap gap-7 border-b border-[#d9e2ef]">
-                {tabs.map((tab) => (
-                  <button
-                    key={tab.value}
-                    type="button"
-                    onClick={() => {
-                      setActiveTab(tab.value);
-                      setPage(1);
-                    }}
-                    className={cn(
-                      "-mb-px border-b-2 px-0 pb-3 text-sm font-semibold transition",
-                      activeTab === tab.value
-                        ? "border-[#635bff] text-[#635bff]"
-                        : "border-transparent text-[#314766] hover:text-[#172033]",
-                    )}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
+    <>
+      <AdminPageHeader
+        eyebrow="Payment operations"
+        title="Transactions"
+        description="Review payments, host payouts, and refunds from payment-service."
+      />
+      <main className="min-h-screen bg-white text-[#1a2b49]">
+        <div className="mx-auto max-w-[1520px] px-5 py-6 sm:px-8">
+          <div className="flex flex-col gap-4 border-b border-[#d9e2ef] pb-5 lg:flex-row lg:items-center lg:justify-between">
+            <div className="relative max-w-[460px] flex-1">
+              <Search className="absolute left-4 top-1/2 size-4 -translate-y-1/2 text-[#526680]" />
+              <Input
+                value={search}
+                onChange={(event) => {
+                  setSearch(event.target.value);
+                  setPage(1);
+                }}
+                placeholder="Search"
+                className="h-11 rounded-[8px] border-0 bg-[#f3f6fb] pl-11 text-[#1a2b49] shadow-none focus-visible:ring-[#635bff]"
+              />
             </div>
           </div>
 
-          {error ? <AdminErrorState description={error} /> : null}
-
-          <div className="flex items-center justify-between rounded-[8px] bg-[#f4f7fb] px-5 py-4 text-sm text-[#314766]">
-            <p>
-              Payment operations are grouped by payment, payout, and refund
-              activity.
-            </p>
-            <button
-              type="button"
-              className="rounded-[6px] p-1 text-[#526680] hover:bg-white"
-              aria-label="Dismiss transaction note"
-            >
-              <X className="size-4" />
-            </button>
-          </div>
-
-          <section className="grid gap-2 md:grid-cols-2 xl:grid-cols-4">
-            {summaryCards.map((card, index) => (
-              <button
-                key={card.label}
-                type="button"
-                className={cn(
-                  "min-h-[86px] rounded-[8px] border bg-white p-4 text-left transition hover:border-[#b8c6d9]",
-                  index === 0
-                    ? "border-[#635bff] ring-1 ring-[#635bff]"
-                    : "border-[#d9e2ef]",
-                )}
-              >
-                <p
+          <div className="mt-6 flex flex-col gap-5">
+            <div className="flex flex-wrap gap-7 border-b border-[#d9e2ef]">
+              {tabs.map((tab) => (
+                <button
+                  key={tab.value}
+                  type="button"
+                  onClick={() => {
+                    setActiveTab(tab.value);
+                    setPage(1);
+                  }}
                   className={cn(
-                    "text-sm font-semibold",
-                    index === 0 ? "text-[#635bff]" : "text-[#314766]",
+                    "-mb-px border-b-2 px-0 pb-3 text-sm font-semibold transition",
+                    activeTab === tab.value
+                      ? "border-[#635bff] text-[#635bff]"
+                      : "border-transparent text-[#314766] hover:text-[#172033]",
                   )}
                 >
-                  {card.label}
-                </p>
-                <p className="mt-2 text-xl font-semibold text-[#314766]">
-                  {card.value}
-                </p>
-              </button>
-            ))}
-          </section>
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            {error ? <AdminErrorState description={error} /> : null}
+            {settleFeedback ? (
+              <div className="rounded-[8px] border border-[#d9e2ef] bg-[#f4f7fb] px-5 py-3 text-sm text-[#314766]">
+                {settleFeedback}
+              </div>
+            ) : null}
+
+            <div className="rounded-[8px] bg-[#f4f7fb] px-5 py-4 text-sm text-[#314766]">
+              <p>
+                Payment operations are grouped by payment, payout, and refund
+                activity.
+              </p>
+            </div>
+
+            <section className="grid gap-2 md:grid-cols-2 xl:grid-cols-4">
+              {summaryCards.map((card, index) => (
+                <div
+                  key={card.label}
+                  className={cn(
+                    "min-h-[86px] rounded-[8px] border bg-white p-4 text-left",
+                    index === 0
+                      ? "border-[#635bff] ring-1 ring-[#635bff]"
+                      : "border-[#d9e2ef]",
+                  )}
+                >
+                  <p
+                    className={cn(
+                      "text-sm font-semibold",
+                      index === 0 ? "text-[#635bff]" : "text-[#314766]",
+                    )}
+                  >
+                    {card.label}
+                  </p>
+                  <p className="mt-2 text-xl font-semibold text-[#314766]">
+                    {card.value}
+                  </p>
+                </div>
+              ))}
+            </section>
 
           <div className="border-b border-[#d9e2ef] pb-3">
             <div className="text-sm text-[#526680]">
@@ -458,12 +512,9 @@ export function TransactionsManagementModule() {
                   <AdminLoadingRows rows={8} />
                 </div>
               ) : rows.length ? (
-                <Table className="min-w-[1080px]">
+                <Table className="min-w-[1040px]">
                   <TableHeader>
                     <TableRow className="border-[#e6edf5] bg-white hover:bg-white">
-                      <TableHead className="w-10">
-                        <span className="block size-4 rounded-[4px] border border-[#c8d5e4]" />
-                      </TableHead>
                       <TableHead className="text-[#172033]">Amount</TableHead>
                       <TableHead className="text-[#172033]">
                         Payment method
@@ -474,104 +525,120 @@ export function TransactionsManagementModule() {
                       <TableHead className="text-[#172033]">Customer</TableHead>
                       <TableHead className="text-[#172033]">Date</TableHead>
                       <TableHead className="text-[#172033]">Status</TableHead>
-                      <TableHead className="w-12" />
+                      <TableHead className="text-right text-[#172033]">
+                        Action
+                      </TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {paginatedRows.map((item) => (
-                      <TableRow
-                        key={item.id}
-                        className="border-[#e6edf5] hover:bg-[#f7f9fc]"
-                      >
-                        <TableCell>
-                          <span className="block size-4 rounded-[4px] border border-[#c8d5e4]" />
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex items-baseline gap-2">
-                            <span className="font-semibold text-[#172033]">
-                              {formatCurrency(item.amount, item.currency)}
-                            </span>
-                            <span className="text-xs font-semibold uppercase text-[#526680]">
-                              {item.currency}
-                            </span>
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex items-center gap-2">
-                            <span className="rounded-[4px] bg-[#1a32c8] px-1.5 py-1 text-[10px] font-bold uppercase text-white">
-                              {item.type.toUpperCase().includes("PAYOUT")
-                                ? "BANK"
-                                : item.paymentMethod || "VNPAY"}
-                            </span>
-                            <span className="text-[#526680]">
-                              {item.type.toUpperCase().includes("PAYOUT")
-                                ? revealedPayoutIds.has(item.id) &&
-                                  payoutAccountNumbers[item.id]
-                                  ? payoutAccountNumbers[item.id]
-                                  : item.paymentMethod
-                                : item.paymentMethod || "Gateway"}
-                            </span>
-                            {item.type.toUpperCase().includes("PAYOUT") &&
-                            payoutAccountNumbers[item.id] ? (
-                              <button
+                    {paginatedRows.map((item) => {
+                      const isPayout = item.type
+                        .toUpperCase()
+                        .includes("PAYOUT");
+                      const isSettled = [
+                        "COMPLETED",
+                        "SETTLED",
+                        "PAID",
+                      ].includes(item.status.toUpperCase());
+
+                      return (
+                        <TableRow
+                          key={item.id}
+                          className="border-[#e6edf5] hover:bg-[#f7f9fc]"
+                        >
+                          <TableCell>
+                            <div className="flex items-baseline gap-2">
+                              <span className="font-semibold text-[#172033]">
+                                {formatCurrency(item.amount, item.currency)}
+                              </span>
+                              <span className="text-xs font-semibold uppercase text-[#526680]">
+                                {item.currency}
+                              </span>
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex items-center gap-2">
+                              <span className="rounded-[4px] bg-[#1a32c8] px-1.5 py-1 text-[10px] font-bold uppercase text-white">
+                                {isPayout
+                                  ? "BANK"
+                                  : item.paymentMethod || "VNPAY"}
+                              </span>
+                              <span className="text-[#526680]">
+                                {isPayout
+                                  ? revealedPayoutIds.has(item.id) &&
+                                    payoutAccountNumbers[item.id]
+                                    ? payoutAccountNumbers[item.id]
+                                    : item.paymentMethod
+                                  : item.paymentMethod || "Gateway"}
+                              </span>
+                              {isPayout && payoutAccountNumbers[item.id] ? (
+                                <button
+                                  type="button"
+                                  onClick={() => toggleRevealPayout(item.id)}
+                                  className="text-xs font-semibold text-[#1a32c8] underline-offset-2 hover:underline"
+                                  aria-label={
+                                    revealedPayoutIds.has(item.id)
+                                      ? "Hide account number"
+                                      : "Show full account number"
+                                  }
+                                >
+                                  {revealedPayoutIds.has(item.id)
+                                    ? "Hide"
+                                    : "Show"}
+                                </button>
+                              ) : null}
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <p className="max-w-[360px] truncate text-[#314766]">
+                              {item.description ||
+                                (item.bookingId
+                                  ? `Booking #${item.bookingId}`
+                                  : `${item.type.replaceAll("_", " ")} #${item.id}`)}
+                            </p>
+                          </TableCell>
+                          <TableCell className="text-[#314766]">
+                            {(() => {
+                              const reservation = item.bookingId
+                                ? reservationsByBookingId.get(item.bookingId)
+                                : undefined;
+                              if (isPayout) {
+                                return reservation?.hostName?.trim() || "Host";
+                              }
+                              return reservation?.guestName?.trim() || "Guest";
+                            })()}
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex items-center gap-2 text-[#314766]">
+                              <Calendar className="size-3.5 text-[#526680]" />
+                              {formatAdminDate(item.createdAt)}
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <TextStatusPill tone={statusTone(item.status)}>
+                              {item.status}
+                            </TextStatusPill>
+                          </TableCell>
+                          <TableCell className="text-right">
+                            {isPayout && !isSettled ? (
+                              <Button
                                 type="button"
-                                onClick={() => toggleRevealPayout(item.id)}
-                                className="text-xs font-semibold text-[#1a32c8] underline-offset-2 hover:underline"
-                                aria-label={
-                                  revealedPayoutIds.has(item.id)
-                                    ? "Hide account number"
-                                    : "Show full account number"
-                                }
+                                variant="outline"
+                                size="sm"
+                                className="h-8 rounded-[8px] text-xs"
+                                onClick={() => {
+                                  setSettlingPayout(item);
+                                  setBankReference(item.providerId ?? "");
+                                  setSettleFeedback(null);
+                                }}
                               >
-                                {revealedPayoutIds.has(item.id)
-                                  ? "Hide"
-                                  : "Show"}
-                              </button>
+                                Mark settled
+                              </Button>
                             ) : null}
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <p className="max-w-[360px] truncate text-[#314766]">
-                            {item.description ||
-                              (item.bookingId
-                                ? `Booking #${item.bookingId}`
-                                : `${item.type.replaceAll("_", " ")} #${item.id}`)}
-                          </p>
-                        </TableCell>
-                        <TableCell className="text-[#314766]">
-                          {(() => {
-                            const reservation = item.bookingId
-                              ? reservationsByBookingId.get(item.bookingId)
-                              : undefined;
-                            if (item.type.toUpperCase().includes("PAYOUT")) {
-                              return reservation?.hostName?.trim() || "Host";
-                            }
-                            return reservation?.guestName?.trim() || "Guest";
-                          })()}
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex items-center gap-2 text-[#314766]">
-                            <Calendar className="size-3.5 text-[#526680]" />
-                            {formatAdminDate(item.createdAt)}
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <TextStatusPill tone={statusTone(item.status)}>
-                            {item.status}
-                          </TextStatusPill>
-                        </TableCell>
-                        <TableCell>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            className="size-8 rounded-full text-[#526680]"
-                          >
-                            <MoreHorizontal className="size-4" />
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))}
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
                   </TableBody>
                 </Table>
               ) : (
@@ -619,6 +686,62 @@ export function TransactionsManagementModule() {
           </div>
         </div>
       </div>
-    </main>
+      </main>
+      <Dialog
+        open={settlingPayout !== null}
+        onOpenChange={(open) => {
+          if (!open && !settling) {
+            setSettlingPayout(null);
+            setBankReference("");
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Mark payout as settled</DialogTitle>
+            <DialogDescription>
+              {settlingPayout
+                ? `Confirm bank transfer of ${formatCurrency(settlingPayout.amount, settlingPayout.currency)} (${settlingPayout.description ?? settlingPayout.id}).`
+                : ""}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2 py-2">
+            <label
+              htmlFor="bank-transaction-reference"
+              className="block text-sm font-medium text-[#172033]"
+            >
+              Bank transaction reference (optional)
+            </label>
+            <Input
+              id="bank-transaction-reference"
+              value={bankReference}
+              onChange={(event) => setBankReference(event.target.value)}
+              placeholder="e.g. FT24123456789"
+              disabled={settling}
+            />
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={settling}
+              onClick={() => {
+                setSettlingPayout(null);
+                setBankReference("");
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={settling}
+              onClick={() => void handleConfirmSettle()}
+            >
+              {settling ? "Saving..." : "Confirm settled"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }

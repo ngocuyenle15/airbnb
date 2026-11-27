@@ -182,7 +182,6 @@ export default function GuestSelector({
       <GuestRow
         label="Pets"
         sublabel="Bringing a service animal?"
-        sublabelLink="#"
         value={value.pets}
         min={0}
         max={petsAllowed ? 5 : 0}

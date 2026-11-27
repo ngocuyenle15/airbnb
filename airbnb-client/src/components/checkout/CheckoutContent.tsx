@@ -1,12 +1,21 @@
 "use client";
 
-import { format, parseISO } from "date-fns";
+import {
+  addMonths,
+  endOfMonth,
+  format,
+  parseISO,
+  startOfDay,
+  startOfMonth,
+} from "date-fns";
 import { vi } from "date-fns/locale";
 import { ArrowLeft, ShieldCheck } from "lucide-react";
 import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { DateRange } from "react-day-picker";
+import { getListingUnavailableDates } from "@/api/endpoints/booking";
+import { unwrapApiData } from "@/api/endpoints/listing";
 import GuestSelector, {
   type GuestCounts,
 } from "@/components/booking/GuestSelector";
@@ -22,11 +31,16 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { formatPrice } from "@/contants";
+import { authStorage } from "@/lib/auth-storage";
 import {
   findCancellationPolicyDetail,
   UNCONFIRMED_CANCELLATION_POLICY_TEXT,
 } from "@/lib/cancellation-policy";
 import { countNights, validateCheckoutIntent } from "@/lib/checkout-intent";
+import {
+  isFlakyImageHost,
+  resolveListingImageUrl,
+} from "@/lib/safe-image-url";
 
 // ────────────────────────────────────────────────────────────
 // Types — khớp với response của listingAPI.getRoomById
@@ -88,7 +102,14 @@ interface CheckoutContentProps {
 function formatDateRange(checkin: string, checkout: string) {
   const from = parseISO(checkin);
   const to = parseISO(checkout);
-  const fromStr = format(from, "d", { locale: vi });
+  const sameYear = from.getFullYear() === to.getFullYear();
+  const sameMonth = sameYear && from.getMonth() === to.getMonth();
+  const fromPattern = sameMonth
+    ? "d"
+    : sameYear
+      ? "d 'thg' M"
+      : "d 'thg' M, yyyy";
+  const fromStr = format(from, fromPattern, { locale: vi });
   const toStr = format(to, "d 'thg' M, yyyy", { locale: vi });
   return `${fromStr} – ${toStr}`;
 }
@@ -147,12 +168,14 @@ function DateEditDialog({
   onOpenChange,
   value,
   checkInTime,
+  unavailableDates,
   onSave,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   value: BookingIntent;
   checkInTime: string;
+  unavailableDates: Date[];
   onSave: (range: DateRange) => void;
 }) {
   const [draftRange, setDraftRange] = useState<DateRange | undefined>(() =>
@@ -179,31 +202,23 @@ function DateEditDialog({
               Chọn ngày nhận phòng và trả phòng cho lượt đặt này.
             </DialogDescription>
           </DialogHeader>
-          <div className="mt-8 flex items-center justify-between border-b border-zinc-200 pb-6">
-            <div>
-              <p className="text-[15px] font-semibold text-zinc-500">
-                Giờ nhận phòng
-              </p>
-              <p className="mt-1 text-[22px] font-semibold text-zinc-900">
-                {checkInTime}
-              </p>
-            </div>
-            <Button
-              type="button"
-              variant="secondary"
-              className="h-12 rounded-xl bg-zinc-100 px-6 text-base font-semibold text-zinc-900 hover:bg-zinc-200"
-            >
-              Thay đổi
-            </Button>
+          <div className="mt-8 border-b border-zinc-200 pb-6">
+            <p className="text-[15px] font-semibold text-zinc-500">
+              Giờ nhận phòng
+            </p>
+            <p className="mt-1 text-[22px] font-semibold text-zinc-900">
+              {checkInTime}
+            </p>
           </div>
 
           <div className="mt-7 overflow-x-auto">
             <Calendar
               mode="range"
+              excludeDisabled
               numberOfMonths={2}
               selected={draftRange}
               onSelect={setDraftRange}
-              disabled={{ before: new Date() }}
+              disabled={[{ before: startOfDay(new Date()) }, unavailableDates]}
               locale={vi}
               className="mx-auto p-0 [--cell-size:44px] sm:[--cell-size:48px]"
               // classNames={{
@@ -335,6 +350,47 @@ export default function CheckoutContent({
     useState<BookingIntent>(bookingIntent);
   const [dateDialogOpen, setDateDialogOpen] = useState(false);
   const [guestDialogOpen, setGuestDialogOpen] = useState(false);
+  const [unavailableDates, setUnavailableDates] = useState<Date[]>([]);
+
+  useEffect(() => {
+    if (!room.listingId) return;
+    let cancelled = false;
+
+    const loadAvailability = async () => {
+      try {
+        const rangeStart = startOfMonth(new Date());
+        const rangeEnd = endOfMonth(addMonths(rangeStart, 11));
+        const token =
+          typeof window === "undefined" ? null : authStorage.getAccessToken();
+        const response = await getListingUnavailableDates(
+          token,
+          room.listingId,
+          {
+            checkIn: format(rangeStart, "yyyy-MM-dd"),
+            checkOut: format(rangeEnd, "yyyy-MM-dd"),
+          },
+        );
+        if (cancelled) return;
+        const rows = unwrapApiData(response.data)?.unavailableDates ?? [];
+        const parsed = rows
+          .filter(
+            (date): date is string =>
+              typeof date === "string" && date.length > 0,
+          )
+          .map((date) => parseISO(date))
+          .filter((date) => !Number.isNaN(date.getTime()));
+        setUnavailableDates(parsed);
+      } catch {
+        // Keep calendar usable if availability lookup fails.
+      }
+    };
+
+    void loadAvailability();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [room.listingId]);
 
   // ── Tính giá từ data server — không thể fake ─────────────
   const rawNights = countNights(currentIntent.checkin, currentIntent.checkout);
@@ -392,6 +448,9 @@ export default function CheckoutContent({
   };
 
   const coverPhoto = room.photos.find((p) => p.isCover) ?? room.photos[0];
+  const safeCoverPhotoUrl = coverPhoto
+    ? resolveListingImageUrl(coverPhoto.photoUrl, "/header/home.png")
+    : null;
 
   const [submitted] = useState(false);
 
@@ -584,13 +643,13 @@ export default function CheckoutContent({
             {/* Room info — từ API, không thể fake */}
             <div className="flex gap-4 p-6">
               <div className="relative h-24 w-28 shrink-0 overflow-hidden rounded-xl bg-zinc-100">
-                {coverPhoto ? (
+                {safeCoverPhotoUrl ? (
                   <Image
-                    src={coverPhoto.photoUrl}
+                    src={safeCoverPhotoUrl}
                     alt={room.title}
                     fill
                     className="object-cover"
-                    unoptimized
+                    unoptimized={isFlakyImageHost(safeCoverPhotoUrl)}
                   />
                 ) : (
                   <div className="w-full h-full bg-zinc-200" />
@@ -720,6 +779,7 @@ export default function CheckoutContent({
         onOpenChange={setDateDialogOpen}
         value={currentIntent}
         checkInTime={checkInTime}
+        unavailableDates={unavailableDates}
         onSave={handleSaveDates}
       />
 
