@@ -248,7 +248,7 @@ public class ListingDetailController {
     /**
      * Get paginated listings by host with optional status filter
      */
-    @PreAuthorize("hasAuthority('ROLE_ADMIN') or @listingAuthorizationService.isCurrentUser(#hostId, authentication)")
+    @PreAuthorize("(#status != null and #status.equalsIgnoreCase('ACTIVE')) or hasAuthority('ROLE_ADMIN') or @listingAuthorizationService.isCurrentUser(#hostId, authentication)")
     @GetMapping("/host/{hostId}/paginated")
     public ResponseEntity<Page<ListingItemResponse>> getListingsByHostPaginated(
             @PathVariable String hostId,

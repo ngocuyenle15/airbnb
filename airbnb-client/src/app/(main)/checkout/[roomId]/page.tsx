@@ -17,11 +17,17 @@ interface CheckoutPageProps {
   params: Promise<{ roomId: string }>;
   searchParams: Promise<{
     checkin?: string;
+    checkIn?: string;
     checkout?: string;
+    checkOut?: string;
     numberOfAdults?: string;
+    adults?: string;
     numberOfChildren?: string;
+    children?: string;
     numberOfInfants?: string;
+    infants?: string;
     numberOfPets?: string;
+    pets?: string;
     guestCurrency?: string;
     bookingId?: string;
   }>;
@@ -34,7 +40,16 @@ export default async function CheckoutPage({
 }: CheckoutPageProps) {
   const { roomId } = await params;
 
-  const query = await searchParams;
+  const rawQuery = await searchParams;
+  const query = {
+    ...rawQuery,
+    checkin: rawQuery.checkin ?? rawQuery.checkIn,
+    checkout: rawQuery.checkout ?? rawQuery.checkOut,
+    numberOfAdults: rawQuery.numberOfAdults ?? rawQuery.adults,
+    numberOfChildren: rawQuery.numberOfChildren ?? rawQuery.children,
+    numberOfInfants: rawQuery.numberOfInfants ?? rawQuery.infants,
+    numberOfPets: rawQuery.numberOfPets ?? rawQuery.pets,
+  };
 
   // B1: old "Pay now" links carried the held booking's id. Paying from this page would create a
   // second booking, so send the guest to the trip page, whose "Pay now" resumes that booking.

@@ -16,7 +16,7 @@ describe("parseSearchFilters", () => {
   it("reads the active filters from the URL", () => {
     const state = parseSearchFilters(
       qs(
-        "roomType=ENTIRE_PLACE&bedrooms=2&beds=12&bathrooms=1&minPrice=500000&amenities=wi-fi,Washer,Exercise%20equipment",
+        "roomType=ENTIRE_PLACE&bedrooms=2&beds=12&bathrooms=1&minPrice=500000&amenities=wifi,Washer,Exercise%20equipment",
       ),
     );
     expect(state.placeTypes).toEqual(["entire"]);
@@ -33,20 +33,20 @@ describe("parseSearchFilters", () => {
 describe("applySearchFilters", () => {
   it("keeps quick-chip filters and unrelated params when nothing changed", () => {
     const current = qs(
-      "city=Dalat&instantBook=true&amenities=Exercise%20equipment,Wi-Fi&page=3",
+      "city=Dalat&instantBook=true&amenities=Exercise%20equipment,Wifi&page=3",
     );
     const next = applySearchFilters(current, parseSearchFilters(current));
     expect(next.get("city")).toBe("Dalat");
     expect(next.get("instantBook")).toBe("true");
     expect(next.get("amenities")?.split(",").sort()).toEqual([
       "Exercise equipment",
-      "Wi-Fi",
+      "Wifi",
     ]);
     expect(next.get("page")).toBe("3");
   });
 
   it("merges dialog amenities with chip-only amenities and resets page", () => {
-    const current = qs("amenities=Exercise%20equipment,Wi-Fi&page=2");
+    const current = qs("amenities=Exercise%20equipment,Wifi&page=2");
     const next = applySearchFilters(current, {
       ...parseSearchFilters(current),
       amenities: ["pool"],

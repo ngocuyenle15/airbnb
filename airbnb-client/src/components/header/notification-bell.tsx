@@ -525,11 +525,17 @@ export default function NotificationBell() {
     [handleNotificationClick],
   );
 
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
   const handleLoadMore = () => {
     setPageSize((current) => Math.min(current + 20, 100));
   };
 
-  if (!isAuthenticated) return null;
+  if (!mounted || !isAuthenticated) return null;
 
   return (
     <div ref={panelRef} className="relative">

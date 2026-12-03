@@ -27,7 +27,7 @@ export type SearchFilterState = {
 /** Dialog amenity toggle id -> amenity name sent in the `amenities` param. */
 export const DIALOG_AMENITY_LABELS: Record<string, string> = {
   ac: "Air conditioning",
-  wifi: "Wi-Fi",
+  wifi: "Wifi",
   tv: "TV",
   pool: "Pool",
   kitchen: "Kitchen",

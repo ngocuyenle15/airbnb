@@ -390,13 +390,15 @@ public class UserService {
               .build();
 
       byte[] payload = objectMapper.writeValueAsBytes(event);
-      java.util.concurrent.CompletableFuture.runAsync(() -> {
-        try {
-          kafkaTemplate.send("user.notification.email", payload);
-        } catch (RuntimeException ex) {
-          log.warn("Kafka unavailable, skipping welcome email event for user {}", userId);
-        }
-      });
+      kafkaTemplate.send("user.notification.email", payload);
+// note: khi chạy bằng fat jar từ terminal thì không call được hàm async
+//      java.util.concurrent.CompletableFuture.runAsync(() -> {
+//        try {
+//
+//        } catch (RuntimeException ex) {
+//          log.warn("Kafka unavailable, skipping welcome email event for user {}", userId);
+//        }
+//      });
 
       return toUserProfileResponse(profile);
     } catch (RuntimeException registrationFailure) {

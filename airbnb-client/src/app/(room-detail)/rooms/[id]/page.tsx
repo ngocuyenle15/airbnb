@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import {
   addDays,
@@ -494,6 +494,7 @@ export default function RoomDetail() {
           ? rawListingAvailability
               .filter(
                 (entry) =>
+                  entry?.availabilityId != null &&
                   entry?.isAvailable === false &&
                   typeof entry?.date === "string" &&
                   entry.date.length > 0,

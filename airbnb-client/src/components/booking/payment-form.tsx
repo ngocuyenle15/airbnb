@@ -38,9 +38,17 @@ export default function PaymentForm({
   canSubmit = true,
 }: CardFormProps) {
   const [error, setError] = React.useState<string | null>(null);
-  const token = useSelector((state: RootState) => state.auth.token);
-  const authStatus = useSelector((state: RootState) => state.auth.status);
+  const [mounted, setMounted] = React.useState(false);
+  const rawToken = useSelector((state: RootState) => state.auth.token);
+  const rawAuthStatus = useSelector((state: RootState) => state.auth.status);
   const { run, pending } = useSingleFlight();
+
+  React.useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  const token = mounted ? rawToken : null;
+  const authStatus = mounted ? rawAuthStatus : "restoring";
 
   const currency = (listingCurrency || "").trim().toUpperCase();
   const currencySupported = currency === SUPPORTED_CHECKOUT_CURRENCY;

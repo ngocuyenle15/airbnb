@@ -64,7 +64,11 @@ public class UserController {
     }
 
     @PostMapping("/refresh")
-    public ResponseEntity<ApiResponse<TokenExchangeResponse>> refreshToken(@CookieValue("refresh_token") String refreshToken) {
+    public ResponseEntity<ApiResponse<TokenExchangeResponse>> refreshToken(
+            @CookieValue(value = "refresh_token", required = false) String refreshToken) {
+        if (refreshToken == null || refreshToken.isBlank()) {
+            return ResponseEntity.noContent().build();
+        }
         TokenExchangeResponse tokenExchangeResponse = userService.refreshToken(refreshToken);
         ResponseCookie cookie = refreshTokenCookie(
                 tokenExchangeResponse.getRefreshToken(),
