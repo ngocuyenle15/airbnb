@@ -255,7 +255,7 @@ public class UserService {
         user.getGender(),
         user.getBio(),
         user.getAvatarUrl(),
-        user.getHostProfile() != null
+        user.getAccountRole() == UserRole.HOST
     );
   }
 

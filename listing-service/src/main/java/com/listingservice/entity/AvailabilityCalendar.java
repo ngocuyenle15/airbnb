@@ -15,10 +15,11 @@ import java.util.UUID;
 @AllArgsConstructor
 @FieldDefaults(level = AccessLevel.PRIVATE)
 @Entity
-@Table(name = "availability_calendar", indexes = {
-    @Index(name = "idx_availability_listing", columnList = "listing_id"),
-    @Index(name = "idx_availability_date", columnList = "listing_id, date")
-})
+@Table(name = "availability_calendar",
+    uniqueConstraints = @UniqueConstraint(name = "uq_availability_listing_date", columnNames = {"listing_id", "date"}),
+    indexes = {
+        @Index(name = "idx_availability_listing", columnList = "listing_id")
+    })
 public class AvailabilityCalendar {
     
     @Id

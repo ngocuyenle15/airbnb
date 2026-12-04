@@ -4,6 +4,7 @@ import com.userservice.dto.identity.ClientTokenExchangeResponse;
 import com.userservice.dto.identity.KeycloakUserUpdateRequest;
 import com.userservice.dto.request.UserUpdateRequestDTO;
 import com.userservice.entity.User;
+import com.userservice.entity.UserRole;
 import com.userservice.mapper.UserMapper;
 import com.userservice.repository.HostProfileRepository;
 import com.userservice.repository.IdentityClient;
@@ -69,5 +70,30 @@ class UserProfileIdentitySyncTest {
         assertThat(update.getValue().getFirstName()).isEqualTo("New");
         assertThat(update.getValue().getLastName()).isEqualTo("Person");
         verify(userRepository).save(user);
+    }
+
+    @Test
+    void getMeDerivesIsHostFromAccountRole() {
+        UserRepository userRepository = mock(UserRepository.class);
+        UserService service = new UserService(userRepository,
+                mock(HostProfileRepository.class), mock(IdentityClient.class), mock(UserMapper.class),
+                mock(CloudinaryService.class), mock(KafkaTemplate.class), mock(ObjectMapper.class));
+
+        User hostUser = new User();
+        hostUser.setKeycloakUserId("kc-host");
+        hostUser.setFirstName("Host");
+        hostUser.setLastName("One");
+        hostUser.setAccountRole(UserRole.HOST);
+        when(userRepository.findByKeycloakUserId("kc-host")).thenReturn(Optional.of(hostUser));
+
+        User regularUser = new User();
+        regularUser.setKeycloakUserId("kc-guest");
+        regularUser.setFirstName("Guest");
+        regularUser.setLastName("One");
+        regularUser.setAccountRole(UserRole.USER);
+        when(userRepository.findByKeycloakUserId("kc-guest")).thenReturn(Optional.of(regularUser));
+
+        assertThat(service.getMe("kc-host").isHost()).isTrue();
+        assertThat(service.getMe("kc-guest").isHost()).isFalse();
     }
 }

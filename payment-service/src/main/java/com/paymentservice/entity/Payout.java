@@ -28,7 +28,7 @@ public class Payout {
     private UUID payoutId;
 
     @Version
-    @Column
+    @Column(nullable = false)
     private Long version;
 
     @Column(nullable = false)

@@ -11,10 +11,14 @@ import java.time.LocalDateTime;
 import java.util.UUID;
 
 @Entity
-@Table(name = "refunds", indexes = {
-    @Index(name = "idx_refunds_original", columnList = "original_transaction_id"),
-    @Index(name = "idx_refunds_status", columnList = "status")
-})
+@Table(name = "refunds",
+    uniqueConstraints = {
+        @UniqueConstraint(name = "uq_refunds_business_cause", columnNames = {"business_cause", "business_cause_id"})
+    },
+    indexes = {
+        @Index(name = "idx_refunds_original", columnList = "original_transaction_id"),
+        @Index(name = "idx_refunds_status", columnList = "status")
+    })
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
