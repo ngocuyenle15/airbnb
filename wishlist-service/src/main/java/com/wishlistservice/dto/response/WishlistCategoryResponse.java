@@ -19,7 +19,6 @@ public class WishlistCategoryResponse {
   UUID categoryId;
   String name;
   String description;
-  boolean isDefault;
   Long itemCount;
   LocalDateTime createdAt;
 }

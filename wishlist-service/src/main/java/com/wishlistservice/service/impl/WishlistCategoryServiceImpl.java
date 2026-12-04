@@ -65,9 +65,6 @@ public class WishlistCategoryServiceImpl implements IWishlistCategoryService {
   public WishlistCategoryResponse updateCategory(String userId, UUID categoryId, UpdateWishlistCategoryRequest request) {
     WishlistCategory category = categoryRepository.findByCategoryIdAndUserId(categoryId, userId)
         .orElseThrow(() -> new AppException(ErrorCode.CATEGORY_NOT_FOUND));
-    if (Boolean.TRUE.equals(category.getIsDefault())) {
-      throw new AppException(ErrorCode.DEFAULT_COLLECTION_IMMUTABLE);
-    }
 
     String normalizedName = request.getName().trim();
     if (!category.getName().equalsIgnoreCase(normalizedName)
@@ -86,9 +83,6 @@ public class WishlistCategoryServiceImpl implements IWishlistCategoryService {
   public void deleteCategory(String userId, UUID categoryId) {
     WishlistCategory category = categoryRepository.findByCategoryIdAndUserId(categoryId, userId)
         .orElseThrow(() -> new AppException(ErrorCode.CATEGORY_NOT_FOUND));
-    if (Boolean.TRUE.equals(category.getIsDefault())) {
-      throw new AppException(ErrorCode.DEFAULT_COLLECTION_IMMUTABLE);
-    }
     categoryRepository.delete(category);
   }
 
@@ -97,7 +91,6 @@ public class WishlistCategoryServiceImpl implements IWishlistCategoryService {
         .categoryId(category.getCategoryId())
         .name(category.getName())
         .description(category.getDescription())
-        .isDefault(category.getIsDefault())
         .itemCount(itemCount)
         .createdAt(category.getCreatedAt())
         .build();

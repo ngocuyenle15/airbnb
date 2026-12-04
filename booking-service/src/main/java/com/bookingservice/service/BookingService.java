@@ -1,5 +1,6 @@
 package com.bookingservice.service;
 
+import com.bookingservice.dto.ApiResponse;
 import com.bookingservice.dto.request.BookingFilterType;
 import com.bookingservice.dto.request.BatchPublicUserProfileRequest;
 import com.bookingservice.dto.request.CancelBookingRequest;
@@ -723,7 +724,8 @@ public class BookingService {
                 .getData();
 
         PublicUserResponse host = fetchHostProfile(booking.getHostId());
-        return mapToDetailResponse(booking, listing, host);
+        ListingAccessInfoResponse accessInfo = fetchListingAccessInfo(booking);
+        return mapToDetailResponse(booking, listing, host, accessInfo);
     }
 
     @Transactional(readOnly = true)
@@ -2459,7 +2461,8 @@ public class BookingService {
     private BookingDetailResponse mapToDetailResponse(
             Booking booking,
             ListingResponse listing,
-            PublicUserResponse host
+            PublicUserResponse host,
+            ListingAccessInfoResponse accessInfo
     ) {
         return BookingDetailResponse.builder()
                 .bookingId(booking.getBookingId())
@@ -2489,7 +2492,7 @@ public class BookingService {
                 .guestNotes(booking.getGuestNotes())
                 .listing(mapListingSummary(listing))
                 .host(mapHostSummary(booking.getHostId(), host))
-                .accessInfo(buildAccessInfo(listing))
+                .accessInfo(buildAccessInfo(listing, accessInfo))
                 .payment(buildPaymentSummary(booking))
                 .cancellationPolicy(buildCancellationPolicy(booking))
                 .reviewSummary(buildReviewSummary(booking))
@@ -2616,8 +2619,36 @@ public class BookingService {
         return (int) Math.max(0, Math.min(Integer.MAX_VALUE, parsed));
     }
 
-    private BookingDetailResponse.AccessInfo buildAccessInfo(ListingResponse listing) {
-        ListingAccessInfoResponse listingAccessInfo = listing != null ? listing.getAccessInfo() : null;
+    private boolean isAccessInfoVisible(BookingStatus status) {
+        return status == BookingStatus.CONFIRMED
+                || status == BookingStatus.CHECKED_IN
+                || status == BookingStatus.CHECKED_OUT
+                || status == BookingStatus.COMPLETED;
+    }
+
+    private ListingAccessInfoResponse fetchListingAccessInfo(Booking booking) {
+        if (booking == null || booking.getListingId() == null || !isAccessInfoVisible(booking.getStatus())) {
+            return null;
+        }
+        try {
+            ApiResponse<ListingAccessInfoResponse> response = listingClient.getAccessInfoByListing(
+                    serviceTokenProvider.bearerToken(),
+                    booking.getListingId()
+            );
+            return response != null ? response.getData() : null;
+        } catch (RuntimeException exception) {
+            log.debug("No listing access info returned for listing {}: {}", booking.getListingId(), exception.getMessage());
+            return null;
+        }
+    }
+
+    private BookingDetailResponse.AccessInfo buildAccessInfo(
+            ListingResponse listing,
+            ListingAccessInfoResponse fetchedAccessInfo
+    ) {
+        ListingAccessInfoResponse listingAccessInfo = fetchedAccessInfo != null
+                ? fetchedAccessInfo
+                : (listing != null ? listing.getAccessInfo() : null);
         if (listingAccessInfo != null) {
             List<BookingDetailResponse.GuideStep> guideSteps = listingAccessInfo.getCheckInGuide() != null
                     && !listingAccessInfo.getCheckInGuide().isEmpty()

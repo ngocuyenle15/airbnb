@@ -13,7 +13,6 @@ export interface WishlistCategoryResponse {
   categoryId: string;
   name: string;
   description?: string | null;
-  isDefault: boolean;
   itemCount: number;
   createdAt: string;
 }

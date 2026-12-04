@@ -39,7 +39,9 @@ public class ListingAccessInfoController {
                 .build());
     }
 
-    @CanManageListing
+    // ROLE_SERVICE_BOOKING: booking-service loads check-in access info for confirmed guest bookings.
+    @PreAuthorize("hasAuthority('ROLE_ADMIN') or hasAuthority('ROLE_SERVICE_BOOKING') or "
+            + "(hasAuthority('ROLE_HOST') and @listingAuthorizationService.isOwner(#listingId, authentication))")
     @GetMapping
     public ResponseEntity<ApiResponse<ListingAccessInfoResponse>> getAccessInfoByListing(
             @PathVariable UUID listingId) {

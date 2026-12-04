@@ -1,15 +1,11 @@
 package com.wishlistservice.service.impl;
 
 import com.wishlistservice.dto.request.CreateWishlistCategoryRequest;
-import com.wishlistservice.dto.request.UpdateWishlistCategoryRequest;
 import com.wishlistservice.entity.WishlistCategory;
 import com.wishlistservice.exception.AppException;
 import com.wishlistservice.repository.WishlistCategoryRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
-
-import java.util.Optional;
-import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -32,45 +28,6 @@ class WishlistCategoryServiceImplTest {
         .isInstanceOf(AppException.class);
 
     verify(repository).existsByUserIdAndNameIgnoreCase("user-1", "Summer stays");
-  }
-
-  @Test
-  void refusesToRenameTheDefaultCollection() {
-    WishlistCategoryRepository repository = mock(WishlistCategoryRepository.class);
-    WishlistCategoryServiceImpl service = new WishlistCategoryServiceImpl(repository);
-    UUID categoryId = UUID.randomUUID();
-    WishlistCategory category = WishlistCategory.builder()
-        .categoryId(categoryId)
-        .userId("user-1")
-        .name("Saved")
-        .isDefault(true)
-        .build();
-    UpdateWishlistCategoryRequest request = UpdateWishlistCategoryRequest.builder().name("Renamed").build();
-    when(repository.findByCategoryIdAndUserId(categoryId, "user-1")).thenReturn(Optional.of(category));
-
-    assertThatThrownBy(() -> service.updateCategory("user-1", categoryId, request))
-        .isInstanceOf(AppException.class);
-
-    verify(repository, never()).save(category);
-  }
-
-  @Test
-  void refusesToDeleteTheDefaultCollection() {
-    WishlistCategoryRepository repository = mock(WishlistCategoryRepository.class);
-    WishlistCategoryServiceImpl service = new WishlistCategoryServiceImpl(repository);
-    UUID categoryId = UUID.randomUUID();
-    WishlistCategory category = WishlistCategory.builder()
-        .categoryId(categoryId)
-        .userId("user-1")
-        .name("Saved")
-        .isDefault(true)
-        .build();
-    when(repository.findByCategoryIdAndUserId(categoryId, "user-1")).thenReturn(Optional.of(category));
-
-    assertThatThrownBy(() -> service.deleteCategory("user-1", categoryId))
-        .isInstanceOf(AppException.class);
-
-    verify(repository, never()).delete(category);
   }
 
   @Test

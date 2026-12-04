@@ -42,10 +42,6 @@ public class WishlistCategory extends BaseEntity{
   @Column(name = "description", length = 255)
   String description;
 
-  @Column(name = "is_default", nullable = false)
-  @Builder.Default
-  Boolean isDefault = false;
-
   @OneToMany(mappedBy = "category", cascade = CascadeType.ALL, orphanRemoval = true)
   @Builder.Default
   Set<WishlistItem> items = new HashSet<>();

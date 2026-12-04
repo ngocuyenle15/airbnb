@@ -40,7 +40,7 @@ describe("useWishlistStore", () => {
 
     const hydrating = useWishlistStore.getState().hydrateWishlist("token-A");
     useWishlistStore.getState().reset(); // logout
-    collections.resolve(ok([{ categoryId: "c1", isDefault: true }]));
+    collections.resolve(ok([{ categoryId: "c1" }]));
     await hydrating;
 
     const state = useWishlistStore.getState();
@@ -52,7 +52,7 @@ describe("useWishlistStore", () => {
   // S2: a double click must not add the same listing twice.
   it("ignores a second toggle for a listing while the first is in flight", async () => {
     useWishlistStore.setState({
-      collections: [{ categoryId: "c1", isDefault: true } as never],
+      collections: [{ categoryId: "c1" } as never],
     });
     const added = deferred<unknown>();
     api.addItem.mockReturnValue(added.promise);
@@ -136,7 +136,7 @@ describe("useWishlistStore", () => {
     const second = useWishlistStore.getState().toggleListing("t", "L2");
     expect(api.createCollection).toHaveBeenCalledTimes(1);
 
-    created.resolve(ok({ categoryId: "c1", isDefault: true, itemCount: 0 }));
+    created.resolve(ok({ categoryId: "c1", itemCount: 0 }));
     await expect(Promise.all([first, second])).resolves.toEqual([true, true]);
     expect(useWishlistStore.getState().collections[0]?.itemCount).toBe(2);
   });
@@ -144,8 +144,8 @@ describe("useWishlistStore", () => {
   it("toggleListing returns true after deleteItem if listing still exists in another collection", async () => {
     useWishlistStore.setState({
       collections: [
-        { categoryId: "c1", isDefault: true, itemCount: 1 } as never,
-        { categoryId: "c2", isDefault: false, itemCount: 1 } as never,
+        { categoryId: "c1", itemCount: 1 } as never,
+        { categoryId: "c2", itemCount: 1 } as never,
       ],
       items: {
         c1: [{ itemId: "i1", listingId: "L1" } as never],

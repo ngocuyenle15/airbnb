@@ -46,11 +46,7 @@ const buildListingMap = (
 };
 
 const findTargetCollection = (collections: WishlistCategoryResponse[]) => {
-  return (
-    collections.find((collection) => collection.isDefault) ??
-    collections[0] ??
-    null
-  );
+  return collections[0] ?? null;
 };
 
 interface WishlistState {

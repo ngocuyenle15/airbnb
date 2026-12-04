@@ -47,7 +47,6 @@ interface CollectionWithPreview {
   categoryId: string;
   name: string;
   description?: string | null;
-  isDefault: boolean;
   itemCount: number;
   previews: CollectionPreviewImage[];
 }
@@ -177,7 +176,6 @@ export default function WishlistsPage() {
       categoryId: c.categoryId,
       name: c.name,
       description: c.description,
-      isDefault: c.isDefault,
       itemCount: items[c.categoryId]
         ? items[c.categoryId].length
         : (c.itemCount ?? 0),
@@ -386,16 +384,14 @@ export default function WishlistsPage() {
                   >
                     <Pencil className="size-4" />
                   </button>
-                  {!collection.isDefault ? (
-                    <button
-                      type="button"
-                      onClick={() => setDeleteTarget(collection)}
-                      aria-label={`Delete ${collection.name}`}
-                      className="rounded-full p-2 text-neutral-500 transition hover:bg-red-50 hover:text-red-600"
-                    >
-                      <Trash2 className="size-4" />
-                    </button>
-                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => setDeleteTarget(collection)}
+                    aria-label={`Delete ${collection.name}`}
+                    className="rounded-full p-2 text-neutral-500 transition hover:bg-red-50 hover:text-red-600"
+                  >
+                    <Trash2 className="size-4" />
+                  </button>
                   <Link
                     href={`/wishlists/${encodeURIComponent(collection.categoryId)}`}
                     aria-label={`Open ${collection.name}`}
