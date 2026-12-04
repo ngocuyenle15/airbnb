@@ -129,7 +129,6 @@ public class PaymentService {
                     .amount(amount)
                     .platformFeeAmount(platformFee)
                     .hostAmount(hostAmount)
-                    .amountDecimal(BigDecimal.valueOf(amount))
                     .currency("vnd")
                     .status(PaymentStatus.PAYMENT_PENDING)
                     .expiresAt(expiresAt)
@@ -148,7 +147,6 @@ public class PaymentService {
                     .hostId(hostId)
                     .bookingId(bookingId)
                     .payoutAccountId(payoutAccount.getId())
-                    .payoutAmount(BigDecimal.valueOf(hostAmount))
                     .platformFee(BigDecimal.valueOf(platformFee))
                     .hostEarnings(BigDecimal.valueOf(hostAmount))
                     .currency("VND")
@@ -341,13 +339,6 @@ public class PaymentService {
                         .completedAt(LocalDateTime.now())
                         .createdAt(LocalDateTime.now())
                         .build()));
-
-        payoutRepository.findByBookingId(payment.getBookingId()).stream().findFirst().ifPresent(payout -> {
-            if (payout.getTransaction() == null) {
-                payout.setTransaction(transaction);
-                payoutRepository.save(payout);
-            }
-        });
 
         BookingResponse confirmed = confirmBookingIfPending(payment.getBookingId(), transactionRef);
         if (confirmed == null) {

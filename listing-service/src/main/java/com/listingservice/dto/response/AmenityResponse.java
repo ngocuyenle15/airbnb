@@ -17,6 +17,5 @@ public class AmenityResponse {
     UUID amenityId;
     String name;
     AmenityCategory category;
-    String iconUrl;
     LocalDateTime createdAt;
 }

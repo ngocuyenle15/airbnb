@@ -186,7 +186,6 @@ public class PublicProfileService {
             review.put("listingId", listingId);
             review.put("reviewerName", itemMap.get("reviewerFullName"));
             review.put("reviewerAvatarUrl", itemMap.get("reviewerAvatarUrl"));
-            review.put("reviewerLocation", itemMap.get("reviewerLocation"));
             review.put("createdAt", itemMap.get("createdAt"));
             review.put("comment", itemMap.get("review"));
             review.put("rating", itemMap.get("overallRating"));

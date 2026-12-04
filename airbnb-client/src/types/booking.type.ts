@@ -171,7 +171,6 @@ export interface BookingDetailListing {
     amenityId?: string;
     name?: string;
     category?: string;
-    iconUrl?: string;
   }>;
   houseRules?: {
     checkInFrom?: string | null;

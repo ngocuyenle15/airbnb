@@ -46,7 +46,6 @@ export interface HostReviewItemDTO {
   listingTitle?: string;
   reviewerName?: string;
   reviewerAvatarUrl?: string;
-  reviewerLocation?: string;
   createdAt?: string;
   comment?: string;
   rating?: number;

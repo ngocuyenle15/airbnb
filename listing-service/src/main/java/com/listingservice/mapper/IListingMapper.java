@@ -57,7 +57,6 @@ public interface IListingMapper {
                         .amenityId(la.getAmenity().getAmenityId())
                         .name(la.getAmenity().getName())
                         .category(la.getAmenity().getCategory())
-                        .iconUrl(la.getAmenity().getIconUrl())
                         .createdAt(la.getAmenity().getCreatedAt())
                         .build())
                 .toList();

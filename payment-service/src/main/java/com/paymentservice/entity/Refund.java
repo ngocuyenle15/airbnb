@@ -59,8 +59,6 @@ public class Refund {
     @Column(name = "failure_reason", columnDefinition = "TEXT")
     private String failureReason;
 
-    private UUID processedBy;
-
     @Column(length = 255)
     private String gatewayRefundId;
 

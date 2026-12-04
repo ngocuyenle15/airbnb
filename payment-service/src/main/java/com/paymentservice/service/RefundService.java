@@ -345,7 +345,6 @@ public class RefundService {
                 BigDecimal remaining = payout.getHostEarnings()
                         .subtract(BigDecimal.valueOf(refundAmount)).max(BigDecimal.ZERO);
                 payout.setHostEarnings(remaining);
-                payout.setPayoutAmount(remaining);
                 payout.setStatus(PayoutStatus.PENDING_CHECKIN);
             }
             payoutRepository.save(payout);

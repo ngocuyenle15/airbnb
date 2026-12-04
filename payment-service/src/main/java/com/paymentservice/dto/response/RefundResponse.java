@@ -27,7 +27,6 @@ public class RefundResponse {
     private String businessCause;
     private UUID businessCauseId;
     private String failureReason;
-    private UUID processedBy;
     private String gatewayRefundId;
 
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")

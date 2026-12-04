@@ -122,9 +122,6 @@ public class Listing extends BaseEntity {
     @Column(name = "suspended_until")
     LocalDateTime suspendedUntil;
 
-    @Column(name = "suspension_reason", length = 500)
-    String suspensionReason;
-
     /** Soft-delete marker; a non-null value hides the listing everywhere (see @SQLRestriction). */
     @Column(name = "deleted_at")
     LocalDateTime deletedAt;

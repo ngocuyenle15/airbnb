@@ -228,12 +228,6 @@ public class Booking {
     private String cancellationPolicyCode = "FLEXIBLE";
 
     /**
-     * Host payout eligibility snapshot at approval time.
-     */
-    @Column(name = "host_payout_eligible")
-    private Boolean hostPayoutEligible = Boolean.FALSE;
-
-    /**
      * Loại tiền tệ (VD: VND, USD)
      */
     @Column(name = "currency", length = 3)
@@ -351,7 +345,6 @@ public class Booking {
         if (this.serviceFee == null) this.serviceFee = BigDecimal.ZERO;
         if (this.taxes == null) this.taxes = BigDecimal.ZERO;
         if (this.cancellationPolicyCode == null) this.cancellationPolicyCode = "FLEXIBLE";
-        if (this.hostPayoutEligible == null) this.hostPayoutEligible = Boolean.FALSE;
     }
 
     /**

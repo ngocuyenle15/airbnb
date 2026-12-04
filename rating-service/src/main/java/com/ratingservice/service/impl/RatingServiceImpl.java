@@ -280,7 +280,6 @@ public class RatingServiceImpl implements RatingService {
     String fallbackAvatarUrl = userProfile.map(UserProfileDTO::avatarUrl).orElse(null);
     dto.setReviewerFullName(firstDefined(rating.getReviewerFullName(), fallbackFullName));
     dto.setReviewerAvatarUrl(firstDefined(rating.getReviewerAvatarUrl(), fallbackAvatarUrl));
-    dto.setReviewerLocation(rating.getReviewerLocation());
     dto.setPhotos(toPhotoDTOs(rating.getPhotos()));
     return dto;
   }

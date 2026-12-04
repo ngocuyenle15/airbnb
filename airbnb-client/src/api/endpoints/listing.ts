@@ -131,7 +131,6 @@ export interface AmenityResponse {
   amenityId: string;
   name: string;
   category: string;
-  iconUrl?: string;
 }
 
 export interface AvailabilityResponse {

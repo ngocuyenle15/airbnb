@@ -454,14 +454,13 @@ public class ListingService implements IListingService {
     @Override
     @Transactional
     public void suspendListing(UUID listingId, ListingSuspensionRequest request) {
-        log.info("Suspending listing ID: {} until {}", listingId, request.getSuspendedUntil());
+        log.info("Suspending listing ID: {} until {} reason={}", listingId, request.getSuspendedUntil(), request.getReason());
 
         Listing listing = listingRepository.findById(listingId)
                 .orElseThrow(() -> new AppException(ErrorCode.LISTING_NOT_FOUND));
 
         listing.setStatus(ListingStatus.SUSPENDED);
         listing.setSuspendedUntil(request.getSuspendedUntil());
-        listing.setSuspensionReason(request.getReason());
         listingRepository.save(listing);
 
         log.info("Listing suspended: {}", listingId);
@@ -509,7 +508,6 @@ public class ListingService implements IListingService {
     private void liftSuspension(Listing listing) {
         listing.setStatus(isComplete(listing) ? ListingStatus.ACTIVE : ListingStatus.INACTIVE);
         listing.setSuspendedUntil(null);
-        listing.setSuspensionReason(null);
     }
 
     @Override

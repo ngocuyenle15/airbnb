@@ -43,7 +43,6 @@ public class ListingResponse {
     LocalTime checkOutTime;
     String cancellationPolicyCode;
     LocalDateTime suspendedUntil;
-    String suspensionReason;
     ListingHostResponse host;
     
     List<ListingPhotoResponse> photos;

@@ -50,7 +50,6 @@ public class Rating {
   private String review;
   private String reviewerFullName;
   private String reviewerAvatarUrl;
-  private String reviewerLocation;
   @Column(name = "created_at")
   private LocalDateTime createdAt;
 
@@ -77,6 +76,22 @@ public class Rating {
     }
     photo.setRating(this);
     photos.add(photo);
+  }
+
+  @PrePersist
+  protected void onCreate() {
+    LocalDateTime now = LocalDateTime.now();
+    if (this.createdAt == null) {
+      this.createdAt = now;
+    }
+    if (this.updatedAt == null) {
+      this.updatedAt = now;
+    }
+  }
+
+  @PreUpdate
+  protected void onUpdate() {
+    this.updatedAt = LocalDateTime.now();
   }
 }
 

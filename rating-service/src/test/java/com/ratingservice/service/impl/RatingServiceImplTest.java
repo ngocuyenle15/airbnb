@@ -100,7 +100,6 @@ class RatingServiceImplTest {
         "Forged Reviewer",
         "https://evil.example/avatar.png",
         null,
-        null,
         null));
 
     assertEquals("Nguyen Van A", response.getReviewerFullName());

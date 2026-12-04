@@ -57,7 +57,6 @@ class ListingServiceSuspensionTest {
                 .hostId("host-1")
                 .status(ListingStatus.SUSPENDED)
                 .suspendedUntil(until)
-                .suspensionReason("penalty")
                 .photos(photos)
                 .pricing(ListingPricing.builder().basePrice(new BigDecimal("100")).build())
                 .houseRules(new HouseRules())
@@ -79,7 +78,6 @@ class ListingServiceSuspensionTest {
 
         assertThat(listing.getStatus()).isEqualTo(ListingStatus.ACTIVE);
         assertThat(listing.getSuspendedUntil()).isNull();
-        assertThat(listing.getSuspensionReason()).isNull();
         verify(listingRepository).save(listing);
     }
 

@@ -85,9 +85,6 @@ public class Payment {
     @Builder.Default
     private Long refundedAmount = 0L;
 
-    @Column(name = "amount_decimal", precision = 12, scale = 2)
-    private BigDecimal amountDecimal;
-
     @Column(name = "currency", length = 3, nullable = false)
     private String currency;
 

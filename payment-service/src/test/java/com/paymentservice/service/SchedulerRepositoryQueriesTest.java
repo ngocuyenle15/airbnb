@@ -78,7 +78,7 @@ class SchedulerRepositoryQueriesTest {
         assertThat(processing.getFirst().getOriginalTransaction().getBookingId()).isEqualTo(p1.getBookingId());
 
         payoutRepository.save(Payout.builder().hostId(UUID.randomUUID()).bookingId(p1.getBookingId())
-                .payoutAmount(BigDecimal.ONE).platformFee(BigDecimal.ONE).hostEarnings(BigDecimal.ONE)
+                .platformFee(BigDecimal.ONE).hostEarnings(BigDecimal.ONE)
                 .currency("VND").payoutMethod("MANUAL_BANK_TRANSFER").status(PayoutStatus.PENDING_CHECKIN)
                 .scheduledAt(LocalDateTime.now().minusMinutes(1)).createdAt(LocalDateTime.now()).build());
 

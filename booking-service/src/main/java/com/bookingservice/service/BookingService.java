@@ -606,7 +606,6 @@ public class BookingService {
                     .totalPrice(toPaymentAmount(pricing.totalAmount()))
                     .currency(pricing.currency())
                     .cancellationPolicyCode(pricing.cancellationPolicyCode())
-                    .hostPayoutEligible(resolveHostPayoutEligibility(listing))
                     .numAdults(adultCount(request.getNumberOfAdults()))
                     .numChildren(safeCount(request.getNumberOfChildren()))
                     .numInfants(safeCount(request.getNumberOfInfants()))
@@ -1375,10 +1374,6 @@ public class BookingService {
             return null;
         }
         return currency.trim().toUpperCase();
-    }
-
-    private boolean resolveHostPayoutEligibility(ListingResponse listing) {
-        return listing.getHostId() != null && !listing.getHostId().isBlank();
     }
 
     private int safeCount(Integer value) {

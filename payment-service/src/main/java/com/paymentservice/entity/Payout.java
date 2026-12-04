@@ -5,12 +5,9 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
-import java.util.Map;
 import java.util.UUID;
 
 @Entity
@@ -55,13 +52,6 @@ public class Payout {
     @Column(name = "settlement_note", columnDefinition = "TEXT")
     private String settlementNote;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "transaction_id")
-    private Transaction transaction;
-
-    @Column(nullable = false, precision = 10, scale = 2)
-    private BigDecimal payoutAmount;
-
     @Column(nullable = false, precision = 10, scale = 2)
     private BigDecimal platformFee;
 
@@ -74,20 +64,12 @@ public class Payout {
     @Column(nullable = false, length = 50)
     private String payoutMethod; // BANK_TRANSFER, PAYPAL
 
-    @JdbcTypeCode(SqlTypes.JSON)
-    @Column(columnDefinition = "jsonb")
-    private Map<String, Object> payoutDetails;
-
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 50)
     private PayoutStatus status; // Vòng đời payout được chuẩn hóa trong PayoutStatus.
 
     @Column(columnDefinition = "TEXT")
     private String failureReason;
-
-    @Column(nullable = false)
-    @Builder.Default
-    private Integer retryCount = 0;
 
     private LocalDateTime nextRetryAt;
 

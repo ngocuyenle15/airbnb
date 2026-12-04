@@ -29,7 +29,6 @@ public class RatingDTO {
   private String review;
   private String reviewerFullName;
   private String reviewerAvatarUrl;
-  private String reviewerLocation;
   private List<RatingPhotoDTO> photos;
   private LocalDateTime createdAt;
 }
