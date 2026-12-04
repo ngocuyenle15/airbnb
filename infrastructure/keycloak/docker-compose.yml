@@ -13,6 +13,7 @@ services:
       KC_DB_URL: ${KEYCLOAK_DB_URL:?set KEYCLOAK_DB_URL in .env}
       KC_DB_USERNAME: ${KEYCLOAK_DB_USERNAME:?set KEYCLOAK_DB_USERNAME in .env}
       KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?set KEYCLOAK_DB_PASSWORD in .env}
+      KC_DB_SCHEMA: ${KC_DB_SCHEMA:-public}
 
       KC_HOSTNAME: http://localhost:8080
 

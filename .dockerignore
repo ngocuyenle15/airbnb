@@ -1,9 +1,16 @@
 **/target
 **/node_modules
 **/.next
+**/.idea
 .git
+.github
 .env
 **/.env
-infrastructure/ngrok
+run-local
+airbnb-client
+docs
+infrastructure
 *.docx
+*.log
+*.pid
 bao-cao
