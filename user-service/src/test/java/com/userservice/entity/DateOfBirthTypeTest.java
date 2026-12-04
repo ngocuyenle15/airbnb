@@ -3,11 +3,8 @@ package com.userservice.entity;
 import com.userservice.dto.identity.ClientTokenExchangeResponse;
 import com.userservice.dto.request.UserUpdateRequestDTO;
 import com.userservice.mapper.UserMapper;
-import com.userservice.repository.EmergencyContactRepository;
 import com.userservice.repository.HostProfileRepository;
 import com.userservice.repository.IdentityClient;
-import com.userservice.repository.UserAddressRepository;
-import com.userservice.repository.UserPreferenceRepository;
 import com.userservice.repository.UserRepository;
 import com.userservice.service.CloudinaryService;
 import com.userservice.service.UserService;
@@ -48,9 +45,8 @@ class DateOfBirthTypeTest {
     void updateMeStoresAndReturnsTheExactCalendarDate() {
         UserRepository userRepository = mock(UserRepository.class);
         IdentityClient identityClient = mock(IdentityClient.class);
-        UserService service = new UserService(userRepository, mock(UserPreferenceRepository.class),
-                mock(HostProfileRepository.class), mock(UserAddressRepository.class),
-                mock(EmergencyContactRepository.class), identityClient, mock(UserMapper.class),
+        UserService service = new UserService(userRepository,
+                mock(HostProfileRepository.class), identityClient, mock(UserMapper.class),
                 mock(CloudinaryService.class), mock(KafkaTemplate.class), mock(ObjectMapper.class));
         User user = new User();
         user.setKeycloakUserId("kc-1");

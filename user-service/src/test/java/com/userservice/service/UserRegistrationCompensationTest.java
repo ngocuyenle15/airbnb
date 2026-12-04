@@ -4,11 +4,8 @@ import com.userservice.dto.identity.ClientTokenExchangeResponse;
 import com.userservice.dto.request.RegistrationRequest;
 import com.userservice.entity.User;
 import com.userservice.mapper.UserMapper;
-import com.userservice.repository.EmergencyContactRepository;
 import com.userservice.repository.HostProfileRepository;
 import com.userservice.repository.IdentityClient;
-import com.userservice.repository.UserAddressRepository;
-import com.userservice.repository.UserPreferenceRepository;
 import com.userservice.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.ResponseEntity;
@@ -34,10 +31,7 @@ class UserRegistrationCompensationTest {
         UserMapper userMapper = mock(UserMapper.class);
         UserService service = new UserService(
                 userRepository,
-                mock(UserPreferenceRepository.class),
                 mock(HostProfileRepository.class),
-                mock(UserAddressRepository.class),
-                mock(EmergencyContactRepository.class),
                 identityClient,
                 userMapper,
                 mock(CloudinaryService.class),

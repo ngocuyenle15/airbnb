@@ -9,7 +9,6 @@ import org.hibernate.annotations.UpdateTimestamp;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.List;
 import java.util.UUID;
 
 @Entity
@@ -54,14 +53,6 @@ public class User {
     public String getFullName() {
         return (firstName != null ? firstName : "") + " " + (lastName != null ? lastName : "");
     }
-
-    @OneToMany(mappedBy = "user", cascade = CascadeType.ALL)
-    @ToString.Exclude
-    private List<UserAddress> addresses;
-
-    @OneToOne(mappedBy="user", cascade = CascadeType.ALL)
-    @ToString.Exclude
-    private UserPreference preferences;
 
     @OneToOne(mappedBy = "user")
     @ToString.Exclude

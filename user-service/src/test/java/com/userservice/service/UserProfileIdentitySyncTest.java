@@ -5,11 +5,8 @@ import com.userservice.dto.identity.KeycloakUserUpdateRequest;
 import com.userservice.dto.request.UserUpdateRequestDTO;
 import com.userservice.entity.User;
 import com.userservice.mapper.UserMapper;
-import com.userservice.repository.EmergencyContactRepository;
 import com.userservice.repository.HostProfileRepository;
 import com.userservice.repository.IdentityClient;
-import com.userservice.repository.UserAddressRepository;
-import com.userservice.repository.UserPreferenceRepository;
 import com.userservice.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -31,9 +28,8 @@ class UserProfileIdentitySyncTest {
     @Test
     void unknownUserIsNotFoundAndDoesNotEchoTheId() {
         UserRepository userRepository = mock(UserRepository.class);
-        UserService service = new UserService(userRepository, mock(UserPreferenceRepository.class),
-                mock(HostProfileRepository.class), mock(UserAddressRepository.class),
-                mock(EmergencyContactRepository.class), mock(IdentityClient.class), mock(UserMapper.class),
+        UserService service = new UserService(userRepository,
+                mock(HostProfileRepository.class), mock(IdentityClient.class), mock(UserMapper.class),
                 mock(CloudinaryService.class), mock(KafkaTemplate.class), mock(ObjectMapper.class));
         when(userRepository.findByKeycloakUserId("missing-kc")).thenReturn(Optional.empty());
 
@@ -48,10 +44,7 @@ class UserProfileIdentitySyncTest {
         IdentityClient identityClient = mock(IdentityClient.class);
         UserService service = new UserService(
                 userRepository,
-                mock(UserPreferenceRepository.class),
                 mock(HostProfileRepository.class),
-                mock(UserAddressRepository.class),
-                mock(EmergencyContactRepository.class),
                 identityClient,
                 mock(UserMapper.class),
                 mock(CloudinaryService.class),

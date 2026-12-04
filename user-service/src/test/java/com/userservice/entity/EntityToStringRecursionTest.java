@@ -2,7 +2,6 @@ package com.userservice.entity;
 
 import org.junit.jupiter.api.Test;
 
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -19,35 +18,23 @@ class EntityToStringRecursionTest {
         user.setFirstName("A");
         user.setLastName("B");
 
-        UserAddress address = new UserAddress();
-        address.setUser(user);
-        address.setCity("Hanoi");
-        user.setAddresses(new ArrayList<>(List.of(address)));
-
         HostProfile hostProfile = new HostProfile();
         hostProfile.setUser(user);
         user.setHostProfile(hostProfile);
-
-        UserPreference preference = new UserPreference();
-        preference.setUser(user);
-        user.setPreferences(preference);
         return user;
     }
 
     @Test
     void toStringAndHashCodeTerminateOnLinkedGraph() {
         User user = linkedGraph();
-        EmergencyContact contact = new EmergencyContact();
-        contact.setUser(user);
-        List<Object> nodes = List.of(user, user.getAddresses().getFirst(), user.getHostProfile(),
-                user.getPreferences(), contact);
+        List<Object> nodes = List.of(user, user.getHostProfile());
 
         for (Object node : nodes) {
             assertThatCode(node::toString).as(node.getClass().getSimpleName() + ".toString").doesNotThrowAnyException();
             assertThatCode(node::hashCode).as(node.getClass().getSimpleName() + ".hashCode").doesNotThrowAnyException();
         }
-        assertThat(user.toString()).contains("kc-1").doesNotContain("Hanoi");
-        assertThat(user.getAddresses().getFirst().toString()).doesNotContain("kc-1");
+        assertThat(user.toString()).contains("kc-1");
+        assertThat(user.getHostProfile().toString()).doesNotContain("kc-1");
     }
 
     @Test
