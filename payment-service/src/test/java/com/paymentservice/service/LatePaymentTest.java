@@ -13,7 +13,6 @@ import com.paymentservice.entity.PaymentStatus;
 import com.paymentservice.entity.Transaction;
 import com.paymentservice.exception.BusinessException;
 import com.paymentservice.mapper.BookingMapper;
-import com.paymentservice.repository.PaymentAuditLogRepository;
 import com.paymentservice.repository.PaymentRepository;
 import com.paymentservice.repository.PayoutRepository;
 import com.paymentservice.repository.TransactionRepository;
@@ -55,7 +54,6 @@ class LatePaymentTest {
     ServiceTokenProvider serviceTokenProvider = mock(ServiceTokenProvider.class);
     TransactionRepository transactionRepository = mock(TransactionRepository.class);
     PayoutRepository payoutRepository = mock(PayoutRepository.class);
-    PaymentAuditLogRepository auditLogRepository = mock(PaymentAuditLogRepository.class);
     PaymentEventPublisher eventPublisher = mock(PaymentEventPublisher.class);
     VnpayService vnpayService = mock(VnpayService.class);
     RefundService refundService = mock(RefundService.class);
@@ -67,7 +65,7 @@ class LatePaymentTest {
     @BeforeEach
     void setUp() {
         service = new PaymentService(paymentRepository, bookingClient, bookingMapper, userClient,
-                serviceTokenProvider, transactionRepository, payoutRepository, auditLogRepository,
+                serviceTokenProvider, transactionRepository, payoutRepository,
                 eventPublisher, vnpayService, refundService);
         payment = Payment.builder().id(UUID.randomUUID()).bookingId(bookingId).guestId(UUID.randomUUID())
                 .hostId(UUID.randomUUID()).provider("VNPAY").merchantTransactionRef("ref123")

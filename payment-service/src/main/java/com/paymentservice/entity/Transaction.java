@@ -40,10 +40,6 @@ public class Transaction {
     @Column(nullable = false)
     private UUID payeeId;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "payment_method_id")
-    private PaymentMethod paymentMethod;
-
     @Column(nullable = false, length = 50)
     private String transactionType; // PAYMENT, REFUND, PAYOUT
 

@@ -4,7 +4,6 @@ import com.paymentservice.dto.response.TransactionResponse;
 import com.paymentservice.entity.Transaction;
 import com.paymentservice.exception.BusinessException;
 import com.paymentservice.mapper.TransactionMapper;
-import com.paymentservice.repository.PaymentAuditLogRepository;
 import com.paymentservice.repository.TransactionRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -25,7 +24,6 @@ import java.util.stream.Collectors;
 public class TransactionService {
 
     private final TransactionRepository transactionRepository;
-    private final PaymentAuditLogRepository auditLogRepository;
     private final TransactionMapper transactionMapper;
 
     // processPayment(...) was removed: it created a COMPLETED PAYMENT transaction from

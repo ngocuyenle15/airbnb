@@ -220,7 +220,6 @@ public class RefundService {
                 .bookingId(originalTransaction.getBookingId())
                 .payerId(originalTransaction.getPayeeId())
                 .payeeId(originalTransaction.getPayerId())
-                .paymentMethod(originalTransaction.getPaymentMethod())
                 .transactionType("REFUND")
                 .amount(BigDecimal.valueOf(refundAmount))
                 .currency(originalTransaction.getCurrency())

@@ -14,7 +14,6 @@ import com.paymentservice.entity.RefundBusinessCause;
 import com.paymentservice.entity.RefundStatus;
 import com.paymentservice.exception.BusinessException;
 import com.paymentservice.mapper.BookingMapper;
-import com.paymentservice.repository.PaymentAuditLogRepository;
 import com.paymentservice.repository.PaymentRepository;
 import com.paymentservice.repository.PayoutRepository;
 import com.paymentservice.repository.RefundRepository;
@@ -57,7 +56,6 @@ class PaymentFlowV2RulesTest {
     @Mock ServiceTokenProvider serviceTokenProvider;
     @Mock TransactionRepository transactionRepository;
     @Mock PayoutRepository payoutRepository;
-    @Mock PaymentAuditLogRepository auditLogRepository;
     @Mock PaymentEventPublisher eventPublisher;
     @Mock VnpayService vnpayService;
 
@@ -72,7 +70,6 @@ class PaymentFlowV2RulesTest {
                 serviceTokenProvider,
                 transactionRepository,
                 payoutRepository,
-                auditLogRepository,
                 eventPublisher,
                 vnpayService,
                 org.mockito.Mockito.mock(com.paymentservice.service.RefundService.class)

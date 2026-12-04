@@ -5,7 +5,6 @@ import com.paymentservice.entity.Payment;
 import com.paymentservice.entity.PaymentStatus;
 import com.paymentservice.exception.BusinessException;
 import com.paymentservice.mapper.BookingMapper;
-import com.paymentservice.repository.PaymentAuditLogRepository;
 import com.paymentservice.repository.PaymentRepository;
 import com.paymentservice.repository.PayoutRepository;
 import com.paymentservice.repository.TransactionRepository;
@@ -36,7 +35,7 @@ class ResumeCheckoutTest {
     BookingClient bookingClient = mock(BookingClient.class);
     PaymentService service = new PaymentService(paymentRepository, bookingClient, mock(BookingMapper.class),
             mock(UserClient.class), mock(ServiceTokenProvider.class), mock(TransactionRepository.class),
-            mock(PayoutRepository.class), mock(PaymentAuditLogRepository.class), mock(PaymentEventPublisher.class),
+            mock(PayoutRepository.class), mock(PaymentEventPublisher.class),
             mock(VnpayService.class), mock(RefundService.class));
 
     UUID guest = UUID.randomUUID();

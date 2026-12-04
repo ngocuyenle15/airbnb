@@ -1,14 +1,9 @@
 package com.paymentservice;
 
-import com.paymentservice.controller.PaymentMethodController;
 import com.paymentservice.controller.RefundController;
 import com.paymentservice.controller.TransactionController;
 import com.paymentservice.dto.response.TransactionResponse;
-import com.paymentservice.entity.PaymentMethod;
 import com.paymentservice.exception.BusinessException;
-import com.paymentservice.mapper.PaymentMethodMapper;
-import com.paymentservice.repository.PaymentMethodRepository;
-import com.paymentservice.service.PaymentMethodService;
 import com.paymentservice.service.PayoutService;
 import com.paymentservice.service.RefundService;
 import com.paymentservice.service.TransactionService;
@@ -78,7 +73,7 @@ class PaymentAuthorizationTest {
 
     @Test
     void paymentControllersDoNotTakeUserIdFromRequestParam() {
-        for (Class<?> controller : List.of(PaymentMethodController.class, TransactionController.class, RefundController.class)) {
+        for (Class<?> controller : List.of(TransactionController.class, RefundController.class)) {
             for (Method method : controller.getDeclaredMethods()) {
                 for (Parameter parameter : method.getParameters()) {
                     RequestParam requestParam = parameter.getAnnotation(RequestParam.class);
@@ -162,48 +157,6 @@ class PaymentAuthorizationTest {
         verifyNoInteractions(service);
         controller.getRefund(id, jwt(ADMIN, "ADMIN"));
         verify(service).getRefund(id);
-    }
-
-    // ---------- PaymentMethodService ownership ----------
-
-    private PaymentMethodService paymentMethodService(PaymentMethodRepository repository) {
-        return new PaymentMethodService(repository, mock(PaymentMethodMapper.class));
-    }
-
-    private PaymentMethod method(UUID owner) {
-        PaymentMethod pm = new PaymentMethod();
-        pm.setPaymentMethodId(UUID.randomUUID());
-        pm.setUserId(owner);
-        pm.setIsDefault(false);
-        return pm;
-    }
-
-    @Test
-    void paymentMethodGetAndDeleteRequireOwnership() {
-        PaymentMethodRepository repository = mock(PaymentMethodRepository.class);
-        PaymentMethod alices = method(ALICE);
-        when(repository.findById(alices.getPaymentMethodId())).thenReturn(Optional.of(alices));
-        PaymentMethodService service = paymentMethodService(repository);
-
-        assertForbidden(() -> service.getPaymentMethod(BOB, alices.getPaymentMethodId()));
-        assertForbidden(() -> service.deletePaymentMethod(BOB, alices.getPaymentMethodId()));
-        assertForbidden(() -> service.deletePaymentMethod(null, alices.getPaymentMethodId()));
-        verify(repository, never()).delete(any());
-
-        service.deletePaymentMethod(ALICE, alices.getPaymentMethodId());
-        verify(repository).delete(alices);
-    }
-
-    @Test
-    void setDefaultChecksOwnershipBeforeClearingCurrentDefault() {
-        PaymentMethodRepository repository = mock(PaymentMethodRepository.class);
-        PaymentMethod alices = method(ALICE);
-        when(repository.findById(alices.getPaymentMethodId())).thenReturn(Optional.of(alices));
-        PaymentMethodService service = paymentMethodService(repository);
-
-        assertForbidden(() -> service.setAsDefault(BOB, alices.getPaymentMethodId()));
-        verify(repository, never()).findByUserIdAndIsDefaultTrue(any());
-        verify(repository, never()).save(any());
     }
 
     // ---------- S2: refund creation is reserved to booking-service ----------

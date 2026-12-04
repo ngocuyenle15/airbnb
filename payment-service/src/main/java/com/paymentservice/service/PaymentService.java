@@ -9,7 +9,6 @@ import com.paymentservice.dto.response.CheckoutResponse;
 import com.paymentservice.dto.response.CreateBookingResponse;
 import com.paymentservice.dto.response.PaymentStatusResponse;
 import com.paymentservice.entity.Payment;
-import com.paymentservice.entity.PaymentAuditLog;
 import com.paymentservice.entity.PaymentStatus;
 import com.paymentservice.entity.Payout;
 import com.paymentservice.entity.PayoutStatus;
@@ -17,7 +16,6 @@ import com.paymentservice.entity.Transaction;
 import com.paymentservice.event.PaymentSucceededEvent;
 import com.paymentservice.exception.BusinessException;
 import com.paymentservice.mapper.BookingMapper;
-import com.paymentservice.repository.PaymentAuditLogRepository;
 import com.paymentservice.repository.PaymentRepository;
 import com.paymentservice.repository.PayoutRepository;
 import com.paymentservice.repository.TransactionRepository;
@@ -53,7 +51,6 @@ public class PaymentService {
     private final ServiceTokenProvider serviceTokenProvider;
     private final TransactionRepository transactionRepository;
     private final PayoutRepository payoutRepository;
-    private final PaymentAuditLogRepository auditLogRepository;
     private final PaymentEventPublisher eventPublisher;
     private final VnpayService vnpayService;
     private final RefundService refundService;
@@ -461,12 +458,14 @@ public class PaymentService {
     }
 
     private void audit(String action, Transaction transaction, String status, Map<String, Object> responseData) {
-        auditLogRepository.save(PaymentAuditLog.builder()
-                .transaction(transaction)
-                .action(action)
-                .status(status)
-                .responseData(responseData)
-                .build());
+        UUID transactionId = transaction != null ? transaction.getTransactionId() : null;
+        if ("FAILED".equalsIgnoreCase(status)) {
+            log.warn("Payment audit event action={} status={} transactionId={} details={}",
+                    action, status, transactionId, responseData);
+        } else {
+            log.info("Payment audit event action={} status={} transactionId={} details={}",
+                    action, status, transactionId, responseData);
+        }
     }
 
     private Jwt currentJwt() {
