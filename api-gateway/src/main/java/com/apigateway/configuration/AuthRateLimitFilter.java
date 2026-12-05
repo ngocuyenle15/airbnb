@@ -4,6 +4,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
@@ -28,7 +29,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * switch to Spring Cloud Gateway RequestRateLimiter + Redis.
  */
 @Component
-@Order(Ordered.HIGHEST_PRECEDENCE + 10)
+@Order(0)
 public class AuthRateLimitFilter implements WebFilter {
 
     private static final long WINDOW_MILLIS = 60_000;
@@ -63,6 +64,9 @@ public class AuthRateLimitFilter implements WebFilter {
 
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {
+        if (exchange.getRequest().getMethod() == HttpMethod.OPTIONS) {
+            return chain.filter(exchange);
+        }
         String path = exchange.getRequest().getPath().pathWithinApplication().value();
         if (!rateLimitedPaths.contains(path)) {
             return chain.filter(exchange);

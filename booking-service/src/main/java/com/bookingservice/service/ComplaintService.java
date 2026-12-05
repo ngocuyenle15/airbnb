@@ -108,7 +108,7 @@ public class ComplaintService {
             throw BusinessException.conflict("Booking already has an active complaint");
         }
 
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(BookingService.BUSINESS_ZONE);
         BookingComplaint complaint = complaintRepository.save(BookingComplaint.builder()
                 .bookingId(booking.getBookingId())
                 .guestId(booking.getGuestId())
@@ -163,11 +163,14 @@ public class ComplaintService {
         if (complaint.getStatus() != ComplaintStatus.WAITING_HOST_RESPONSE) {
             throw BusinessException.conflict("Complaint is not waiting for host response");
         }
+        LocalDateTime now = LocalDateTime.now(BookingService.BUSINESS_ZONE);
         complaint.setHostResponse(request.getResponse().trim());
-        complaint.setHostRespondedAt(LocalDateTime.now());
+        complaint.setHostRespondedAt(now);
         complaint.setStatus(ComplaintStatus.OPEN);
-        complaint.setUpdatedAt(LocalDateTime.now());
-        return mapToResponse(complaintRepository.save(complaint));
+        complaint.setUpdatedAt(now);
+        BookingComplaint saved = complaintRepository.save(complaint);
+        publishComplaintEvent("COMPLAINT_RESPONDED", saved, true, false, false);
+        return mapToResponse(saved);
     }
 
     @Transactional
@@ -181,9 +184,10 @@ public class ComplaintService {
         if (complaint.getStatus() != ComplaintStatus.OPEN) {
             throw BusinessException.conflict("Complaint is not open");
         }
+        LocalDateTime now = LocalDateTime.now(BookingService.BUSINESS_ZONE);
         complaint.setStatus(ComplaintStatus.RESOLVED);
-        complaint.setResolvedAt(LocalDateTime.now());
-        complaint.setUpdatedAt(LocalDateTime.now());
+        complaint.setResolvedAt(now);
+        complaint.setUpdatedAt(now);
         BookingComplaint saved = complaintRepository.save(complaint);
         publishComplaintEvent("COMPLAINT_RESOLVED", saved, true, true, false);
         return mapToResponse(saved);
@@ -221,7 +225,7 @@ public class ComplaintService {
             throw BusinessException.conflict("Decision is not allowed for complaint type");
         }
 
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(BookingService.BUSINESS_ZONE);
         complaint.setAdminDecision(request.getDecision());
         complaint.setAdminNote(request.getAdminNote().trim());
         complaint.setUpdatedAt(now);
@@ -304,22 +308,32 @@ public class ComplaintService {
             throw BusinessException.conflict("Admin can force cancel only confirmed or checked-in bookings");
         }
 
-        LocalDateTime now = LocalDateTime.now();
+        BigDecimal refundAmount = request.getRefundAmount();
+        if (refundAmount != null && refundAmount.compareTo(BigDecimal.ZERO) > 0) {
+            if (refundAmount.compareTo(totalAmount(booking)) > 0) {
+                throw BusinessException.badRequest("Refund amount cannot exceed total booking amount");
+            }
+            if (!com.bookingservice.constant.CurrencyAmounts.isWholeUnits(refundAmount, booking.getCurrency())) {
+                throw BusinessException.badRequest("Refund amount has more decimals than " + booking.getCurrency() + " allows");
+            }
+        }
+
+        LocalDateTime now = LocalDateTime.now(BookingService.BUSINESS_ZONE);
         booking.setStatus(BookingStatus.CANCELLED_BY_ADMIN);
         booking.setCancelledAt(now);
         booking.setCancellationReason(request.getReason() + " - " + request.getAdminNote());
         Booking saved = bookingRepository.save(booking);
         publishBookingCancelledByAdmin(saved);
 
-        if (request.getRefundAmount() != null && request.getRefundAmount().compareTo(BigDecimal.ZERO) > 0) {
-            createRefund(jwt, saved, money(request.getRefundAmount()), "ADMIN_FORCE_CANCELLATION",
+        if (refundAmount != null && refundAmount.compareTo(BigDecimal.ZERO) > 0) {
+            createRefund(jwt, saved, money(refundAmount), "ADMIN_FORCE_CANCELLATION",
                     "Admin force cancellation: " + request.getAdminNote(), "ADMIN_FORCE_CANCELLATION", saved.getBookingId());
-            publishRefundCreated(saved, money(request.getRefundAmount()), "ADMIN_FORCE_CANCELLATION", saved.getBookingId());
+            publishRefundCreated(saved, money(refundAmount), "ADMIN_FORCE_CANCELLATION", saved.getBookingId());
         }
 
         return ReservationDetailResponse.builder()
                 .reservationId(saved.getBookingId())
-                .reservationCode(saved.getBookingId().toString().substring(0, 8).toUpperCase())
+                .reservationCode("AIR-" + saved.getBookingId().toString().substring(0, 8).toUpperCase())
                 .listingId(saved.getListingId())
                 .hostId(saved.getHostId())
                 .guestId(saved.getGuestId())
@@ -391,7 +405,7 @@ public class ComplaintService {
         List<BookingComplaint> overdue = complaintRepository
                 .findByStatusAndHostResponseDeadlineBeforeOrderByHostResponseDeadlineAsc(
                 ComplaintStatus.WAITING_HOST_RESPONSE,
-                LocalDateTime.now(),
+                LocalDateTime.now(BookingService.BUSINESS_ZONE),
                 PageRequest.of(0, COMPLAINT_SCHEDULER_BATCH_SIZE)
         );
         overdue.forEach(complaint -> {
@@ -403,7 +417,8 @@ public class ComplaintService {
     @Scheduled(fixedDelayString = "${booking.complaints.auto-close-delay-ms:300000}")
     @Transactional
     public void autoCloseFinalizedComplaints() {
-        LocalDateTime closeBefore = LocalDateTime.now().minusHours(24);
+        LocalDateTime now = LocalDateTime.now(BookingService.BUSINESS_ZONE);
+        LocalDateTime closeBefore = now.minusHours(24);
         List<BookingComplaint> finalized = complaintRepository
                 .findByStatusInAndResolvedAtBeforeOrderByResolvedAtAsc(
                 List.of(ComplaintStatus.RESOLVED, ComplaintStatus.REJECTED),
@@ -412,14 +427,14 @@ public class ComplaintService {
         );
         finalized.forEach(complaint -> {
             complaint.setStatus(ComplaintStatus.CLOSED);
-            complaint.setClosedAt(LocalDateTime.now());
-            complaint.setUpdatedAt(LocalDateTime.now());
+            complaint.setClosedAt(now);
+            complaint.setUpdatedAt(now);
             complaintRepository.save(complaint);
         });
     }
 
     private void validateComplaintCreationEligibility(Booking booking) {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(BookingService.BUSINESS_ZONE);
         if (!isCheckedInForComplaint(booking, now)) {
             throw BusinessException.conflict("Complaint can be created only for checked-in bookings");
         }
@@ -471,9 +486,10 @@ public class ComplaintService {
     }
 
     private BookingComplaint escalateComplaint(BookingComplaint complaint) {
+        LocalDateTime now = LocalDateTime.now(BookingService.BUSINESS_ZONE);
         complaint.setStatus(ComplaintStatus.ESCALATED_TO_ADMIN);
-        complaint.setEscalatedAt(LocalDateTime.now());
-        complaint.setUpdatedAt(LocalDateTime.now());
+        complaint.setEscalatedAt(now);
+        complaint.setUpdatedAt(now);
         return complaintRepository.save(complaint);
     }
 
@@ -613,7 +629,7 @@ public class ComplaintService {
         payload.put("listingName", listingName != null && !listingName.isBlank()
                 ? listingName
                 : "Listing " + listingId);
-        payload.put("suspendedAt", LocalDateTime.now());
+        payload.put("suspendedAt", LocalDateTime.now(BookingService.BUSINESS_ZONE));
         payload.put("suspendedUntil", suspendedUntil);
         payload.put("content", content != null ? content : "");
 

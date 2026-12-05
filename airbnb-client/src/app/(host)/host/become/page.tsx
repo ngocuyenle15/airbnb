@@ -9,7 +9,7 @@ import {
   createHostPayoutAccount,
   type HostPayoutAccount,
 } from "@/api/endpoints/host";
-import { logoutThunk } from "@/features/auth/authSlice";
+import { logoutThunk, refreshThunk } from "@/features/auth/authSlice";
 import { useSingleFlight } from "@/hooks/useSingleFlight";
 import { hasRealmRole } from "@/lib/jwt";
 import type { AppDispatch, RootState } from "@/store";
@@ -17,7 +17,7 @@ import { extractApiErrorMessage } from "@/types/api.type";
 
 const prefix = process.env.NEXT_PUBLIC_PREFIX as string;
 const BANK_CODE_PATTERN = /^[A-Za-z0-9_-]{2,20}$/;
-const ACCOUNT_NUMBER_PATTERN = /^\d{4,25}$/;
+const ACCOUNT_NUMBER_PATTERN = /^\d{6,20}$/;
 
 function pickPayoutAccount(payload: unknown): HostPayoutAccount | null {
   const raw =
@@ -99,7 +99,7 @@ export default function BecomeHostPage() {
       return;
     }
     if (!ACCOUNT_NUMBER_PATTERN.test(accountNumber)) {
-      setError("Số tài khoản chỉ được chứa chữ số (4-25 chữ số).");
+      setError("Số tài khoản chỉ được chứa chữ số (6-20 chữ số).");
       return;
     }
 
@@ -130,6 +130,29 @@ export default function BecomeHostPage() {
       setError(
         extractApiErrorMessage(err, "Không thể lưu tài khoản nhận tiền."),
       );
+    }
+  };
+
+  const [refreshingRole, setRefreshingRole] = useState(false);
+
+  const handleRefreshHostRole = async () => {
+    setRefreshingRole(true);
+    setError(null);
+    try {
+      const result = await dispatch(refreshThunk());
+      if (refreshThunk.fulfilled.match(result)) {
+        const payload = result.payload as { accessToken?: string } | undefined;
+        const nextToken = payload?.accessToken;
+        if (nextToken && hasRealmRole(nextToken, "HOST")) {
+          router.push("/host/listings");
+          return;
+        }
+      }
+      setError(
+        "Token mới chưa cập nhật quyền HOST. Vui lòng thử đăng xuất & đăng nhập lại.",
+      );
+    } finally {
+      setRefreshingRole(false);
     }
   };
 
@@ -181,14 +204,27 @@ export default function BecomeHostPage() {
           {activeAccount?.accountNumberMasked}) đã được xác minh. Vui lòng đăng
           xuất và đăng nhập lại để token nhận role HOST mới.
         </p>
-        <button
-          type="button"
-          onClick={() => void handleSignOutAndRelogin()}
-          disabled={signingOut}
-          className="mt-8 inline-flex rounded-full bg-rose-500 px-8 py-3 font-semibold text-white hover:bg-rose-600 disabled:opacity-60"
-        >
-          {signingOut ? "Đang đăng xuất..." : "Đăng xuất & đăng nhập lại"}
-        </button>
+        <div className="mt-8 flex flex-wrap justify-center gap-3">
+          <button
+            type="button"
+            onClick={() => void handleRefreshHostRole()}
+            disabled={refreshingRole || signingOut}
+            className="inline-flex rounded-full bg-rose-500 px-8 py-3 font-semibold text-white hover:bg-rose-600 disabled:opacity-60"
+          >
+            {refreshingRole
+              ? "Đang cập nhật phiên..."
+              : "Cập nhật quyền Host ngay"}
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleSignOutAndRelogin()}
+            disabled={signingOut || refreshingRole}
+            className="inline-flex rounded-full border border-gray-300 px-8 py-3 font-semibold text-gray-800 hover:bg-gray-50 disabled:opacity-60"
+          >
+            {signingOut ? "Đang đăng xuất..." : "Đăng xuất & đăng nhập lại"}
+          </button>
+        </div>
+        {error ? <p className="mt-4 text-sm text-red-600">{error}</p> : null}
       </div>
     );
   }

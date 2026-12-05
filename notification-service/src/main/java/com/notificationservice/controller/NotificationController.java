@@ -8,6 +8,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -36,13 +37,16 @@ public class NotificationController {
     public ResponseEntity<Map<String, Object>> getNotifications(
             @AuthenticationPrincipal Jwt jwt,
             @RequestParam(defaultValue = "false") boolean unreadOnly,
+            @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int limit
     ) {
         String userId = jwt.getSubject();
-        List<NotificationResponse> notifications = notificationService.getNotifications(userId, unreadOnly, limit);
+        List<NotificationResponse> notifications = notificationService.getNotifications(userId, unreadOnly, page, limit);
 
         return ResponseEntity.ok(Map.of(
                 "items", notifications,
+                "page", Math.max(0, page),
+                "limit", Math.max(1, Math.min(limit, 100)),
                 "totalUnread", notificationService.getUnreadCount(userId)
         ));
     }
@@ -64,6 +68,15 @@ public class NotificationController {
             @PathVariable String notificationId
     ) {
         notificationService.markAsRead(jwt.getSubject(), notificationId);
+        return ResponseEntity.ok(Map.of("ok", true));
+    }
+
+    @DeleteMapping("/{notificationId}")
+    public ResponseEntity<Map<String, Boolean>> deleteNotification(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable String notificationId
+    ) {
+        notificationService.deleteNotification(jwt.getSubject(), notificationId);
         return ResponseEntity.ok(Map.of("ok", true));
     }
 }

@@ -5,6 +5,7 @@ import com.bookingservice.dto.request.ListingSuspensionRequest;
 import com.bookingservice.dto.request.ListingBatchRequest;
 import com.bookingservice.dto.request.ListingUnsuspensionRequest;
 import com.bookingservice.dto.response.ListingAccessInfoResponse;
+import com.bookingservice.dto.response.ListingAvailabilityCheckResponse;
 import com.bookingservice.dto.response.ListingPriceQuoteResponse;
 import com.bookingservice.dto.response.ListingResponse;
 import org.springframework.cloud.openfeign.FeignClient;
@@ -28,6 +29,13 @@ public interface ListingClient {
     /** B5: the amount charged comes from listing-service, the same function the detail page shows. */
     @GetMapping("/{listingId}/price-quote")
     ListingPriceQuoteResponse getPriceQuote(
+            @RequestHeader("Authorization") String token,
+            @PathVariable("listingId") UUID listingId,
+            @RequestParam("checkIn") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) java.time.LocalDate checkIn,
+            @RequestParam("checkOut") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) java.time.LocalDate checkOut);
+
+    @GetMapping("/{listingId}/availability/bookable")
+    ApiResponse<ListingAvailabilityCheckResponse> checkBookableAvailability(
             @RequestHeader("Authorization") String token,
             @PathVariable("listingId") UUID listingId,
             @RequestParam("checkIn") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) java.time.LocalDate checkIn,

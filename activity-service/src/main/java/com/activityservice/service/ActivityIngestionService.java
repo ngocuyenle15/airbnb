@@ -54,7 +54,13 @@ public class ActivityIngestionService {
   public UserActivity save(ActivityRequest request) {
     Optional<UserActivity> existing = findToday(request);
     if (existing.isPresent()) {
-      return existing.get();
+      UserActivity existingActivity = existing.get();
+      if (request.eventType() == ActivityEventType.VIEW) {
+        // Refresh timestamp on same-day revisit so Recently Viewed ordering stays accurate without duplicating rows.
+        existingActivity.setCreatedAt(Instant.now(clock));
+        return userActivityRepository.save(existingActivity);
+      }
+      return existingActivity;
     }
     UserActivity saved = userActivityRepository.save(toEntity(request));
     if (invalidatesRecommendations(request.eventType())) {

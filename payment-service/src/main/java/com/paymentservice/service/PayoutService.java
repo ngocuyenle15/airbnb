@@ -84,19 +84,33 @@ public class PayoutService {
         BookingResponse booking = bookingClient.getBooking(
                 serviceTokenProvider.bearerToken(), payout.getBookingId());
 
-        if (isCancelledStatus(booking.getStatus())) {
+        if (isAlwaysCancelledStatus(booking.getStatus())) {
             payout.setStatus(PayoutStatus.CANCELLED);
-            payout.setFailureReason("Booking was cancelled before payout");
+            payout.setFailureReason("Booking is not payable: " + booking.getStatus());
+            payoutRepository.save(payout);
+            return;
+        }
+        if (booking.getStatus() == BookingStatus.CANCELLED_BY_GUEST
+                && (payout.getHostEarnings() == null || payout.getHostEarnings().signum() <= 0)) {
+            payout.setStatus(PayoutStatus.CANCELLED);
+            payout.setFailureReason("Booking was cancelled by guest with no remaining host earnings");
             payoutRepository.save(payout);
             return;
         }
         if (!isPaymentEligibleForPayout(payout, now)) {
             return;
         }
-        if (booking.getStatus() != BookingStatus.CONFIRMED) {
+        if (booking.isHasOpenComplaint()) {
+            payout.setStatus(PayoutStatus.ON_HOLD);
+            payout.setScheduledAt(now.plusMinutes(30));
+            payout.setFailureReason("Payout held due to open guest complaint");
+            payoutRepository.save(payout);
+            return;
+        }
+        if (!isPayableBookingStatus(booking.getStatus())) {
             payout.setStatus(PayoutStatus.PENDING_CHECKIN);
             payout.setScheduledAt(now.plusMinutes(30));
-            payout.setFailureReason("Booking is not confirmed for payout: " + booking.getStatus());
+            payout.setFailureReason("Booking is not ready for payout: " + booking.getStatus());
             payoutRepository.save(payout);
             return;
         }
@@ -105,6 +119,7 @@ public class PayoutService {
         if (now.isBefore(eligibleAt)) {
             payout.setStatus(PayoutStatus.SCHEDULED);
             payout.setScheduledAt(eligibleAt);
+            payout.setFailureReason(null);
             payoutRepository.save(payout);
             return;
         }
@@ -117,10 +132,9 @@ public class PayoutService {
     }
 
     private boolean isPaymentEligibleForPayout(Payout payout, LocalDateTime now) {
-        if (payout.getPaymentId() == null) {
-            return true;
-        }
-        Payment payment = paymentRepository.findById(payout.getPaymentId()).orElse(null);
+        Payment payment = payout.getPaymentId() != null
+                ? paymentRepository.findById(payout.getPaymentId()).orElse(null)
+                : paymentRepository.findByBookingId(payout.getBookingId()).orElse(null);
         if (payment == null) {
             payout.setStatus(PayoutStatus.FAILED);
             payout.setFailureReason("Payment record not found for payout");
@@ -128,6 +142,15 @@ public class PayoutService {
             return false;
         }
         if (payment.getStatus() == PaymentStatus.PAID) {
+            return true;
+        }
+        if (payment.getStatus() == PaymentStatus.PARTIALLY_REFUNDED) {
+            if (payout.getHostEarnings() == null || payout.getHostEarnings().signum() <= 0) {
+                payout.setStatus(PayoutStatus.CANCELLED);
+                payout.setFailureReason("No remaining host earnings after partial refund");
+                payoutRepository.save(payout);
+                return false;
+            }
             return true;
         }
         if (payment.getStatus() == PaymentStatus.PAYMENT_FAILED
@@ -146,10 +169,18 @@ public class PayoutService {
         return false;
     }
 
-    private boolean isCancelledStatus(BookingStatus status) {
-        return status == BookingStatus.CANCELLED_BY_GUEST
-                || status == BookingStatus.CANCELLED_BY_HOST
-                || status == BookingStatus.CANCELLED_BY_ADMIN;
+    private boolean isAlwaysCancelledStatus(BookingStatus status) {
+        return status == BookingStatus.CANCELLED_BY_HOST
+                || status == BookingStatus.CANCELLED_BY_ADMIN
+                || status == BookingStatus.EXPIRED;
+    }
+
+    private boolean isPayableBookingStatus(BookingStatus status) {
+        return status == BookingStatus.CONFIRMED
+                || status == BookingStatus.CHECKED_IN
+                || status == BookingStatus.CHECKED_OUT
+                || status == BookingStatus.COMPLETED
+                || status == BookingStatus.CANCELLED_BY_GUEST;
     }
 
     private LocalDateTime firstPresent(LocalDateTime... values) {

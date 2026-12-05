@@ -45,7 +45,8 @@ public class PaymentController {
         log.info("[API] POST /checkout roomId={} userId={} currency={}",
                 request.getRoomId(), jwt.getSubject(), request.getCurrency());
 
-        CheckoutResponse response = paymentService.checkout(request, idempotencyKey, servletRequest.getRemoteAddr());
+        String clientIp = resolveClientIp(servletRequest);
+        CheckoutResponse response = paymentService.checkout(request, idempotencyKey, clientIp);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
@@ -57,15 +58,35 @@ public class PaymentController {
 
     @GetMapping("/vnpay/ipn")
     public ResponseEntity<Map<String, String>> handleVnpayIpn(@RequestParam Map<String, String> params) {
-        return ResponseEntity.ok(paymentService.handleVnpayIpn(params));
+        try {
+            return ResponseEntity.ok(paymentService.handleVnpayIpn(params));
+        } catch (RuntimeException exception) {
+            log.error("Temporary failure handling VNPAY IPN txnRef={}", params.get("vnp_TxnRef"), exception);
+            return ResponseEntity.ok(Map.of("RspCode", "99", "Message", "Temporary error"));
+        }
     }
 
     @GetMapping("/vnpay/return")
     public ResponseEntity<Void> handleVnpayReturn(@RequestParam Map<String, String> params) {
-        UUID paymentId = paymentService.resolvePaymentIdFromVnpayReturn(params);
-        return ResponseEntity.status(HttpStatus.FOUND)
-                .location(URI.create(vnpayConfig.getFrontendResultUrl() + "?paymentId=" + paymentId))
-                .build();
+        try {
+            UUID paymentId = paymentService.resolvePaymentIdFromVnpayReturn(params);
+            return ResponseEntity.status(HttpStatus.FOUND)
+                    .location(URI.create(vnpayConfig.getFrontendResultUrl() + "?paymentId=" + paymentId))
+                    .build();
+        } catch (RuntimeException exception) {
+            log.warn("Invalid or unknown VNPAY return callback: {}", exception.getMessage());
+            return ResponseEntity.status(HttpStatus.FOUND)
+                    .location(URI.create(vnpayConfig.getFrontendResultUrl() + "?status=error"))
+                    .build();
+        }
+    }
+
+    private String resolveClientIp(HttpServletRequest servletRequest) {
+        String forwarded = servletRequest.getHeader("X-Forwarded-For");
+        if (forwarded != null && !forwarded.isBlank()) {
+            return forwarded.split(",")[0].trim();
+        }
+        return servletRequest.getRemoteAddr();
     }
 
     @GetMapping("/{paymentId}/status")

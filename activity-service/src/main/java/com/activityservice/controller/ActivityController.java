@@ -58,8 +58,19 @@ public class ActivityController {
   }
 
   private boolean isBookingService(Jwt jwt) {
-    return "booking-service".equals(jwt.getClaimAsString("azp"))
-        || "booking-service".equals(jwt.getClaimAsString("client_id"));
+    if (jwt == null) {
+      return false;
+    }
+    Object realmAccess = jwt.getClaims().get("realm_access");
+    if (!(realmAccess instanceof Map<?, ?> access)) {
+      return false;
+    }
+    Object roles = access.get("roles");
+    if (!(roles instanceof java.util.Collection<?> roleCollection)) {
+      return false;
+    }
+    return roleCollection.contains("SERVICE_BOOKING")
+        || roleCollection.contains("ROLE_SERVICE_BOOKING");
   }
 }
 

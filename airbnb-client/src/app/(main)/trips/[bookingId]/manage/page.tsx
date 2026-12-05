@@ -161,6 +161,7 @@ export default function ManageReservationPage() {
   const [complaintType, setComplaintType] =
     useState<ComplaintType>("NOT_AS_DESCRIBED");
   const [complaintDescription, setComplaintDescription] = useState("");
+  const [complaintEvidenceInput, setComplaintEvidenceInput] = useState("");
   const [complaintSubmitting, setComplaintSubmitting] = useState(false);
   const [complaintMessage, setComplaintMessage] = useState("");
 
@@ -256,10 +257,28 @@ export default function ManageReservationPage() {
   const checkedInAtMs = booking?.checkedInAt
     ? parseBackendInstant(booking.checkedInAt)
     : Number.NaN;
+  const scheduledCheckInAtMs = booking?.scheduledCheckInAt
+    ? parseBackendInstant(booking.scheduledCheckInAt)
+    : Number.NaN;
+  const scheduledCheckOutAtMs = booking?.scheduledCheckOutAt
+    ? parseBackendInstant(booking.scheduledCheckOutAt)
+    : Number.NaN;
+  const nowMs = serverNow();
+  const effectiveCheckInMs = Number.isFinite(checkedInAtMs)
+    ? checkedInAtMs
+    : scheduledCheckInAtMs;
+  const isCheckedInWindow =
+    booking?.status === "CHECKED_IN" ||
+    (booking?.status === "CONFIRMED" &&
+      Boolean(booking?.paidAt) &&
+      Number.isFinite(scheduledCheckInAtMs) &&
+      Number.isFinite(scheduledCheckOutAtMs) &&
+      nowMs >= scheduledCheckInAtMs &&
+      nowMs < scheduledCheckOutAtMs);
   const canCreateComplaint =
-    booking?.status === "CHECKED_IN" &&
-    Number.isFinite(checkedInAtMs) &&
-    serverNow() - checkedInAtMs <= 24 * 60 * 60 * 1000;
+    isCheckedInWindow &&
+    Number.isFinite(effectiveCheckInMs) &&
+    nowMs - effectiveCheckInMs <= 24 * 60 * 60 * 1000;
 
   const saveNotes = () => {
     if (!token) return;
@@ -384,12 +403,18 @@ export default function ManageReservationPage() {
     try {
       setComplaintSubmitting(true);
       setComplaintMessage("");
+      const evidenceUrls = complaintEvidenceInput
+        .split(/[\n,]+/)
+        .map((url) => url.trim())
+        .filter((url) => /^https?:\/\//i.test(url));
       const res = await createComplaint(token, booking.bookingId, {
         type: complaintType,
         description: complaintDescription.trim(),
+        ...(evidenceUrls.length > 0 ? { evidenceUrls } : {}),
       });
       setComplaint(res.data ?? null);
       setComplaintDescription("");
+      setComplaintEvidenceInput("");
       setComplaintMessage(
         "Complaint submitted. The host has 24 hours to respond.",
       );
@@ -1004,8 +1029,16 @@ export default function ManageReservationPage() {
                 onChange={(event) =>
                   setComplaintDescription(event.target.value)
                 }
-                placeholder="Describe the issue and include any evidence links if needed."
+                placeholder="Describe the issue clearly."
                 className="mb-3 h-28 w-full resize-none rounded-xl border border-slate-200 p-3 text-sm text-slate-700 focus:border-amber-300 focus:outline-none focus:ring-2 focus:ring-amber-100"
+              />
+              <textarea
+                value={complaintEvidenceInput}
+                onChange={(event) =>
+                  setComplaintEvidenceInput(event.target.value)
+                }
+                placeholder="Evidence photo URLs (optional, one per line or comma-separated, https://...)"
+                className="mb-3 h-16 w-full resize-none rounded-xl border border-slate-200 p-3 text-xs text-slate-700 focus:border-amber-300 focus:outline-none focus:ring-2 focus:ring-amber-100"
               />
               <button
                 type="button"

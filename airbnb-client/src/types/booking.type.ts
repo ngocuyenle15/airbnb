@@ -79,13 +79,9 @@ export interface BookingTripsResponse {
 
 export interface CheckoutRequest {
   roomId: string;
-  roomName?: string;
-  userId?: string;
   checkInDate: string;
   checkOutDate: string;
-  totalAmount?: number;
   currency: string;
-  guestCount?: number;
   guestNotes?: string;
   numberOfAdults?: number;
   numberOfChildren?: number;

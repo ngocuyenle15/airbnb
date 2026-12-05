@@ -17,7 +17,7 @@ public class GuestServiceFeePolicy {
     private final BigDecimal percentage;
 
     public GuestServiceFeePolicy(
-            @Value("${pricing.guest-service-fee-percentage:5}") BigDecimal percentage) {
+            @Value("${pricing.guest-service-fee-percentage:15}") BigDecimal percentage) {
         if (percentage == null
                 || percentage.signum() < 0
                 || percentage.compareTo(BigDecimal.valueOf(100)) > 0) {

@@ -2,6 +2,7 @@ package com.ratingservice.service.impl;
 
 import com.ratingservice.client.BookingReviewClient;
 import com.ratingservice.client.UserProfileClient;
+import com.ratingservice.client.UserUploadClient;
 import com.ratingservice.dto.BookingReviewContextDTO;
 import com.ratingservice.dto.RatingDTO;
 import com.ratingservice.dto.RatingPhotoDTO;
@@ -10,8 +11,11 @@ import com.ratingservice.entity.Rating;
 import com.ratingservice.entity.RatingPhoto;
 import com.ratingservice.repository.RatingRepository;
 import com.ratingservice.service.RatingService;
+import com.ratingservice.service.ReviewNotificationPublisher;
 import feign.FeignException;
-import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -21,6 +25,8 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
@@ -30,14 +36,17 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
 @Service
-@RequiredArgsConstructor
+@Slf4j
 @Transactional(readOnly = true)
 public class RatingServiceImpl implements RatingService {
 
@@ -48,6 +57,34 @@ public class RatingServiceImpl implements RatingService {
   private final RatingRepository ratingRepository;
   private final UserProfileClient userProfileClient;
   private final BookingReviewClient bookingReviewClient;
+  private final UserUploadClient userUploadClient;
+  private final ReviewNotificationPublisher reviewNotificationPublisher;
+  private final String allowedCloudName;
+
+  public RatingServiceImpl(
+      RatingRepository ratingRepository,
+      UserProfileClient userProfileClient,
+      BookingReviewClient bookingReviewClient
+  ) {
+    this(ratingRepository, userProfileClient, bookingReviewClient, null, null, null);
+  }
+
+  @Autowired
+  public RatingServiceImpl(
+      RatingRepository ratingRepository,
+      UserProfileClient userProfileClient,
+      BookingReviewClient bookingReviewClient,
+      @Autowired(required = false) UserUploadClient userUploadClient,
+      @Autowired(required = false) ReviewNotificationPublisher reviewNotificationPublisher,
+      @Value("${cloudinary.cloud-name:}") String allowedCloudName
+  ) {
+    this.ratingRepository = ratingRepository;
+    this.userProfileClient = userProfileClient;
+    this.bookingReviewClient = bookingReviewClient;
+    this.userUploadClient = userUploadClient;
+    this.reviewNotificationPublisher = reviewNotificationPublisher;
+    this.allowedCloudName = allowedCloudName != null && !allowedCloudName.isBlank() ? allowedCloudName.trim() : null;
+  }
 
   @Override
   @Transactional
@@ -93,6 +130,14 @@ public class RatingServiceImpl implements RatingService {
 
     try {
       Rating savedRating = ratingRepository.save(rating);
+      if (reviewNotificationPublisher != null) {
+        reviewNotificationPublisher.publishReviewCreated(
+            savedRating.getHostId(),
+            savedRating.getId(),
+            savedRating.getListingId(),
+            savedRating.getBookingId(),
+            savedRating.getOverallRating());
+      }
       return convertToDTO(savedRating, profile);
     } catch (DataIntegrityViolationException exception) {
       if (ratingRepository.existsByBookingId(bookingContext.bookingId())) {
@@ -163,11 +208,22 @@ public class RatingServiceImpl implements RatingService {
     rating.setValue(ratingDTO.getValue());
     rating.setReview(ratingDTO.getReview());
     rating.setUpdatedAt(LocalDateTime.now());
+    List<String> removedPublicIds = List.of();
     if (ratingDTO.getPhotos() != null) {
-      rating.replacePhotos(toPhotoEntities(ratingDTO.getPhotos()));
+      List<RatingPhoto> nextPhotos = toPhotoEntities(ratingDTO.getPhotos());
+      Set<String> retainedPublicIds = nextPhotos.stream()
+          .map(RatingPhoto::getPublicId)
+          .filter(pid -> pid != null && !pid.isBlank())
+          .collect(Collectors.toSet());
+      removedPublicIds = rating.getPhotos().stream()
+          .map(RatingPhoto::getPublicId)
+          .filter(pid -> pid != null && !pid.isBlank() && !retainedPublicIds.contains(pid))
+          .toList();
+      rating.replacePhotos(nextPhotos);
     }
 
     Rating updatedRating = ratingRepository.save(rating);
+    scheduleCloudinaryCleanup(removedPublicIds);
     return convertToDTO(updatedRating, fetchUserProfile(updatedRating.getUserId()));
   }
 
@@ -177,7 +233,12 @@ public class RatingServiceImpl implements RatingService {
     Rating rating = ratingRepository.findById(id)
         .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Rating not found with id: " + id));
     ensureCanMutateRating(rating);
+    List<String> publicIdsToDelete = rating.getPhotos().stream()
+        .map(RatingPhoto::getPublicId)
+        .filter(pid -> pid != null && !pid.isBlank())
+        .toList();
     ratingRepository.delete(rating);
+    scheduleCloudinaryCleanup(publicIdsToDelete);
   }
 
   @Override
@@ -276,10 +337,10 @@ public class RatingServiceImpl implements RatingService {
     dto.setReview(rating.getReview());
     dto.setCreatedAt(rating.getCreatedAt());
 
-    String fallbackFullName = userProfile.map(UserProfileDTO::fullName).orElse(null);
-    String fallbackAvatarUrl = userProfile.map(UserProfileDTO::avatarUrl).orElse(null);
-    dto.setReviewerFullName(firstDefined(rating.getReviewerFullName(), fallbackFullName));
-    dto.setReviewerAvatarUrl(firstDefined(rating.getReviewerAvatarUrl(), fallbackAvatarUrl));
+    String liveFullName = userProfile.map(UserProfileDTO::fullName).orElse(null);
+    String liveAvatarUrl = userProfile.map(UserProfileDTO::avatarUrl).orElse(null);
+    dto.setReviewerFullName(firstDefined(liveFullName, rating.getReviewerFullName()));
+    dto.setReviewerAvatarUrl(firstDefined(liveAvatarUrl, rating.getReviewerAvatarUrl()));
     dto.setPhotos(toPhotoDTOs(rating.getPhotos()));
     return dto;
   }
@@ -305,7 +366,7 @@ public class RatingServiceImpl implements RatingService {
       if (imageUrl.length() > 2048) {
         throw new IllegalArgumentException("Review photo URL is too long.");
       }
-      if (!isTrustedReviewPhotoUrl(imageUrl)) {
+      if (!isTrustedReviewPhotoUrl(imageUrl, allowedCloudName)) {
         throw new IllegalArgumentException("Review photo URL must be a trusted Cloudinary image URL.");
       }
       if (!seenUrls.add(imageUrl)) {
@@ -342,15 +403,66 @@ public class RatingServiceImpl implements RatingService {
   }
 
   static boolean isTrustedReviewPhotoUrl(String value) {
+    return isTrustedReviewPhotoUrl(value, null);
+  }
+
+  static boolean isTrustedReviewPhotoUrl(String value, String allowedCloudName) {
     try {
       URI uri = new URI(value);
-      return "https".equalsIgnoreCase(uri.getScheme())
-          && "res.cloudinary.com".equalsIgnoreCase(uri.getHost())
-          && uri.getPath() != null
-          && uri.getPath().contains("/image/upload/");
+      if (!"https".equalsIgnoreCase(uri.getScheme())
+          || !"res.cloudinary.com".equalsIgnoreCase(uri.getHost())
+          || uri.getPath() == null) {
+        return false;
+      }
+      String path = uri.getPath();
+      if (!path.contains("/image/upload/") || !path.contains("/airbnb/reviews/photos/")) {
+        return false;
+      }
+      if (allowedCloudName != null && !allowedCloudName.isBlank()) {
+        return path.startsWith("/" + allowedCloudName + "/image/upload/");
+      }
+      return true;
     } catch (URISyntaxException exception) {
       return false;
     }
+  }
+
+  private void scheduleCloudinaryCleanup(List<String> publicIds) {
+    if (userUploadClient == null || publicIds == null || publicIds.isEmpty()) {
+      return;
+    }
+    String bearer = currentBearerOrNull();
+    if (bearer == null) {
+      return;
+    }
+    List<String> snapshot = List.copyOf(new HashSet<>(publicIds));
+    Runnable deleteTask = () -> CompletableFuture.runAsync(() -> {
+      for (String publicId : snapshot) {
+        try {
+          userUploadClient.deleteImage(bearer, publicId);
+        } catch (RuntimeException ex) {
+          log.warn("Best-effort Cloudinary cleanup failed for review photo publicId={}", publicId, ex);
+        }
+      }
+    });
+    if (TransactionSynchronizationManager.isActualTransactionActive()) {
+      TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+        @Override
+        public void afterCommit() {
+          deleteTask.run();
+        }
+      });
+    } else {
+      deleteTask.run();
+    }
+  }
+
+  private String currentBearerOrNull() {
+    Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+    if (authentication != null && authentication.getPrincipal() instanceof Jwt jwt && jwt.getTokenValue() != null) {
+      return "Bearer " + jwt.getTokenValue();
+    }
+    return null;
   }
 
   private void validateRatingInput(RatingDTO ratingDTO) {
@@ -377,7 +489,7 @@ public class RatingServiceImpl implements RatingService {
   }
 
   private void validateScore(Double value, String fieldName) {
-    if (value == null || value < 1 || value > 5) {
+    if (value == null || !Double.isFinite(value) || value < 1 || value > 5) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, fieldName + " must be between 1 and 5.");
     }
   }

@@ -116,11 +116,8 @@ public class ListingDetailController {
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorizationHeader) {
         log.info("REST request to get listing ID: {}", listingId);
         String requesterId = resolveKeycloakUserId(jwt, authorizationHeader);
-        ListingResponse response = listingService.getListingById(listingId, requesterId, hasAdminRole(jwt));
-        listingService.recordListingActivity(
-                listingId,
-                requesterId,
-                ActivityEventType.VIEW);
+        boolean privileged = hasAnyRealmRole(jwt, "ADMIN", "ROLE_ADMIN", "SERVICE_BOOKING", "ROLE_SERVICE_BOOKING");
+        ListingResponse response = listingService.getListingById(listingId, requesterId, privileged);
         return ResponseEntity.ok(
                 ApiResponse.<ListingResponse>builder()
                         .code(1000)
@@ -152,12 +149,14 @@ public class ListingDetailController {
      */
     @PostMapping("/batch")
     public ResponseEntity<ApiResponse<List<ListingResponse>>> getListingsByIds(
-            @Valid @RequestBody ListingBatchRequest request
+            @Valid @RequestBody ListingBatchRequest request,
+            @AuthenticationPrincipal Jwt jwt
     ) {
         log.info("Internal batch listing request: {}", request.listingIds().size());
+        boolean includeNonActive = hasAnyRealmRole(jwt, "ADMIN", "ROLE_ADMIN", "SERVICE_BOOKING", "ROLE_SERVICE_BOOKING");
 
         return ResponseEntity.ok(ApiResponse.<List<ListingResponse>>builder()
-                .data(listingService.getListingsByIds(request.listingIds()))
+                .data(listingService.getListingsByIds(request.listingIds(), includeNonActive))
                 .build());
     }
 
@@ -234,9 +233,15 @@ public class ListingDetailController {
     }
 
     @GetMapping("/host/{hostId}")
-    public ResponseEntity<ApiResponse<List<ListingResponse>>> getListingsByHost(@PathVariable String hostId) {
+    public ResponseEntity<ApiResponse<List<ListingResponse>>> getListingsByHost(
+            @PathVariable String hostId,
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorizationHeader) {
         log.info("REST request to get listings by host ID: {}", hostId);
-        List<ListingResponse> response = listingService.getListingsByHost(hostId);
+        String requesterId = resolveKeycloakUserId(jwt, authorizationHeader);
+        boolean includeAllStatuses = hasAnyRealmRole(jwt, "ADMIN", "ROLE_ADMIN", "SERVICE_BOOKING", "ROLE_SERVICE_BOOKING")
+                || (requesterId != null && requesterId.equals(hostId));
+        List<ListingResponse> response = listingService.getListingsByHost(hostId, includeAllStatuses);
         return ResponseEntity.ok(
                 ApiResponse.<List<ListingResponse>>builder()
                         .code(1000)
@@ -268,7 +273,14 @@ public class ListingDetailController {
                 Sort.by(sortDirection, normalizeHostListingsSort(sort))
         );
 
-        ListingStatus listingStatus = status != null && !status.isEmpty() ? ListingStatus.valueOf(status.trim()) : null;
+        ListingStatus listingStatus = null;
+        if (status != null && !status.isBlank()) {
+            try {
+                listingStatus = ListingStatus.valueOf(status.trim().toUpperCase(java.util.Locale.ROOT));
+            } catch (IllegalArgumentException ex) {
+                throw new com.listingservice.exception.AppException(com.listingservice.exception.ErrorCode.INVALID_LISTING_STATUS);
+            }
+        }
         Page<ListingItemResponse> response = listingService.getListingsByHostPaginated(hostId, listingStatus, keyword, pageable);
 
         return ResponseEntity.ok(response);
@@ -384,6 +396,10 @@ public class ListingDetailController {
     }
 
     private boolean hasAdminRole(Jwt jwt) {
+        return hasAnyRealmRole(jwt, "ADMIN", "ROLE_ADMIN");
+    }
+
+    private boolean hasAnyRealmRole(Jwt jwt, String... acceptedRoles) {
         if (jwt == null) {
             return false;
         }
@@ -394,8 +410,10 @@ public class ListingDetailController {
         }
 
         for (Object role : roles) {
-            if ("ADMIN".equals(role)) {
-                return true;
+            for (String candidate : acceptedRoles) {
+                if (candidate.equals(role)) {
+                    return true;
+                }
             }
         }
         return false;

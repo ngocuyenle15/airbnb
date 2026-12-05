@@ -364,6 +364,7 @@ export default function RoomDetail() {
   );
   const [ratings, setRatings] = useState<RatingRecord[]>([]);
   const [averageRating, setAverageRating] = useState(0);
+  const [summaryReviewCount, setSummaryReviewCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [isNotFound, setIsNotFound] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -376,9 +377,9 @@ export default function RoomDetail() {
 
     const fetchRatings = async (listingId: string) => {
       try {
-        const [ratingsResponse, averageResponse] = await Promise.allSettled([
+        const [ratingsResponse, summaryResponse] = await Promise.allSettled([
           ratingAPI.getRatingsByListing(listingId),
-          ratingAPI.getAverageRating(listingId),
+          ratingAPI.getListingSummary(listingId),
         ]);
 
         if (cancelled) return;
@@ -388,15 +389,23 @@ export default function RoomDetail() {
             ? ratingsResponse.value.data
             : [];
 
-        setRatings(toRatingsArray(rawRatingsPayload).map(normalizeRating));
-        const rawAverage =
-          averageResponse.status === "fulfilled"
-            ? unwrapApiData<number>(averageResponse.value.data)
-            : 0;
+        const normalizedRatings = toRatingsArray(rawRatingsPayload).map(normalizeRating);
+        setRatings(normalizedRatings);
+        const rawSummary =
+          summaryResponse.status === "fulfilled"
+            ? unwrapApiData<{ overallRating?: number; reviewCount?: number }>(
+                summaryResponse.value.data,
+              )
+            : null;
+        const avg = rawSummary?.overallRating;
+        const count = rawSummary?.reviewCount;
         setAverageRating(
-          typeof rawAverage === "number" && Number.isFinite(rawAverage)
-            ? rawAverage
-            : 0,
+          typeof avg === "number" && Number.isFinite(avg) ? avg : 0,
+        );
+        setSummaryReviewCount(
+          typeof count === "number" && Number.isFinite(count) && count >= 0
+            ? count
+            : normalizedRatings.length,
         );
       } catch (ratingError) {
         console.error("Failed to fetch listing ratings:", ratingError);
@@ -610,6 +619,7 @@ export default function RoomDetail() {
     setHost(null);
     setRatings([]);
     setAverageRating(0);
+    setSummaryReviewCount(0);
     setUnavailableDates([]);
     setDateRange(undefined);
     setCalendarMonth(startOfMonth(new Date()));
@@ -685,7 +695,8 @@ export default function RoomDetail() {
     host?.keycloakUserId ??
     host?.userId ??
     listing.hostId;
-  const reviewCount = ratings.length;
+  const reviewCount =
+    summaryReviewCount > 0 ? summaryReviewCount : ratings.length;
   const effectiveAverageRating =
     averageRating > 0 ? averageRating : getAverageFromRatings(ratings);
   const totalGuests = listing.maxGuests;
@@ -1044,13 +1055,13 @@ export default function RoomDetail() {
                 pricing={
                   listing.pricing ?? {
                     basePrice: 0,
-                    currency: "USD",
+                    currency: "VND",
                     cleaningFee: 0,
-                    serviceFeePercentage: 0,
+                    serviceFeePercentage: 15,
                   }
                 }
                 rating={effectiveAverageRating}
-                reviewCount={ratings.length}
+                reviewCount={reviewCount}
               />
             </div>
           </div>

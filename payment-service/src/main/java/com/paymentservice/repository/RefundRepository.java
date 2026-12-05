@@ -24,6 +24,7 @@ public interface RefundRepository extends JpaRepository<Refund, UUID> {
     List<Refund> findByStatus(RefundStatus status);
     Optional<Refund> findByGatewayRefundId(String gatewayRefundId);
     boolean existsByBusinessCauseAndBusinessCauseId(RefundBusinessCause businessCause, UUID businessCauseId);
+    Optional<Refund> findByBusinessCauseAndBusinessCauseId(RefundBusinessCause businessCause, UUID businessCauseId);
 
     /**
      * B3: total amount of the booking's refunds in the given statuses (in-flight ones included),

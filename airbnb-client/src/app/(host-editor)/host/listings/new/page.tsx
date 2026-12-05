@@ -198,7 +198,7 @@ const initialForm: ListingMutationPayload = {
   postalCode: "",
   latitude: 10.762622,
   longitude: 106.660172,
-  instantBook: false,
+  instantBook: true,
   cancellationPolicyCode: "FLEXIBLE",
   checkInStartTime: "",
   checkInEndTime: "",
@@ -1035,27 +1035,18 @@ export default function NewListingPage() {
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => update("instantBook", !form.instantBook)}
-                  className={`flex w-full items-center justify-between rounded-2xl border p-5 text-left transition ${
-                    form.instantBook
-                      ? "border-neutral-950 bg-neutral-50"
-                      : "border-neutral-200 hover:border-neutral-950"
-                  }`}
-                >
+                <div className="flex w-full items-center justify-between rounded-2xl border border-neutral-950 bg-neutral-50 p-5 text-left">
                   <span>
                     <span className="block text-lg font-semibold text-neutral-950">
-                      Instant book
+                      Instant book (always on)
                     </span>
                     <span className="mt-1 block text-sm text-neutral-500">
-                      Let guests book without waiting for approval.
+                      All listings on this platform use Instant Book so guests
+                      confirm immediately upon payment.
                     </span>
                   </span>
-                  {form.instantBook ? (
-                    <Check className="size-5 text-neutral-950" />
-                  ) : null}
-                </button>
+                  <Check className="size-5 text-neutral-950" />
+                </div>
 
                 <div className="rounded-2xl border border-neutral-200 p-6">
                   <p className="text-base font-semibold text-neutral-950">

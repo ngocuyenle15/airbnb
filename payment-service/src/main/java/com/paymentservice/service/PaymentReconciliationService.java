@@ -89,10 +89,33 @@ public class PaymentReconciliationService {
             if ("00".equals(responseCode) && "00".equals(transactionStatus)) {
                 paymentService.applyReconciledVnpayPayment(payment.getId(), responseCode, transactionStatus,
                         String.valueOf(response.get("vnp_TransactionNo")));
+                return;
+            }
+            if (isExpiredBeyondGrace(payment) && isDefinitiveUnpaidResponse(responseCode, transactionStatus)) {
+                paymentService.expireStalePendingPayment(
+                        payment.getId(),
+                        "Expired unpaid checkout (querydr responseCode=" + responseCode
+                                + ", transactionStatus=" + transactionStatus + ")");
             }
         } catch (RuntimeException exception) {
             log.error("VNPAY reconciliation failed paymentId={}", payment.getId(), exception);
         }
+    }
+
+    private static boolean isExpiredBeyondGrace(Payment payment) {
+        java.time.LocalDateTime cutoff = java.time.LocalDateTime.now().minusMinutes(30);
+        if (payment.getExpiresAt() != null) {
+            return payment.getExpiresAt().isBefore(cutoff);
+        }
+        return payment.getCreatedAt() != null && payment.getCreatedAt().isBefore(cutoff.minusMinutes(15));
+    }
+
+    private static boolean isDefinitiveUnpaidResponse(String responseCode, String transactionStatus) {
+        // 91 = Transaction not found at VNPAY; 00 with non-00/non-01 status = failed/cancelled/expired.
+        if ("91".equals(responseCode)) {
+            return true;
+        }
+        return "00".equals(responseCode) && !"00".equals(transactionStatus) && !"01".equals(transactionStatus);
     }
 
     private void reconcileVnpayRefund(Refund refund) {

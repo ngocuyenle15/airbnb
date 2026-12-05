@@ -5,6 +5,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Component
 @RequiredArgsConstructor
@@ -41,7 +43,7 @@ public class PaymentEventPublisher {
     }
 
     private void sendSafely(String topic, String key, Object event) {
-        java.util.concurrent.CompletableFuture.runAsync(() -> {
+        Runnable dispatch = () -> java.util.concurrent.CompletableFuture.runAsync(() -> {
             try {
                 kafkaTemplate.send(topic, key, event)
                         .whenComplete((result, ex) -> logSendResult(topic, key, ex));
@@ -49,6 +51,16 @@ public class PaymentEventPublisher {
                 log.warn("Failed to enqueue payment event topic={} key={}", topic, key, ex);
             }
         });
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    dispatch.run();
+                }
+            });
+        } else {
+            dispatch.run();
+        }
     }
 
     private void logSendResult(String topic, String key, Throwable ex) {

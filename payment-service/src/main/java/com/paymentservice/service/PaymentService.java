@@ -24,6 +24,7 @@ import com.paymentservice.repository.client.UserClient;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -40,7 +41,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 @Slf4j
 public class PaymentService {
-    private static final long PLATFORM_FEE_PERCENT = 10L;
+    private static final long DEFAULT_PLATFORM_FEE_PERCENT = 15L;
     static final java.time.Duration VNPAY_LINK_SAFETY_MARGIN = java.time.Duration.ofMinutes(3);
     static final java.time.Duration MIN_LINK_LIFETIME = java.time.Duration.ofMinutes(1);
 
@@ -110,50 +111,51 @@ public class PaymentService {
             }
 
             long amount = booking.getTotalAmount();
-            long platformFee = amount * PLATFORM_FEE_PERCENT / 100L;
-            long hostAmount = amount - platformFee;
+            long platformFee = resolvePlatformFee(booking, amount);
+            long hostAmount = Math.max(0L, amount - platformFee);
             String transactionRef = UUID.randomUUID().toString().replace("-", "");
+            LocalDateTime now = LocalDateTime.now();
             LocalDateTime holdExpiresAt = booking.getExpiresAt() == null
-                    ? LocalDateTime.now().plusMinutes(15) : booking.getExpiresAt();
+                    ? now.plusMinutes(15) : booking.getExpiresAt();
             // B2: the VNPAY link must expire before the booking hold, otherwise the guest can pay
             // after booking-service already released the dates.
-            LocalDateTime expiresAt = vnpayLinkExpiry(holdExpiresAt, LocalDateTime.now());
+            LocalDateTime expiresAt = vnpayLinkExpiry(holdExpiresAt, now);
 
-            Payment payment = paymentRepository.save(Payment.builder()
-                    .bookingId(bookingId)
-                    .guestId(guestId)
-                    .hostId(hostId)
-                    .provider("VNPAY")
-                    .merchantTransactionRef(transactionRef)
-                    .checkoutIdempotencyKey(checkoutKey)
-                    .amount(amount)
-                    .platformFeeAmount(platformFee)
-                    .hostAmount(hostAmount)
-                    .currency("vnd")
-                    .status(PaymentStatus.PAYMENT_PENDING)
-                    .expiresAt(expiresAt)
-                    .providerCreatedAt(LocalDateTime.now())
-                    .build());
-
+            // Generate VNPAY URL using the exact same providerCreatedAt timestamp stored on Payment,
+            // BEFORE persisting Payment so downstream errors never leave an orphan PAYMENT_PENDING row.
             String paymentUrl = vnpayService.createPaymentUrl(
-                    transactionRef, amount, "Thanh toan booking " + bookingId, ipAddress, expiresAt);
-            payment.setPaymentUrl(paymentUrl);
-            paymentRepository.save(payment);
+                    transactionRef, amount, "Thanh toan booking " + bookingId, ipAddress, expiresAt, now);
 
-            BookingResponse payoutBooking = bookingServiceClient.getBooking(
-                    serviceTokenProvider.bearerToken(), bookingId);
-            payoutRepository.save(Payout.builder()
-                    .paymentId(payment.getId())
-                    .hostId(hostId)
-                    .bookingId(bookingId)
-                    .payoutAccountId(payoutAccount.getId())
-                    .platformFee(BigDecimal.valueOf(platformFee))
-                    .hostEarnings(BigDecimal.valueOf(hostAmount))
-                    .currency("VND")
-                    .payoutMethod("MANUAL_BANK_TRANSFER")
-                    .status(PayoutStatus.PENDING_CHECKIN)
-                    .scheduledAt(resolvePayoutEligibilityAt(payoutBooking))
-                    .build());
+            Payment payment;
+            try {
+                payment = paymentRepository.save(Payment.builder()
+                        .bookingId(bookingId)
+                        .guestId(guestId)
+                        .hostId(hostId)
+                        .provider("VNPAY")
+                        .merchantTransactionRef(transactionRef)
+                        .checkoutIdempotencyKey(checkoutKey)
+                        .amount(amount)
+                        .platformFeeAmount(platformFee)
+                        .hostAmount(hostAmount)
+                        .currency("VND")
+                        .status(PaymentStatus.PAYMENT_PENDING)
+                        .paymentUrl(paymentUrl)
+                        .expiresAt(expiresAt)
+                        .providerCreatedAt(now)
+                        .build());
+            } catch (DataIntegrityViolationException dup) {
+                if (checkoutKey != null) {
+                    Payment winner = paymentRepository
+                            .findByGuestIdAndCheckoutIdempotencyKey(guestId, checkoutKey)
+                            .orElse(null);
+                    if (winner != null) {
+                        releaseHeldBooking(bookingId, "Concurrent duplicate checkout idempotency key");
+                        return toCheckoutResponse(winner);
+                    }
+                }
+                throw dup;
+            }
 
             audit("VNPAY_PAYMENT_URL_CREATED", null, "SUCCESS",
                     Map.of("bookingId", bookingId.toString(), "transactionRef", transactionRef));
@@ -273,7 +275,7 @@ public class PaymentService {
         payment.setProviderTransactionStatus(params.get("vnp_TransactionStatus"));
         payment.setProviderTransactionId(params.get("vnp_TransactionNo"));
         payment.setProviderBankTransactionId(params.get("vnp_BankTranNo"));
-        payment.setWebhookPayload(params.toString());
+        payment.setWebhookPayload(toJsonPayload(params));
 
         boolean succeeded = "00".equals(params.get("vnp_ResponseCode"))
                 && "00".equals(params.get("vnp_TransactionStatus"));
@@ -282,6 +284,7 @@ public class PaymentService {
             payment.setFailureMessage("VNPAY response=" + params.get("vnp_ResponseCode")
                     + ", transactionStatus=" + params.get("vnp_TransactionStatus"));
             paymentRepository.save(payment);
+            cancelPayoutsForUnpaidPayment(payment.getBookingId(), "Payment failed on VNPAY");
             return Map.of("RspCode", "00", "Message", "Confirm success");
         }
 
@@ -346,10 +349,100 @@ public class PaymentService {
             return;
         }
 
+        ensurePayoutCreatedForConfirmedPayment(payment, confirmed);
+
         eventPublisher.paymentSucceeded(payment.getBookingId().toString(), new PaymentSucceededEvent(
                 payment.getId(), payment.getBookingId(), payment.getGuestId(), payment.getHostId(),
                 transactionRef, payment.getAmount(), payment.getPlatformFeeAmount(), payment.getHostAmount(),
                 "VND", LocalDateTime.now()));
+    }
+
+    @Transactional
+    public boolean expireStalePendingPayment(UUID paymentId, String reason) {
+        Payment payment = paymentRepository.findByIdForUpdate(paymentId).orElse(null);
+        if (payment == null || payment.getStatus() != PaymentStatus.PAYMENT_PENDING) {
+            return false;
+        }
+        payment.setStatus(PaymentStatus.PAYMENT_CANCELLED);
+        payment.setFailureMessage(reason);
+        paymentRepository.save(payment);
+        cancelPayoutsForUnpaidPayment(payment.getBookingId(), reason);
+        return true;
+    }
+
+    private void ensurePayoutCreatedForConfirmedPayment(Payment payment, BookingResponse booking) {
+        if (!payoutRepository.findByBookingId(payment.getBookingId()).isEmpty()) {
+            return;
+        }
+        UUID payoutAccountId = null;
+        try {
+            var payoutAccount = fetchVerifiedPayoutAccount(payment.getHostId());
+            if (payoutAccount != null) {
+                payoutAccountId = payoutAccount.getId();
+            }
+        } catch (RuntimeException ex) {
+            log.warn("Could not fetch default payout account when creating payout for booking {}: {}",
+                    payment.getBookingId(), ex.getMessage());
+        }
+        long platformFee = payment.getPlatformFeeAmount() != null ? payment.getPlatformFeeAmount() : 0L;
+        long hostAmount = payment.getHostAmount() != null
+                ? payment.getHostAmount()
+                : Math.max(0L, payment.getAmount() - platformFee);
+        LocalDateTime scheduledAt = resolvePayoutEligibilityAt(booking);
+        payoutRepository.save(Payout.builder()
+                .paymentId(payment.getId())
+                .hostId(payment.getHostId())
+                .bookingId(payment.getBookingId())
+                .payoutAccountId(payoutAccountId)
+                .platformFee(BigDecimal.valueOf(platformFee))
+                .hostEarnings(BigDecimal.valueOf(hostAmount))
+                .currency("VND")
+                .payoutMethod("MANUAL_BANK_TRANSFER")
+                .status(PayoutStatus.PENDING_CHECKIN)
+                .scheduledAt(scheduledAt)
+                .build());
+    }
+
+    private void cancelPayoutsForUnpaidPayment(UUID bookingId, String reason) {
+        payoutRepository.findByBookingId(bookingId).forEach(payout -> {
+            if (payout.getStatus() == PayoutStatus.PENDING_CHECKIN || payout.getStatus() == PayoutStatus.SCHEDULED) {
+                payout.setStatus(PayoutStatus.CANCELLED);
+                payout.setFailureReason(reason);
+                payoutRepository.save(payout);
+            }
+        });
+    }
+
+    private long resolvePlatformFee(CreateBookingResponse booking, long totalAmount) {
+        if (booking.getPlatformFeeAmount() != null && booking.getPlatformFeeAmount() >= 0L) {
+            return Math.min(booking.getPlatformFeeAmount(), totalAmount);
+        }
+        // Fallback for legacy responses without explicit fee snapshot: 15% fee included in total (15/115)
+        return Math.round(totalAmount * (double) DEFAULT_PLATFORM_FEE_PERCENT / (100.0 + DEFAULT_PLATFORM_FEE_PERCENT));
+    }
+
+    private String toJsonPayload(Map<String, String> params) {
+        if (params == null || params.isEmpty()) {
+            return "{}";
+        }
+        StringBuilder sb = new StringBuilder("{");
+        boolean first = true;
+        for (Map.Entry<String, String> entry : params.entrySet()) {
+            if (!first) sb.append(',');
+            first = false;
+            sb.append('"').append(escapeJson(entry.getKey())).append("\":");
+            if (entry.getValue() == null) {
+                sb.append("null");
+            } else {
+                sb.append('"').append(escapeJson(entry.getValue())).append('"');
+            }
+        }
+        return sb.append('}').toString();
+    }
+
+    private static String escapeJson(String value) {
+        if (value == null) return "";
+        return value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r");
     }
 
     private void refundUnconfirmableBooking(Payment payment, Transaction transaction) {
@@ -442,9 +535,12 @@ public class PaymentService {
     }
 
     private LocalDateTime resolvePayoutEligibilityAt(BookingResponse booking) {
+        if (booking == null) {
+            return LocalDateTime.now().plusHours(24);
+        }
         LocalDateTime scheduledCheckInAt = booking.getScheduledCheckInAt() != null
                 ? booking.getScheduledCheckInAt()
-                : booking.getCheckInDate().atStartOfDay();
+                : (booking.getCheckInDate() != null ? booking.getCheckInDate().atStartOfDay() : LocalDateTime.now());
         return scheduledCheckInAt.plusHours(24);
     }
 

@@ -113,6 +113,20 @@ class RefundOutboxServiceTest {
     }
 
     @Test
+    void failedRefundStatusInResponseTriggersRetryInsteadOfMarkingSent() {
+        RefundOutbox row = due(0);
+        com.bookingservice.dto.response.RefundResponse failed = new com.bookingservice.dto.response.RefundResponse();
+        failed.setStatus("FAILED");
+        failed.setFailureReason("VNPAY temporary rejection");
+        when(paymentClient.createBookingRefund(any(), any(), any())).thenReturn(failed);
+
+        assertThat(service.sendDue(NOW)).isZero();
+        assertThat(row.getStatus()).isEqualTo(RefundOutbox.Status.PENDING);
+        assertThat(row.getAttempts()).isEqualTo(1);
+        assertThat(row.getLastError()).contains("VNPAY temporary rejection");
+    }
+
+    @Test
     void enqueueMustJoinTheCallersTransaction() throws Exception {
         var annotation = RefundOutboxService.class
                 .getMethod("enqueue", UUID.class, BigDecimal.class, String.class, String.class, String.class, UUID.class)

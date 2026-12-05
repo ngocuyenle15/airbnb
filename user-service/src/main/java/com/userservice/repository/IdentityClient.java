@@ -102,4 +102,10 @@ public interface IdentityClient {
 
             @RequestParam("max") int max
     );
+
+    @PostMapping("/admin/realms/airbnb/users/{userId}/logout")
+    void logoutUserSessions(
+            @RequestHeader("Authorization") String token,
+            @PathVariable("userId") String userId
+    );
 }

@@ -309,7 +309,7 @@ function toListingForm(listing: ListingResponse): ListingMutationPayload {
     postalCode: listing.postalCode ?? "",
     latitude: listing.latitude ?? 10.762622,
     longitude: listing.longitude ?? 106.660172,
-    instantBook: !!listing.instantBook,
+    instantBook: true,
     cancellationPolicyCode: listing.cancellationPolicyCode ?? "FLEXIBLE",
     checkInStartTime: listing.checkInStartTime?.slice(0, 5) ?? "",
     checkInEndTime: listing.checkInEndTime?.slice(0, 5) ?? "",
@@ -1697,23 +1697,18 @@ function EditListingPageContent() {
                         onChange={(value) => updateForm("numBathrooms", value)}
                       />
                     </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateForm("instantBook", !form.instantBook)
-                      }
-                      className={`flex w-full items-center justify-between rounded-[14px] py-4 ${optionClass(!!form.instantBook)}`}
-                    >
+                    <div className="flex w-full items-center justify-between rounded-[14px] border border-[#222222] bg-[#f7f7f7] px-4 py-4">
                       <span>
                         <span className="block font-semibold text-[#222222]">
-                          Instant book
+                          Instant book (always on)
                         </span>
                         <span className="mt-1 block text-sm text-[#6a6a6a]">
-                          Guests can reserve without waiting for host approval.
+                          All listings use Instant Book so guests confirm
+                          immediately upon payment.
                         </span>
                       </span>
-                      {form.instantBook ? <Check className="size-5" /> : null}
-                    </button>
+                      <Check className="size-5 text-[#222222]" />
+                    </div>
                   </div>
                   <div className="sticky bottom-0 -mx-6 mt-12 flex justify-end border-t border-[#dddddd] bg-white px-6 py-5">
                     <SaveButton loading={saving === "listing"}>Save</SaveButton>

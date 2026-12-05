@@ -10,6 +10,11 @@ spring:
   application:
     name: user-service
 
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
+
   security:
     oauth2:
       resourceserver:

@@ -10,6 +10,10 @@ public interface HomeDestinationCardProjection {
 
     String getCity();
 
+    default String getState() {
+        return null;
+    }
+
     String getCountry();
 
     String getCoverImageUrl();

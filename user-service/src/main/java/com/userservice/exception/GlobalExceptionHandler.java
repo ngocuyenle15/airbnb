@@ -2,13 +2,16 @@ package com.userservice.exception;
 
 import com.userservice.dto.ApiResponse;
 import feign.FeignException;
+import jakarta.persistence.OptimisticLockException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.ErrorResponse;
@@ -65,6 +68,16 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(BusinessConflictException.class)
     public ResponseEntity<ApiResponse<Void>> handleConflict(BusinessConflictException exception) {
         return body(HttpStatus.CONFLICT, messageOr(exception, "Request conflicts with current state"));
+    }
+
+    @ExceptionHandler({
+            ObjectOptimisticLockingFailureException.class,
+            OptimisticLockException.class,
+            DataIntegrityViolationException.class
+    })
+    public ResponseEntity<ApiResponse<Void>> handleDataConflict(Exception exception, HttpServletRequest request) {
+        log.warn("Data conflict path={} message={}", request.getRequestURI(), exception.getMessage());
+        return body(HttpStatus.CONFLICT, "Resource was modified concurrently or violates a uniqueness constraint. Please retry.");
     }
 
     @ExceptionHandler(AuthenticationException.class)

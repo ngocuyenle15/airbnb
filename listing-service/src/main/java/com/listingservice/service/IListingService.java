@@ -25,11 +25,17 @@ public interface IListingService {
     ListingResponse getListingById(UUID listingId);
     ListingResponse getListingById(UUID listingId, String requesterId, boolean administrator);
     List<ListingResponse> getListingsByIds(List<UUID> listingIds);
+    default List<ListingResponse> getListingsByIds(List<UUID> listingIds, boolean includeNonActive) {
+        return getListingsByIds(listingIds);
+    }
     /** One page of public (ACTIVE) listings; size is clamped to [1, 100], default 50. */
     Page<ListingResponse> getAllListings(int page, int size);
     Page<ListingResponse> getAdminListings(ListingStatus status, String keyword, Pageable pageable);
     Page<ListingItemResponse> getAdminListingItems(ListingStatus status, String keyword, Pageable pageable);
     List<ListingResponse> getListingsByHost(String hostId);
+    default List<ListingResponse> getListingsByHost(String hostId, boolean includeAllStatuses) {
+        return getListingsByHost(hostId);
+    }
         List<ListingResponse> searchListings(
             String state,
             String country,

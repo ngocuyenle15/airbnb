@@ -11,6 +11,7 @@ import {
   listAdminReservations,
   listAdminTransactions,
   markAdminHostPayableSettled,
+  resolveAdminHostPayableAdjustment,
 } from "@/api/endpoints/admin";
 import { useAdminToken } from "@/components/admin/admin-shell";
 import {
@@ -51,7 +52,7 @@ const emptyOverview: AdminPaymentOverview = {
     refundedAmount: 0,
     pendingPayoutCount: 0,
     pendingPayoutAmount: 0,
-    currency: "USD",
+    currency: "VND",
   },
   paymentFlow: [],
   transactionStatus: [],
@@ -94,7 +95,15 @@ function statusTone(status: string) {
   ) {
     return "warning";
   }
-  if (["FAILED", "CANCELLED", "REFUND_FAILED"].includes(normalized)) {
+  if (
+    [
+      "FAILED",
+      "CANCELLED",
+      "REFUND_FAILED",
+      "ADJUSTMENT_REQUIRED",
+      "REVERSED",
+    ].includes(normalized)
+  ) {
     return "danger";
   }
   return "neutral";
@@ -143,8 +152,25 @@ function buildSummaryCards(
           currency,
         ),
       },
-      { label: "Processing", value: countRowsByStatus(rows, ["PROCESSING"]) },
-      { label: "Failed", value: countRowsByStatus(rows, ["FAILED"]) },
+      {
+        label: "Pending / Ready",
+        value: countRowsByStatus(rows, [
+          "PENDING_CHECKIN",
+          "SCHEDULED",
+          "PROCESSING",
+          "RETRY",
+          "READY_FOR_SETTLEMENT",
+          "ON_HOLD",
+        ]),
+      },
+      {
+        label: "Failed / Adjust",
+        value: countRowsByStatus(rows, [
+          "FAILED",
+          "ADJUSTMENT_REQUIRED",
+          "REVERSED",
+        ]),
+      },
     ];
   }
 
@@ -160,7 +186,10 @@ function buildSummaryCards(
           currency,
         ),
       },
-      { label: "Pending", value: countRowsByStatus(rows, ["PENDING"]) },
+      {
+        label: "Pending",
+        value: countRowsByStatus(rows, ["PENDING", "PROCESSING"]),
+      },
       { label: "Failed", value: countRowsByStatus(rows, ["FAILED"]) },
     ];
   }
@@ -168,7 +197,7 @@ function buildSummaryCards(
   return [
     { label: "All", value: rows.length || overview.summary.paymentCount },
     {
-      label: "Succeeded",
+      label: "Captured",
       value: formatCurrency(
         rows.length
           ? sumRowsByStatus(rows, [
@@ -176,6 +205,10 @@ function buildSummaryCards(
               "COMPLETED",
               "SUCCEEDED",
               "CAPTURED",
+              "PARTIALLY_REFUNDED",
+              "REFUNDED",
+              "REFUND_PENDING",
+              "REFUND_FAILED",
             ])
           : overview.summary.capturedAmount,
         currency,
@@ -261,6 +294,10 @@ export function TransactionsManagementModule() {
   const [settlingPayout, setSettlingPayout] =
     useState<AdminTransactionRecord | null>(null);
   const [bankReference, setBankReference] = useState("");
+  const [settlementNote, setSettlementNote] = useState("");
+  const [resolvingAdjustment, setResolvingAdjustment] =
+    useState<AdminTransactionRecord | null>(null);
+  const [adjustmentNote, setAdjustmentNote] = useState("");
   const [settling, setSettling] = useState(false);
   const [settleFeedback, setSettleFeedback] = useState<string | null>(null);
   const [settleError, setSettleError] = useState<string | null>(null);
@@ -383,6 +420,7 @@ export function TransactionsManagementModule() {
         settlingPayout.id,
         {
           bankTransactionReference: bankReference.trim(),
+          note: settlementNote.trim() || undefined,
         },
       );
       const updated = response.data;
@@ -403,6 +441,7 @@ export function TransactionsManagementModule() {
       setSettleFeedback("Payout marked as settled.");
       setSettlingPayout(null);
       setBankReference("");
+      setSettlementNote("");
       setSettleError(null);
     } catch (err) {
       setSettleError(
@@ -413,7 +452,39 @@ export function TransactionsManagementModule() {
     }
   }
 
-  const currency = overview.summary.currency || "USD";
+  async function handleResolveAdjustment() {
+    if (!resolvingAdjustment || settling || !adjustmentNote.trim()) return;
+    setSettling(true);
+    setSettleFeedback(null);
+    setSettleError(null);
+    try {
+      const response = await resolveAdminHostPayableAdjustment(
+        token,
+        resolvingAdjustment.id,
+        { note: adjustmentNote.trim() },
+      );
+      const updated = response.data;
+      setTransactions((current) =>
+        current.map((item) =>
+          item.id === resolvingAdjustment.id
+            ? { ...item, status: updated?.status ?? "SETTLED_EXTERNALLY" }
+            : item,
+        ),
+      );
+      setSettleFeedback("Payout adjustment resolved.");
+      setResolvingAdjustment(null);
+      setAdjustmentNote("");
+      setSettleError(null);
+    } catch (err) {
+      setSettleError(
+        getAdminErrorMessage(err, "Unable to resolve payout adjustment."),
+      );
+    } finally {
+      setSettling(false);
+    }
+  }
+
+  const currency = overview.summary.currency || "VND";
   const rows = useMemo(
     () => filterRows(transactions, reservationsByBookingId, activeTab, search),
     [activeTab, reservationsByBookingId, transactions, search],
@@ -562,6 +633,9 @@ export function TransactionsManagementModule() {
                       const canMarkSettled =
                         isPayout &&
                         item.status.toUpperCase() === "READY_FOR_SETTLEMENT";
+                      const canResolveAdjustment =
+                        isPayout &&
+                        item.status.toUpperCase() === "ADJUSTMENT_REQUIRED";
 
                       return (
                         <TableRow
@@ -651,11 +725,27 @@ export function TransactionsManagementModule() {
                                 onClick={() => {
                                   setSettlingPayout(item);
                                   setBankReference(item.providerId ?? "");
+                                  setSettlementNote("");
                                   setSettleFeedback(null);
                                   setSettleError(null);
                                 }}
                               >
                                 Mark settled
+                              </Button>
+                            ) : canResolveAdjustment ? (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-8 rounded-[8px] text-xs"
+                                onClick={() => {
+                                  setResolvingAdjustment(item);
+                                  setAdjustmentNote("");
+                                  setSettleFeedback(null);
+                                  setSettleError(null);
+                                }}
+                              >
+                                Resolve adjustment
                               </Button>
                             ) : null}
                           </TableCell>
@@ -729,24 +819,41 @@ export function TransactionsManagementModule() {
                 : ""}
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-2 py-2">
-            <label
-              htmlFor="bank-transaction-reference"
-              className="block text-sm font-medium text-[#172033]"
-            >
-              Bank transaction reference *
-            </label>
-            <Input
-              id="bank-transaction-reference"
-              required
-              value={bankReference}
-              onChange={(event) => {
-                setBankReference(event.target.value);
-                if (settleError) setSettleError(null);
-              }}
-              placeholder="e.g. FT24123456789"
-              disabled={settling}
-            />
+          <div className="space-y-3 py-2">
+            <div className="space-y-1.5">
+              <label
+                htmlFor="bank-transaction-reference"
+                className="block text-sm font-medium text-[#172033]"
+              >
+                Bank transaction reference *
+              </label>
+              <Input
+                id="bank-transaction-reference"
+                required
+                value={bankReference}
+                onChange={(event) => {
+                  setBankReference(event.target.value);
+                  if (settleError) setSettleError(null);
+                }}
+                placeholder="e.g. FT24123456789"
+                disabled={settling}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label
+                htmlFor="bank-settlement-note"
+                className="block text-sm font-medium text-[#172033]"
+              >
+                Settlement note (optional)
+              </label>
+              <Input
+                id="bank-settlement-note"
+                value={settlementNote}
+                onChange={(event) => setSettlementNote(event.target.value)}
+                placeholder="Optional internal note"
+                disabled={settling}
+              />
+            </div>
             {settleError ? (
               <div
                 role="alert"
@@ -764,6 +871,7 @@ export function TransactionsManagementModule() {
               onClick={() => {
                 setSettlingPayout(null);
                 setBankReference("");
+                setSettlementNote("");
                 setSettleError(null);
               }}
             >
@@ -775,6 +883,73 @@ export function TransactionsManagementModule() {
               onClick={() => void handleConfirmSettle()}
             >
               {settling ? "Saving..." : "Confirm settled"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={resolvingAdjustment !== null}
+        onOpenChange={(open) => {
+          if (!open && !settling) {
+            setResolvingAdjustment(null);
+            setAdjustmentNote("");
+            setSettleError(null);
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Resolve payout adjustment</DialogTitle>
+            <DialogDescription>
+              Record how the post-settlement refund adjustment was reconciled with the host.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2 py-2">
+            <label
+              htmlFor="payout-adjustment-note"
+              className="block text-sm font-medium text-[#172033]"
+            >
+              Resolution note *
+            </label>
+            <Input
+              id="payout-adjustment-note"
+              required
+              value={adjustmentNote}
+              onChange={(event) => {
+                setAdjustmentNote(event.target.value);
+                if (settleError) setSettleError(null);
+              }}
+              placeholder="e.g. Clawback confirmed via bank transfer #..."
+              disabled={settling}
+            />
+            {settleError ? (
+              <div
+                role="alert"
+                className="rounded-[8px] border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+              >
+                {settleError}
+              </div>
+            ) : null}
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={settling}
+              onClick={() => {
+                setResolvingAdjustment(null);
+                setAdjustmentNote("");
+                setSettleError(null);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={!adjustmentNote.trim() || settling}
+              onClick={() => void handleResolveAdjustment()}
+            >
+              {settling ? "Saving..." : "Confirm resolved"}
             </Button>
           </DialogFooter>
         </DialogContent>

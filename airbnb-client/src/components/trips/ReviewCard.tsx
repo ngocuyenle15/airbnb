@@ -60,12 +60,31 @@ function isAlreadyReviewedError(error: unknown) {
   );
 }
 
+const SUB_RATING_FIELDS = [
+  { key: "cleanliness", label: "Cleanliness" },
+  { key: "accuracy", label: "Accuracy" },
+  { key: "checkIn", label: "Check-in" },
+  { key: "communication", label: "Communication" },
+  { key: "location", label: "Location" },
+  { key: "value", label: "Value" },
+] as const;
+
+type SubRatingKey = (typeof SUB_RATING_FIELDS)[number]["key"];
+
 export function ReviewCard({
   hostName,
   bookingId,
   onSubmitted,
 }: ReviewCardProps) {
   const [rating, setRating] = useState(0);
+  const [subRatings, setSubRatings] = useState<Record<SubRatingKey, number>>({
+    cleanliness: 0,
+    accuracy: 0,
+    checkIn: 0,
+    communication: 0,
+    location: 0,
+    value: 0,
+  });
   const [hover, setHover] = useState(0);
   const [submitted, setSubmitted] = useState(false);
   const [review, setReview] = useState("");
@@ -213,12 +232,12 @@ export function ReviewCard({
       await ratingAPI.createRating({
         bookingId,
         overallRating: rating,
-        cleanliness: rating,
-        accuracy: rating,
-        checkIn: rating,
-        communication: rating,
-        location: rating,
-        value: rating,
+        cleanliness: subRatings.cleanliness || rating,
+        accuracy: subRatings.accuracy || rating,
+        checkIn: subRatings.checkIn || rating,
+        communication: subRatings.communication || rating,
+        location: subRatings.location || rating,
+        value: subRatings.value || rating,
         review: review.trim(),
         photos: photos.map((photo, index) => ({
           imageUrl: photo.imageUrl,
@@ -285,7 +304,17 @@ export function ReviewCard({
           <button
             key={star}
             type="button"
-            onClick={() => setRating(star)}
+            onClick={() => {
+              setRating(star);
+              setSubRatings((current) => ({
+                cleanliness: current.cleanliness || star,
+                accuracy: current.accuracy || star,
+                checkIn: current.checkIn || star,
+                communication: current.communication || star,
+                location: current.location || star,
+                value: current.value || star,
+              }));
+            }}
             onMouseEnter={() => setHover(star)}
             onMouseLeave={() => setHover(0)}
             className="transition-transform hover:scale-110"
@@ -304,6 +333,40 @@ export function ReviewCard({
 
       {rating > 0 ? (
         <>
+          <div className="mb-4 grid grid-cols-1 gap-2.5 rounded-xl bg-slate-50 p-3.5 sm:grid-cols-2">
+            {SUB_RATING_FIELDS.map(({ key, label }) => {
+              const currentScore = subRatings[key] || rating;
+              return (
+                <div
+                  key={key}
+                  className="flex items-center justify-between gap-2 text-xs text-slate-700"
+                >
+                  <span className="font-medium">{label}</span>
+                  <div className="flex items-center gap-0.5">
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <button
+                        key={star}
+                        type="button"
+                        onClick={() =>
+                          setSubRatings((prev) => ({ ...prev, [key]: star }))
+                        }
+                        aria-label={`${label} ${star} stars`}
+                        className="p-0.5"
+                      >
+                        <Star
+                          className={`h-4 w-4 ${
+                            star <= currentScore
+                              ? "fill-amber-400 text-amber-400"
+                              : "fill-slate-200 text-slate-200"
+                          }`}
+                        />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
           <textarea
             value={review}
             onChange={(event) => setReview(event.target.value)}

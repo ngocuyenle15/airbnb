@@ -90,6 +90,7 @@ class PublicEndpointsMatcherTest {
     @CsvSource({
             "GET, /api/v1/listings/admin",
             "GET, /api/v1/listings/admin/items",
+            "GET, /api/v1/listings/123/access-info",
             "GET, /api/v1/ratings/bookings/123",
     })
     void protectedSubpathsUnderPublicPrefixesRequireJwt(String method, String path) {

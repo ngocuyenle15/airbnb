@@ -9,15 +9,19 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArraySet;
+import java.util.concurrent.ConcurrentLinkedDeque;
 
 @Service
 @Slf4j
 public class NotificationStreamService {
-    private final Map<String, Set<SseEmitter>> emittersByUser = new ConcurrentHashMap<>();
+    static final int MAX_EMITTERS_PER_USER = 5;
+
+    private final Map<String, Deque<SseEmitter>> emittersByUser = new ConcurrentHashMap<>();
     private final long timeoutMs;
     private final long reconnectTimeMs;
 
@@ -31,9 +35,26 @@ public class NotificationStreamService {
 
     public SseEmitter subscribe(String userId) {
         SseEmitter emitter = new SseEmitter(timeoutMs);
-        emittersByUser
-                .computeIfAbsent(userId, ignored -> new CopyOnWriteArraySet<>())
-                .add(emitter);
+        List<SseEmitter> evicted = new ArrayList<>();
+        emittersByUser.compute(userId, (ignored, existing) -> {
+            Deque<SseEmitter> deque = existing != null ? existing : new ConcurrentLinkedDeque<>();
+            deque.addLast(emitter);
+            while (deque.size() > MAX_EMITTERS_PER_USER) {
+                SseEmitter oldest = deque.pollFirst();
+                if (oldest != null) {
+                    evicted.add(oldest);
+                }
+            }
+            return deque;
+        });
+
+        evicted.forEach(oldest -> {
+            try {
+                oldest.complete();
+            } catch (IllegalStateException ignored) {
+                log.debug("Evicted SSE emitter already completed for user={}", userId);
+            }
+        });
 
         Runnable cleanup = () -> remove(userId, emitter);
         emitter.onCompletion(cleanup);
@@ -70,7 +91,7 @@ public class NotificationStreamService {
     }
 
     private void sendToUser(String userId, SseEmitter.SseEventBuilder event) {
-        Set<SseEmitter> emitters = emittersByUser.get(userId);
+        Deque<SseEmitter> emitters = emittersByUser.get(userId);
         if (emitters == null || emitters.isEmpty()) {
             return;
         }

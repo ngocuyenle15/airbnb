@@ -7,37 +7,39 @@ import com.userservice.dto.request.RegistrationRequest;
 import com.userservice.dto.request.UserUpdateRequestDTO;
 import com.userservice.dto.response.AdminUserResponseDTO;
 import com.userservice.dto.response.UserProfileResponseDTO;
-import com.userservice.entity.HostProfile;
 import com.userservice.entity.User;
 import com.userservice.entity.UserRole;
 import com.userservice.exception.ResourceNotFoundException;
 import com.userservice.mapper.UserMapper;
 import com.userservice.repository.*;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
-import org.springframework.data.domain.Sort;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.multipart.MultipartFile;
 import tools.jackson.databind.ObjectMapper;
 
+import java.net.URI;
 import java.time.Instant;
 import java.util.*;
 
 //business logic
 @Slf4j
-@RequiredArgsConstructor
 @Service
-@Transactional
 public class UserService {
+  private static final int KEYCLOAK_SYNC_PAGE_SIZE = 500;
+
   private final UserRepository userRepository;
   private final HostProfileRepository hostProfileRepository;
   private final IdentityClient identityClient;
@@ -45,6 +47,41 @@ public class UserService {
   private final CloudinaryService cloudinaryService;
   private final KafkaTemplate<String, byte[]> kafkaTemplate;
   private final ObjectMapper objectMapper;
+  private final TransactionTemplate transactionTemplate;
+
+  public UserService(
+      UserRepository userRepository,
+      HostProfileRepository hostProfileRepository,
+      IdentityClient identityClient,
+      UserMapper userMapper,
+      CloudinaryService cloudinaryService,
+      KafkaTemplate<String, byte[]> kafkaTemplate,
+      ObjectMapper objectMapper
+  ) {
+    this(userRepository, hostProfileRepository, identityClient, userMapper,
+        cloudinaryService, kafkaTemplate, objectMapper, null);
+  }
+
+  @Autowired
+  public UserService(
+      UserRepository userRepository,
+      HostProfileRepository hostProfileRepository,
+      IdentityClient identityClient,
+      UserMapper userMapper,
+      CloudinaryService cloudinaryService,
+      KafkaTemplate<String, byte[]> kafkaTemplate,
+      ObjectMapper objectMapper,
+      TransactionTemplate transactionTemplate
+  ) {
+    this.userRepository = userRepository;
+    this.hostProfileRepository = hostProfileRepository;
+    this.identityClient = identityClient;
+    this.userMapper = userMapper;
+    this.cloudinaryService = cloudinaryService;
+    this.kafkaTemplate = kafkaTemplate;
+    this.objectMapper = objectMapper;
+    this.transactionTemplate = transactionTemplate;
+  }
 
   @Value("${idp.client-id}")
   String clientId;
@@ -75,13 +112,27 @@ public class UserService {
     return users.map(this::toAdminUserResponse);
   }
 
+  @Transactional(readOnly = true)
+  public List<String> getActiveAdminKeycloakIds() {
+    return userRepository.findActiveKeycloakUserIdsByAccountRole(UserRole.ADMIN);
+  }
+
   public int syncAdminUserCacheFromKeycloak() {
     return syncKeycloakUserCacheFromKeycloak();
   }
 
   private int syncKeycloakUserCacheFromKeycloak() {
+    // Perform Keycloak HTTP calls outside any DB transaction so Hikari pool (size=3) is never held during I/O.
     String bearerToken = getClientBearerToken();
     RoleMemberships roleMemberships = getRoleMemberships(bearerToken);
+    if (transactionTemplate != null) {
+      Integer updated = transactionTemplate.execute(status -> applyRoleMembershipsInDb(roleMemberships));
+      return updated == null ? 0 : updated;
+    }
+    return applyRoleMembershipsInDb(roleMemberships);
+  }
+
+  private int applyRoleMembershipsInDb(RoleMemberships roleMemberships) {
     List<User> users = userRepository.findAll();
     List<User> changedUsers = new ArrayList<>();
 
@@ -115,12 +166,24 @@ public class UserService {
   }
 
   private Set<String> getKeycloakUserIdsByRole(String bearerToken, String role) {
-    return identityClient.getUsersByRealmRole(bearerToken, role, 0, 10000)
-        .stream()
-        .map(KeycloakUserResponse::getId)
-        .filter(Objects::nonNull)
-        .filter(id -> !id.isBlank())
-        .collect(java.util.stream.Collectors.toSet());
+    Set<String> result = new HashSet<>();
+    int first = 0;
+    while (true) {
+      List<KeycloakUserResponse> page = identityClient.getUsersByRealmRole(bearerToken, role, first, KEYCLOAK_SYNC_PAGE_SIZE);
+      if (page == null || page.isEmpty()) {
+        break;
+      }
+      for (KeycloakUserResponse user : page) {
+        if (user.getId() != null && !user.getId().isBlank()) {
+          result.add(user.getId());
+        }
+      }
+      if (page.size() < KEYCLOAK_SYNC_PAGE_SIZE) {
+        break;
+      }
+      first += page.size();
+    }
+    return result;
   }
 
   private UserRole getCachedRoleFromMemberships(String keycloakUserId, RoleMemberships roleMemberships) {
@@ -144,15 +207,24 @@ public class UserService {
   }
 
   private Map<String, Boolean> getKeycloakEnabledById(String bearerToken) {
-    return identityClient.getUsers(bearerToken, 0, 10000)
-        .stream()
-        .filter(user -> user.getId() != null && !user.getId().isBlank())
-        .filter(user -> user.getEnabled() != null)
-        .collect(java.util.stream.Collectors.toMap(
-            KeycloakUserResponse::getId,
-            KeycloakUserResponse::getEnabled,
-            (first, ignored) -> first
-        ));
+    Map<String, Boolean> result = new HashMap<>();
+    int first = 0;
+    while (true) {
+      List<KeycloakUserResponse> page = identityClient.getUsers(bearerToken, first, KEYCLOAK_SYNC_PAGE_SIZE);
+      if (page == null || page.isEmpty()) {
+        break;
+      }
+      for (KeycloakUserResponse user : page) {
+        if (user.getId() != null && !user.getId().isBlank() && user.getEnabled() != null) {
+          result.putIfAbsent(user.getId(), user.getEnabled());
+        }
+      }
+      if (page.size() < KEYCLOAK_SYNC_PAGE_SIZE) {
+        break;
+      }
+      first += page.size();
+    }
+    return result;
   }
 
   private record RoleMemberships(Set<String> adminIds, Set<String> hostIds, Map<String, Boolean> enabledById) {
@@ -175,10 +247,23 @@ public class UserService {
             .build()
     );
 
-    userRepository.findByKeycloakUserId(keycloakUserId).ifPresent(user -> {
+    if (blocked) {
+      try {
+        identityClient.logoutUserSessions(bearerToken, keycloakUserId);
+      } catch (RuntimeException ex) {
+        log.warn("Could not revoke Keycloak sessions for blocked user {}: {}", keycloakUserId, ex.getMessage());
+      }
+    }
+
+    Runnable persistFlag = () -> userRepository.findByKeycloakUserId(keycloakUserId).ifPresent(user -> {
       user.setAccountEnabled(!blocked);
       userRepository.save(user);
     });
+    if (transactionTemplate != null) {
+      transactionTemplate.executeWithoutResult(status -> persistFlag.run());
+    } else {
+      persistFlag.run();
+    }
   }
 
   private String normalizeAdminRoleFilter(String role) {
@@ -194,49 +279,83 @@ public class UserService {
     return "ALL";
   }
 
-  @Transactional
   public UserProfileResponseDTO updateMe(String keycloakUserId, UserUpdateRequestDTO request) {
-    User user = getUserByKeycloakUserId(keycloakUserId);
+    User existing = getUserByKeycloakUserId(keycloakUserId);
+    String previousFirstName = existing.getFirstName();
+    String previousLastName = existing.getLastName();
+    String nextFirstName = request.firstName() != null ? request.firstName().trim() : previousFirstName;
+    String nextLastName = request.lastName() != null ? request.lastName().trim() : previousLastName;
     boolean nameChanged = request.firstName() != null || request.lastName() != null;
-
-    if (request.firstName() != null) {
-      user.setFirstName(request.firstName().trim());
-    }
-    if (request.lastName() != null) {
-      user.setLastName(request.lastName().trim());
-    }
-    if (request.dateOfBirth() != null) {
-      user.setDateOfBirth(request.dateOfBirth());
-    }
-    if (request.gender() != null) {
-      user.setGender(request.gender().trim());
-    }
-    if (request.bio() != null) {
-      user.setBio(request.bio().trim());
-    }
 
     if (nameChanged) {
       identityClient.updateUser(
           getClientBearerToken(),
           keycloakUserId,
           KeycloakUserUpdateRequest.builder()
-              .firstName(user.getFirstName())
-              .lastName(user.getLastName())
+              .firstName(nextFirstName)
+              .lastName(nextLastName)
               .build()
       );
     }
 
-    User updatedUser = userRepository.save(user);
-    return toUserProfileResponse(updatedUser);
+    try {
+      java.util.function.Supplier<User> saveProfile = () -> {
+        User user = getUserByKeycloakUserId(keycloakUserId);
+        if (request.firstName() != null) {
+          user.setFirstName(request.firstName().trim());
+        }
+        if (request.lastName() != null) {
+          user.setLastName(request.lastName().trim());
+        }
+        if (request.dateOfBirth() != null) {
+          user.setDateOfBirth(request.dateOfBirth());
+        }
+        if (request.gender() != null) {
+          String trimmedGender = request.gender().trim();
+          user.setGender(trimmedGender.isEmpty() ? null : trimmedGender);
+        }
+        if (request.bio() != null) {
+          String trimmedBio = request.bio().trim();
+          user.setBio(trimmedBio.isEmpty() ? null : trimmedBio);
+        }
+        return userRepository.save(user);
+      };
+      User updatedUser = transactionTemplate != null
+          ? transactionTemplate.execute(status -> saveProfile.get())
+          : saveProfile.get();
+      return toUserProfileResponse(updatedUser);
+    } catch (RuntimeException dbFailure) {
+      if (nameChanged) {
+        try {
+          identityClient.updateUser(
+              getClientBearerToken(),
+              keycloakUserId,
+              KeycloakUserUpdateRequest.builder()
+                  .firstName(previousFirstName)
+                  .lastName(previousLastName)
+                  .build()
+          );
+        } catch (RuntimeException rollbackFailure) {
+          dbFailure.addSuppressed(rollbackFailure);
+          log.error("Failed to compensate Keycloak name update for user {}", keycloakUserId, rollbackFailure);
+        }
+      }
+      throw dbFailure;
+    }
   }
 
-  @Transactional
   public UserProfileResponseDTO updateAvatar(String keycloakUserId, MultipartFile file) {
-    User user = getUserByKeycloakUserId(keycloakUserId);
-    String avatarUrl = cloudinaryService.uploadAvatar(file, user.getUserId().toString());
-    user.setAvatarUrl(avatarUrl);
-
-    User updatedUser = userRepository.save(user);
+    User existing = getUserByKeycloakUserId(keycloakUserId);
+    // Upload to Cloudinary outside any DB transaction so Hikari pool is not held during file upload.
+    String avatarUrl = cloudinaryService.uploadAvatar(file, existing.getUserId().toString());
+    java.util.function.Supplier<User> saveAvatar = () -> {
+      User user = getUserByKeycloakUserId(keycloakUserId);
+      user.setAvatarUrl(avatarUrl);
+      return userRepository.save(user);
+    };
+    User updatedUser = transactionTemplate != null
+        ? transactionTemplate.execute(status -> saveAvatar.get())
+        : saveAvatar.get();
     return toUserProfileResponse(updatedUser);
   }
 
@@ -256,27 +375,6 @@ public class UserService {
         user.getBio(),
         user.getAvatarUrl(),
         user.getAccountRole() == UserRole.HOST
-    );
-  }
-
-  private AdminUserResponseDTO toAdminUserResponse(User user, Boolean enabled, List<String> roles) {
-    HostProfile hostProfile = user.getHostProfile();
-
-    return new AdminUserResponseDTO(
-        user.getUserId(),
-        user.getKeycloakUserId(),
-        user.getFullName().trim(),
-        user.getFirstName(),
-        user.getLastName(),
-        user.getAvatarUrl(),
-        user.getGender(),
-        hostProfile != null,
-        hostProfile != null ? hostProfile.getIsSuperhost() : null,
-        enabled,
-        roles,
-        hostProfile != null ? hostProfile.getVerificationStatus() : null,
-        user.getCreatedAt(),
-        user.getUpdatedAt()
     );
   }
 
@@ -326,9 +424,8 @@ public class UserService {
     return loginResponse;
   }
 
-  @Transactional
   public UserProfileResponseDTO register(RegistrationRequest request) {
-    // Exchange client Token
+    // Exchange client Token (outside DB transaction)
     ClientTokenExchangeResponse token = identityClient.exchangeClientToken(ClientTokenExchangeParam.builder()
             .grant_type("client_credentials")
             .client_id(clientId)
@@ -336,9 +433,6 @@ public class UserService {
             .scope("openid")
             .build().toForm());
 
-    // Create user with client Token and given info
-
-    // Get userId of keyCloak account
     log.info("Username {}", request.getUsername());
     var creationResponse = identityClient.createUser(
             "Bearer " + token.getAccessToken(),
@@ -360,43 +454,23 @@ public class UserService {
     log.info("UserId {}", userId);
     String bearerToken = "Bearer " + token.getAccessToken();
 
+    User savedProfile;
     try {
-      var profile = userMapper.toUser(request);
-      profile.setKeycloakUserId(userId);
-      profile.setAccountRole(UserRole.USER);
-      profile.setAccountEnabled(true);
-      if (request.getDateOfBirth() != null) {
-        profile.setDateOfBirth(request.getDateOfBirth());
-      }
-
-      profile = userRepository.save(profile);
-
-      NotificationEvent event = NotificationEvent.builder()
-              .eventType("USER_REGISTERED")
-              .channel("email")
-              .recipientId(profile.getKeycloakUserId())
-              .recipientEmail(request.getEmail())
-              .locale("en")
-              .payload(Map.of(
-                      "firstName", request.getFirstName(),
-                      "lastName", request.getLastName(),
-                      "actionUrl", frontendUrl.replaceAll("/+$", "") + "/"
-              ))
-              .occurredAt(Instant.now())
-              .build();
-
-      byte[] payload = objectMapper.writeValueAsBytes(event);
-      kafkaTemplate.send("user.notification.email", payload);
-// note: khi chạy bằng fat jar từ terminal thì không call được hàm async
-//      java.util.concurrent.CompletableFuture.runAsync(() -> {
-//        try {
-//
-//        } catch (RuntimeException ex) {
-//          log.warn("Kafka unavailable, skipping welcome email event for user {}", userId);
-//        }
-//      });
-
-      return toUserProfileResponse(profile);
+      java.util.function.Supplier<User> persistProfile = () -> {
+        var profile = userMapper.toUser(request);
+        profile.setKeycloakUserId(userId);
+        profile.setAccountRole(UserRole.USER);
+        profile.setAccountEnabled(true);
+        if (request.getDateOfBirth() != null) {
+          profile.setDateOfBirth(request.getDateOfBirth());
+        }
+        return transactionTemplate != null
+            ? userRepository.saveAndFlush(profile)
+            : userRepository.save(profile);
+      };
+      savedProfile = transactionTemplate != null
+          ? transactionTemplate.execute(status -> persistProfile.get())
+          : persistProfile.get();
     } catch (RuntimeException registrationFailure) {
       try {
         identityClient.deleteUser(bearerToken, userId);
@@ -405,6 +479,44 @@ public class UserService {
         log.error("Failed to remove orphaned Keycloak user {}", userId, compensationFailure);
       }
       throw registrationFailure;
+    }
+
+    // Send welcome email strictly AFTER DB commit; email failure never rolls back registration.
+    sendWelcomeEmailBestEffort(savedProfile, request);
+    return toUserProfileResponse(savedProfile);
+  }
+
+  private void sendWelcomeEmailBestEffort(User profile, RegistrationRequest request) {
+    Runnable dispatch = () -> {
+      try {
+        NotificationEvent event = NotificationEvent.builder()
+                .eventType("USER_REGISTERED")
+                .channel("email")
+                .recipientId(profile.getKeycloakUserId())
+                .recipientEmail(request.getEmail())
+                .locale("en")
+                .payload(Map.of(
+                        "firstName", request.getFirstName(),
+                        "lastName", request.getLastName(),
+                        "actionUrl", frontendUrl.replaceAll("/+$", "") + "/"
+                ))
+                .occurredAt(Instant.now())
+                .build();
+        byte[] payload = objectMapper.writeValueAsBytes(event);
+        kafkaTemplate.send("user.notification.email", payload);
+      } catch (Exception ex) {
+        log.warn("Failed to enqueue welcome email for user {}: {}", profile.getKeycloakUserId(), ex.getMessage());
+      }
+    };
+    if (TransactionSynchronizationManager.isSynchronizationActive()) {
+      TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+        @Override
+        public void afterCommit() {
+          dispatch.run();
+        }
+      });
+    } else {
+      dispatch.run();
     }
   }
 
@@ -450,10 +562,13 @@ public class UserService {
     identityClient.logout(formData);
   }
 
-  private String extractUserId(ResponseEntity<?> response){
-    String location = response.getHeaders().get("Location").getFirst();
-    String[] splitedStr = location.split("/");
-    return splitedStr[splitedStr.length - 1];
+  private String extractUserId(ResponseEntity<?> response) {
+    URI location = response != null ? response.getHeaders().getLocation() : null;
+    if (location == null || location.getPath() == null || location.getPath().isBlank()) {
+      throw new IllegalStateException("Identity provider did not return Location header for created user");
+    }
+    String[] parts = location.getPath().split("/");
+    return parts[parts.length - 1];
   }
 
   public void becomeHost(String userId) {

@@ -90,6 +90,7 @@ class BookingFlowV2RulesTest {
                 refundOutboxService
         );
         lenient().when(serviceTokenProvider.bearerToken()).thenReturn("Bearer booking-service-token");
+        lenient().when(bookingRepository.tryAcquireListingBookingLock(any())).thenReturn(true);
         lenient().when(transactionTemplate.execute(any(TransactionCallback.class))).thenAnswer(invocation -> {
             TransactionCallback<?> callback = invocation.getArgument(0);
             return callback.doInTransaction(null);
@@ -125,7 +126,7 @@ class BookingFlowV2RulesTest {
                         .basePrice(new java.math.BigDecimal("300")).discount(new java.math.BigDecimal("30"))
                         .cleaningFee(new java.math.BigDecimal("10")).serviceFee(new java.math.BigDecimal("27"))
                         .totalPrice(new java.math.BigDecimal("307")).build());
-        when(bookingRepository.findConflictingBookings(eq(LISTING_ID), any(), any())).thenReturn(List.of());
+        when(bookingRepository.findConflictingBookings(eq(LISTING_ID), any(), any(), any())).thenReturn(List.of());
         when(bookingRepository.save(any(Booking.class))).thenAnswer(invocation -> {
             Booking booking = invocation.getArgument(0);
             booking.setBookingId(UUID.randomUUID());
@@ -171,7 +172,7 @@ class BookingFlowV2RulesTest {
                 .hasMessageContaining("Another booking is being processed");
 
         verify(listingClient).getListingById("Bearer token", LISTING_ID);
-        verify(bookingRepository, never()).findConflictingBookings(any(), any(), any());
+        verify(bookingRepository, never()).findConflictingBookings(any(), any(), any(), any());
         verify(bookingRepository, never()).save(any(Booking.class));
     }
 
@@ -272,12 +273,12 @@ class BookingFlowV2RulesTest {
     void availabilityUsesV2BlockingStatesRepositoryQuery() {
         LocalDate checkIn = LocalDate.of(2026, 8, 1);
         LocalDate checkOut = LocalDate.of(2026, 8, 3);
-        when(bookingRepository.findConflictingBookings(LISTING_ID, checkIn, checkOut)).thenReturn(List.of());
+        when(bookingRepository.findConflictingBookings(eq(LISTING_ID), eq(checkIn), eq(checkOut), any())).thenReturn(List.of());
 
         assertThat(bookingService.isListingAvailable(LISTING_ID, checkIn, checkOut)).isTrue();
 
         Booking conflict = booking(BookingStatus.CONFIRMED);
-        when(bookingRepository.findConflictingBookings(LISTING_ID, checkIn, checkOut)).thenReturn(List.of(conflict));
+        when(bookingRepository.findConflictingBookings(eq(LISTING_ID), eq(checkIn), eq(checkOut), any())).thenReturn(List.of(conflict));
 
         assertThat(bookingService.isListingAvailable(LISTING_ID, checkIn, checkOut)).isFalse();
     }
@@ -289,7 +290,7 @@ class BookingFlowV2RulesTest {
         Booking reservation = booking(BookingStatus.CONFIRMED);
         reservation.setCheckInDate(LocalDate.of(2026, 8, 2));
         reservation.setCheckOutDate(LocalDate.of(2026, 8, 5));
-        when(bookingRepository.findConflictingBookings(LISTING_ID, requestedStart, requestedEnd))
+        when(bookingRepository.findConflictingBookings(eq(LISTING_ID), eq(requestedStart), eq(requestedEnd), any()))
                 .thenReturn(List.of(reservation));
 
         var calendar = bookingService.getListingUnavailableDates(LISTING_ID, requestedStart, requestedEnd);

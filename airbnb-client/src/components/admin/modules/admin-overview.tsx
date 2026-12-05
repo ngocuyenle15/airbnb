@@ -73,7 +73,7 @@ const emptyPayment: AdminPaymentOverview = {
     refundedAmount: 0,
     pendingPayoutCount: 0,
     pendingPayoutAmount: 0,
-    currency: "USD",
+    currency: "VND",
   },
   paymentFlow: [],
   transactionStatus: [],
@@ -495,7 +495,7 @@ export function AdminOverviewModule() {
                 <CardTitle className="text-base text-[#222222]">
                   Total Revenue
                 </CardTitle>
-                <CardDescription>Income in the last 28 days</CardDescription>
+                <CardDescription>Income in the last 7 days</CardDescription>
               </div>
               <CardAction className="flex items-center gap-3">
                 <span className="text-sm text-[#6a6a6a]">

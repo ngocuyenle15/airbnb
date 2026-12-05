@@ -16,6 +16,8 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 public class HostPayoutAccountService {
+    static final int MAX_PENDING_ACCOUNTS_PER_HOST = 2;
+
     private final HostPayoutAccountRepository repository;
     private final UserRepository userRepository;
     private final PayoutAccountCrypto crypto;
@@ -29,10 +31,15 @@ public class HostPayoutAccountService {
      */
     @Transactional
     public HostPayoutAccountResponse create(String keycloakUserId, HostPayoutAccountRequest request) {
-        userRepository.findByKeycloakUserId(keycloakUserId)
-                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+        lockOrFindUser(keycloakUserId);
         UUID hostId = UUID.fromString(keycloakUserId);
         List<HostPayoutAccount> existing = repository.findByHostIdOrderByCreatedAtDesc(hostId);
+        long pendingCount = existing.stream()
+                .filter(account -> account.getStatus() == HostPayoutAccountStatus.PENDING_VERIFICATION)
+                .count();
+        if (pendingCount >= MAX_PENDING_ACCOUNTS_PER_HOST) {
+            throw new BusinessConflictException("You already have pending payout accounts awaiting verification");
+        }
         boolean hasVerifiedDefault = existing.stream().anyMatch(HostPayoutAccountService::isVerifiedDefault);
         boolean makeDefault = existing.isEmpty() || (Boolean.TRUE.equals(request.isDefault()) && !hasVerifiedDefault);
         if (makeDefault) {
@@ -62,6 +69,71 @@ public class HostPayoutAccountService {
                 .map(account -> toResponse(account, false)).toList();
     }
 
+    @Transactional
+    public HostPayoutAccountResponse setDefault(String keycloakUserId, UUID accountId) {
+        lockOrFindUser(keycloakUserId);
+        UUID hostId = UUID.fromString(keycloakUserId);
+        HostPayoutAccount target = findAccount(accountId);
+        if (!hostId.equals(target.getHostId())) {
+            throw new ResourceNotFoundException("Payout account not found");
+        }
+        if (target.getStatus() != HostPayoutAccountStatus.VERIFIED) {
+            throw new BusinessConflictException("Only VERIFIED payout accounts can be set as default");
+        }
+        if (target.isDefaultAccount()) {
+            return toResponse(target, false);
+        }
+        List<HostPayoutAccount> all = repository.findByHostIdOrderByCreatedAtDesc(hostId);
+        for (HostPayoutAccount account : all) {
+            if (account.isDefaultAccount() && !account.getId().equals(target.getId())) {
+                account.setDefaultAccount(false);
+                repository.save(account);
+            }
+        }
+        repository.flush();
+        target.setDefaultAccount(true);
+        return toResponse(repository.save(target), false);
+    }
+
+    /**
+     * Soft-deactivates a host payout account (status = INACTIVE) without hard-deleting,
+     * preserving historical references from payment_db.payouts.payout_account_id.
+     */
+    @Transactional
+    public HostPayoutAccountResponse deactivate(String keycloakUserId, UUID accountId) {
+        User user = lockOrFindUser(keycloakUserId);
+        UUID hostId = UUID.fromString(keycloakUserId);
+        HostPayoutAccount target = findAccount(accountId);
+        if (!hostId.equals(target.getHostId())) {
+            throw new ResourceNotFoundException("Payout account not found");
+        }
+        if (target.getStatus() == HostPayoutAccountStatus.INACTIVE) {
+            return toResponse(target, false);
+        }
+        List<HostPayoutAccount> all = repository.findByHostIdOrderByCreatedAtDesc(hostId);
+        List<HostPayoutAccount> otherVerified = all.stream()
+                .filter(other -> !other.getId().equals(target.getId()))
+                .filter(other -> other.getStatus() == HostPayoutAccountStatus.VERIFIED)
+                .toList();
+        if (target.getStatus() == HostPayoutAccountStatus.VERIFIED
+                && otherVerified.isEmpty()
+                && user.getAccountRole() == UserRole.HOST) {
+            throw new BusinessConflictException(
+                    "Hosts must keep at least one verified payout account. Verify another bank account before deactivating this one.");
+        }
+        boolean wasDefault = target.isDefaultAccount();
+        target.setStatus(HostPayoutAccountStatus.INACTIVE);
+        target.setDefaultAccount(false);
+        HostPayoutAccount saved = repository.save(target);
+        repository.flush();
+        if (wasDefault && !otherVerified.isEmpty()) {
+            HostPayoutAccount replacement = otherVerified.getFirst();
+            replacement.setDefaultAccount(true);
+            repository.save(replacement);
+        }
+        return toResponse(saved, false);
+    }
+
     /** Admin review queue (masked account numbers only). */
     @Transactional(readOnly = true)
     public List<HostPayoutAccountResponse> listByStatus(HostPayoutAccountStatus status) {
@@ -70,13 +142,15 @@ public class HostPayoutAccountService {
     }
 
     /**
-     * Admin verification. Marks the account VERIFIED, makes it the default when the host has no verified
-     * default yet, and only then grants the HOST realm role. If the Keycloak role assignment fails the
-     * transaction rolls back, so the account stays pending and the admin can retry.
+     * Admin verification. Locks the host's user row to serialize concurrent verify/default changes,
+     * marks the account VERIFIED, promotes to default if none exists, flushes DB state, and then
+     * grants the HOST realm role in Keycloak.
      */
     @Transactional
     public HostPayoutAccountResponse verify(UUID accountId) {
         HostPayoutAccount account = findAccount(accountId);
+        String keycloakUserId = account.getHostId().toString();
+        User user = lockOrFindUser(keycloakUserId);
         if (account.getStatus() != HostPayoutAccountStatus.PENDING_VERIFICATION) {
             throw new BusinessConflictException("Only accounts pending verification can be verified");
         }
@@ -86,14 +160,13 @@ public class HostPayoutAccountService {
         if (others.stream().noneMatch(HostPayoutAccountService::isVerifiedDefault)) {
             others.forEach(other -> other.setDefaultAccount(false));
             repository.saveAll(others);
+            repository.flush();
             account.setDefaultAccount(true);
         }
         account.setStatus(HostPayoutAccountStatus.VERIFIED);
         HostPayoutAccount saved = repository.save(account);
+        repository.flush();
 
-        String keycloakUserId = account.getHostId().toString();
-        User user = userRepository.findByKeycloakUserId(keycloakUserId)
-                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
         if (user.getAccountRole() != UserRole.HOST && user.getAccountRole() != UserRole.ADMIN) {
             userService.becomeHost(keycloakUserId);
         }
@@ -103,12 +176,19 @@ public class HostPayoutAccountService {
     @Transactional
     public HostPayoutAccountResponse reject(UUID accountId) {
         HostPayoutAccount account = findAccount(accountId);
+        lockOrFindUser(account.getHostId().toString());
         if (account.getStatus() != HostPayoutAccountStatus.PENDING_VERIFICATION) {
             throw new BusinessConflictException("Only accounts pending verification can be rejected");
         }
         account.setStatus(HostPayoutAccountStatus.REJECTED);
         account.setDefaultAccount(false);
         return toResponse(repository.save(account), false);
+    }
+
+    private User lockOrFindUser(String keycloakUserId) {
+        return userRepository.findByKeycloakUserIdForUpdate(keycloakUserId)
+                .or(() -> userRepository.findByKeycloakUserId(keycloakUserId))
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
     }
 
     @Transactional(readOnly = true)

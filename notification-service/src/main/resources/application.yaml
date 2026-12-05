@@ -54,3 +54,8 @@ notification:
     timeout-ms: ${NOTIFICATION_SSE_TIMEOUT_MS:1800000}
     heartbeat-ms: ${NOTIFICATION_SSE_HEARTBEAT_MS:15000}
     reconnect-time-ms: ${NOTIFICATION_SSE_RECONNECT_TIME_MS:3000}
+
+idp:
+  url: ${IDP_URL:http://localhost:8080}
+  client-id: ${NOTIFICATION_SERVICE_IDP_CLIENT_ID:${BOOKING_SERVICE_IDP_CLIENT_ID:booking_service}}
+  client-secret: ${NOTIFICATION_SERVICE_IDP_CLIENT_SECRET:${BOOKING_SERVICE_IDP_CLIENT_SECRET:}}

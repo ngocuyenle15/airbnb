@@ -1,5 +1,6 @@
 package com.listingservice.service.Impl;
 
+import com.listingservice.constant.ListingStatus;
 import com.listingservice.dto.request.ListingPhotoRequest;
 import com.listingservice.dto.response.ListingPhotoResponse;
 import com.listingservice.entity.Listing;
@@ -28,7 +29,8 @@ import java.util.UUID;
 @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
 @Slf4j
 public class ListingPhotoService implements IListingPhotoService {
-    
+    static final int MAX_PHOTOS_PER_LISTING = 30;
+
     ListingPhotoRepository listingPhotoRepository;
     ListingRepository listingRepository;
     IListingPhotoMapper listingPhotoMapper;
@@ -41,15 +43,32 @@ public class ListingPhotoService implements IListingPhotoService {
         Listing listing = listingRepository.findById(listingId)
                 .orElseThrow(() -> new AppException(ErrorCode.LISTING_NOT_FOUND));
         
-        long photoCount = listingPhotoRepository.countByListingListingId(listingId);
+        List<ListingPhoto> existingPhotos = listingPhotoRepository.findByListingListingIdOrderByDisplayOrderAsc(listingId);
+        if (existingPhotos.size() >= MAX_PHOTOS_PER_LISTING) {
+            throw new AppException(ErrorCode.MAX_PHOTOS_EXCEEDED);
+        }
+        int nextDisplayOrder = existingPhotos.stream()
+                .map(ListingPhoto::getDisplayOrder)
+                .filter(java.util.Objects::nonNull)
+                .mapToInt(Integer::intValue)
+                .max()
+                .orElse(0) + 1;
         
         ListingPhoto photo = listingPhotoMapper.toEntity(request);
         photo.setListing(listing);
-        photo.setDisplayOrder((int) photoCount + 1);
+        photo.setDisplayOrder(nextDisplayOrder);
         
         // Set as cover if it's the first photo
-        if (photoCount == 0) {
+        if (existingPhotos.isEmpty()) {
             photo.setIsCover(true);
+        } else if (Boolean.TRUE.equals(photo.getIsCover())) {
+            existingPhotos.stream()
+                    .filter(existing -> Boolean.TRUE.equals(existing.getIsCover()))
+                    .forEach(existing -> {
+                        existing.setIsCover(false);
+                        listingPhotoRepository.save(existing);
+                    });
+            listingPhotoRepository.flush();
         }
         
         ListingPhoto savedPhoto = listingPhotoRepository.save(photo);
@@ -79,6 +98,11 @@ public class ListingPhotoService implements IListingPhotoService {
         log.info("Deleting photo: {} of listing: {}", photoId, listingId);
         
         ListingPhoto photo = findPhotoOfListing(listingId, photoId);
+        if (photo.getListing() != null
+                && photo.getListing().getStatus() == ListingStatus.ACTIVE
+                && listingPhotoRepository.countByListingListingId(listingId) <= 1) {
+            throw new AppException(ErrorCode.CANNOT_DELETE_REQUIRED_ACTIVE_LISTING_DATA);
+        }
         
         boolean wasCover = Boolean.TRUE.equals(photo.getIsCover());
         

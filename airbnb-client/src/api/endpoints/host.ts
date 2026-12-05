@@ -68,3 +68,36 @@ export async function createHostPayoutAccount(
   );
   return res.data;
 }
+
+export async function listMyHostPayoutAccounts(
+  token: string | null,
+): Promise<HostPayoutAccount[]> {
+  const res = await apiClient.get(
+    `${prefix}/users/host-payout-accounts/me`,
+    authConfig(token),
+  );
+  return Array.isArray(res.data) ? res.data : (res.data?.data ?? []);
+}
+
+export async function setDefaultHostPayoutAccount(
+  token: string | null,
+  accountId: string,
+): Promise<ApiResponse<HostPayoutAccount>> {
+  const res = await apiClient.put(
+    `${prefix}/users/host-payout-accounts/${encodeURIComponent(accountId)}/default`,
+    {},
+    authConfig(token),
+  );
+  return res.data;
+}
+
+export async function deactivateHostPayoutAccount(
+  token: string | null,
+  accountId: string,
+): Promise<ApiResponse<HostPayoutAccount>> {
+  const res = await apiClient.delete(
+    `${prefix}/users/host-payout-accounts/${encodeURIComponent(accountId)}`,
+    authConfig(token),
+  );
+  return res.data;
+}

@@ -296,15 +296,20 @@ export function ReservationsManagementModule() {
 
   const parsedForceCancelRefund = (() => {
     const trimmed = forceCancelRefundAmount.trim();
-    if (!trimmed) return null;
+    if (!trimmed) return Number.NaN;
     if (!/^\d+$/.test(trimmed)) return Number.NaN;
     const amount = Number(trimmed);
-    return Number.isSafeInteger(amount) && amount >= 0 ? amount : Number.NaN;
+    return Number.isSafeInteger(amount) && amount > 0 ? amount : Number.NaN;
   })();
   const forceCancelRefundInvalid = Number.isNaN(parsedForceCancelRefund);
 
   async function handleForceCancel() {
-    if (!selected || !forceCancelReason.trim() || forceCancelRefundInvalid) {
+    if (
+      !selected ||
+      !forceCancelReason.trim() ||
+      !forceCancelAdminNote.trim() ||
+      forceCancelRefundInvalid
+    ) {
       return;
     }
 
@@ -831,29 +836,37 @@ export function ReservationsManagementModule() {
                 disabled={forceCancelling}
               />
             </FieldLabel>
-            <FieldLabel label="Admin note (optional)">
+            <FieldLabel label="Admin note *">
               <Textarea
                 value={forceCancelAdminNote}
-                onChange={(event) => setForceCancelAdminNote(event.target.value)}
-                placeholder="Internal audit note"
+                onChange={(event) => {
+                  setForceCancelAdminNote(event.target.value);
+                  if (forceCancelError) setForceCancelError(null);
+                }}
+                placeholder="Required internal audit note"
                 className="min-h-20"
                 disabled={forceCancelling}
               />
             </FieldLabel>
-            <FieldLabel label="Refund amount (optional)">
+            <FieldLabel label="Refund amount *">
               <Input
                 value={forceCancelRefundAmount}
-                onChange={(event) =>
-                  setForceCancelRefundAmount(event.target.value)
-                }
+                onChange={(event) => {
+                  setForceCancelRefundAmount(event.target.value);
+                  if (forceCancelError) setForceCancelError(null);
+                }}
                 inputMode="numeric"
-                placeholder="Leave blank for default full refund"
+                placeholder={
+                  selected
+                    ? `Whole amount > 0 (max ${selected.totalAmount})`
+                    : "Whole amount > 0"
+                }
                 aria-invalid={forceCancelRefundInvalid || undefined}
                 disabled={forceCancelling}
               />
-              {forceCancelRefundInvalid ? (
+              {forceCancelRefundAmount.trim() && forceCancelRefundInvalid ? (
                 <p className="text-xs text-red-600">
-                  Enter a non-negative whole number.
+                  Enter a positive whole number.
                 </p>
               ) : null}
             </FieldLabel>
@@ -883,6 +896,7 @@ export function ReservationsManagementModule() {
               variant="destructive"
               disabled={
                 !forceCancelReason.trim() ||
+                !forceCancelAdminNote.trim() ||
                 forceCancelRefundInvalid ||
                 forceCancelling
               }

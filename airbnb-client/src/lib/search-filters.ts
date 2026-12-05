@@ -27,7 +27,7 @@ export type SearchFilterState = {
 /** Dialog amenity toggle id -> amenity name sent in the `amenities` param. */
 export const DIALOG_AMENITY_LABELS: Record<string, string> = {
   ac: "Air conditioning",
-  wifi: "Wifi",
+  wifi: "Wi-Fi",
   tv: "TV",
   pool: "Pool",
   kitchen: "Kitchen",
@@ -66,8 +66,10 @@ function splitList(value: string | null) {
 }
 
 function findKeyByLabel(map: Record<string, string>, label: string) {
-  const lower = label.toLowerCase();
-  return Object.keys(map).find((key) => map[key].toLowerCase() === lower);
+  const normalized = label.toLowerCase().replace(/[-\s]+/g, "");
+  return Object.keys(map).find(
+    (key) => map[key].toLowerCase().replace(/[-\s]+/g, "") === normalized,
+  );
 }
 
 function parseCount(value: string | null): number | null {
@@ -196,11 +198,13 @@ export function applySearchFilters(
   );
 
   // amenities: the dialog only owns the names it has toggles for; others (Exercise equipment, ...) stay.
+  const normalizeAmenity = (name: string) =>
+    name.toLowerCase().replace(/[-\s]+/g, "");
   const managedNames = new Set(
     [
       ...Object.values(DIALOG_AMENITY_LABELS),
       ...Object.values(RECOMMENDED_AMENITY_LABELS),
-    ].map((name) => name.toLowerCase()),
+    ].map(normalizeAmenity),
   );
   const selectedNames = [
     ...filters.amenities.map((id) => DIALOG_AMENITY_LABELS[id]),
@@ -209,13 +213,13 @@ export function applySearchFilters(
   const amenityNames: string[] = [];
   for (const name of [
     ...splitList(current.get("amenities")).filter(
-      (name) => !managedNames.has(name.toLowerCase()),
+      (name) => !managedNames.has(normalizeAmenity(name)),
     ),
     ...selectedNames,
   ]) {
     if (
       !amenityNames.some(
-        (existing) => existing.toLowerCase() === name.toLowerCase(),
+        (existing) => normalizeAmenity(existing) === normalizeAmenity(name),
       )
     ) {
       amenityNames.push(name);

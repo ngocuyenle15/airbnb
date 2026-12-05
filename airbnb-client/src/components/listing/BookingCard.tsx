@@ -71,6 +71,7 @@ export function BookingCard({
   const [datePopoverOpen, setDatePopoverOpen] = useState(false);
   const [priceQuote, setPriceQuote] =
     useState<ListingPriceQuoteResponse | null>(null);
+  const [quoteError, setQuoteError] = useState<string | null>(null);
 
   const [guests, setGuests] = useState<GuestCounts>({
     adults: 1,
@@ -94,10 +95,12 @@ export function BookingCard({
   useEffect(() => {
     if (!checkInStr || !checkOutStr) {
       setPriceQuote(null);
+      setQuoteError(null);
       return;
     }
 
     let cancelled = false;
+    setQuoteError(null);
 
     listingAPI
       .getPriceQuote(roomId, checkInStr, checkOutStr)
@@ -111,7 +114,12 @@ export function BookingCard({
         }
       })
       .catch(() => {
-        if (!cancelled) setPriceQuote(null);
+        if (!cancelled) {
+          setPriceQuote(null);
+          setQuoteError(
+            "Unable to load live price quote right now. Showing estimated base rates.",
+          );
+        }
       });
 
     return () => {
@@ -121,7 +129,7 @@ export function BookingCard({
 
   const basePrice = pricing.basePrice ?? 0;
   const cleaningFeeFallback = pricing.cleaningFee ?? 0;
-  const serviceFeePercentage = pricing.serviceFeePercentage ?? 0;
+  const serviceFeePercentage = pricing.serviceFeePercentage ?? 15;
 
   const localSubtotal = basePrice * nightCount;
   const localServiceFee = (localSubtotal * serviceFeePercentage) / 100;
@@ -275,10 +283,16 @@ export function BookingCard({
       <div className="mt-4 space-y-2 text-sm text-zinc-600">
         {canReserve ? (
           <>
+            {quoteError ? (
+              <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                {quoteError}
+              </p>
+            ) : null}
             <div className="flex items-center justify-between">
               <span className="underline">
-                {formatPrice(basePrice, pricing.currency)} ×{" "}
-                {nightCount} {nightCount === 1 ? "night" : "nights"}
+                {Math.abs(displayedBasePrice - localSubtotal) > 0.5
+                  ? `${nightCount} ${nightCount === 1 ? "night" : "nights"} (custom / weekend rates)`
+                  : `${formatPrice(basePrice, pricing.currency)} × ${nightCount} ${nightCount === 1 ? "night" : "nights"}`}
               </span>
               <span>{formatPrice(displayedBasePrice, pricing.currency)}</span>
             </div>

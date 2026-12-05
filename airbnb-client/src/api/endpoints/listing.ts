@@ -170,7 +170,6 @@ export interface ListingResponse {
   amenities?: AmenityResponse[];
   pricing?: ListingPricingResponse;
   houseRules?: HouseRulesResponse;
-  accessInfo?: ListingAccessInfoResponse;
   createdAt?: string;
   updatedAt?: string;
   host?: ListingHostResponse;
@@ -368,6 +367,16 @@ export const listingAPI = {
     return apiClient.get(
       `${prefix}/listings/${encodeURIComponent(id)}`,
       withAuth(token),
+    );
+  },
+
+  getListingsByIds: (
+    listingIds: string[],
+  ): Promise<AxiosResponse<ApiResponse<ListingResponse[]>>> => {
+    return apiClient.post(
+      `${prefix}/listings/batch`,
+      { listingIds },
+      publicRequest,
     );
   },
 

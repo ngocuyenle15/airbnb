@@ -47,8 +47,10 @@ public class Rating {
   private Double location;
   private Double value;
 
+  @Column(columnDefinition = "TEXT")
   private String review;
   private String reviewerFullName;
+  @Column(length = 2048)
   private String reviewerAvatarUrl;
   @Column(name = "created_at")
   private LocalDateTime createdAt;
@@ -57,6 +59,7 @@ public class Rating {
   private LocalDateTime updatedAt;
 
   @OneToMany(mappedBy = "rating", cascade = CascadeType.ALL, orphanRemoval = true)
+  @org.hibernate.annotations.BatchSize(size = 50)
   @OrderBy("sortOrder ASC, createdAt ASC")
   @ToString.Exclude
   @EqualsAndHashCode.Exclude

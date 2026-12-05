@@ -65,6 +65,11 @@ public class ListingFilterRequest {
 
     Boolean instantBook;
 
+    Boolean petsAllowed;
+
+    @Size(max = 30)
+    String cancellationPolicyCode;
+
     @Size(max = 50)
     List<UUID> amenityIds;
 

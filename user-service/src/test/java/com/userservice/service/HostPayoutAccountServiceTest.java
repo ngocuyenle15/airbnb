@@ -132,6 +132,32 @@ class HostPayoutAccountServiceTest {
     }
 
     @Test
+    void setDefaultSwitchesToAnotherVerifiedAccountAndDeactivateProtectsLastVerifiedHostAccount() {
+        var first = service.create(KC_ID, request(true));
+        service.verify(first.id());
+        user.setAccountRole(UserRole.HOST);
+
+        // Cannot deactivate sole verified account of an active HOST
+        assertThatThrownBy(() -> service.deactivate(KC_ID, first.id()))
+                .isInstanceOf(BusinessConflictException.class);
+
+        var second = service.create(KC_ID, request(true));
+        service.verify(second.id());
+
+        var switched = service.setDefault(KC_ID, second.id());
+        assertThat(switched.isDefault()).isTrue();
+        assertThat(store.stream().filter(a -> a.getId().equals(first.id())).findFirst().orElseThrow().isDefaultAccount())
+                .isFalse();
+
+        // Deactivating default promotes the remaining verified account automatically
+        var deactivated = service.deactivate(KC_ID, second.id());
+        assertThat(deactivated.status()).isEqualTo(HostPayoutAccountStatus.INACTIVE);
+        assertThat(deactivated.isDefault()).isFalse();
+        assertThat(store.stream().filter(a -> a.getId().equals(first.id())).findFirst().orElseThrow().isDefaultAccount())
+                .isTrue();
+    }
+
+    @Test
     void missingDefaultAccountIsNotFound() {
         when(repository.findFirstByHostIdAndDefaultAccountTrueAndStatus(HOST_ID, HostPayoutAccountStatus.VERIFIED))
                 .thenReturn(Optional.empty());

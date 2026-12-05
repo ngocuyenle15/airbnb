@@ -205,6 +205,7 @@ public interface ListingRepository extends JpaRepository<Listing, UUID>, JpaSpec
                 ranked.listing_id AS listingId,
                 ranked.title AS title,
                 ranked.city AS city,
+                ranked.state AS state,
                 ranked.country AS country,
                 ranked.cover_image_url AS coverImageUrl,
                 ranked.base_price AS basePrice,
@@ -217,6 +218,7 @@ public interface ListingRepository extends JpaRepository<Listing, UUID>, JpaSpec
                     l.listing_id,
                     l.title,
                     BTRIM(l.city) AS city,
+                    BTRIM(l.state) AS state,
                     BTRIM(l.country) AS country,
                     (
                         SELECT p.photo_url
@@ -287,12 +289,12 @@ public interface ListingRepository extends JpaRepository<Listing, UUID>, JpaSpec
         @Param("status") ListingStatus status
     );
 
-    // Tim theo coordinates (trong ban kinh)
+    // Tim theo coordinates (trong ban kinh) — clamp acos input to [-1, 1] against IEEE-754 rounding errors
     @EntityGraph(attributePaths = {"photos", "pricing", "houseRules"})
     @Query("SELECT l FROM Listing l WHERE l.status = :status AND " +
-           "(6371 * acos(cos(radians(:latitude)) * cos(radians(l.latitude)) * " +
+           "(6371 * acos(LEAST(1.0, GREATEST(-1.0, cos(radians(:latitude)) * cos(radians(l.latitude)) * " +
            "cos(radians(l.longitude) - radians(:longitude)) + " +
-           "sin(radians(:latitude)) * sin(radians(l.latitude)))) <= :radius")
+           "sin(radians(:latitude)) * sin(radians(l.latitude)))))) <= :radius")
     List<Listing> findByLocationWithinRadius(
         @Param("latitude") BigDecimal latitude,
         @Param("longitude") BigDecimal longitude,

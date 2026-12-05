@@ -52,10 +52,10 @@ public class Payout {
     @Column(name = "settlement_note", columnDefinition = "TEXT")
     private String settlementNote;
 
-    @Column(nullable = false, precision = 10, scale = 2)
+    @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal platformFee;
 
-    @Column(nullable = false, precision = 10, scale = 2)
+    @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal hostEarnings;
 
     @Column(length = 3, nullable = false)

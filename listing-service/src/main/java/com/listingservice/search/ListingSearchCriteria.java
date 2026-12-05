@@ -6,6 +6,7 @@ import com.listingservice.dto.request.ListingFilterRequest;
 
 import java.math.BigDecimal;
 import java.text.Normalizer;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -29,6 +30,10 @@ public record ListingSearchCriteria(
         List<PropertyType> propertyTypes,
         List<RoomType> roomTypes,
         Boolean instantBook,
+        Boolean petsAllowed,
+        String cancellationPolicyCode,
+        LocalDate checkIn,
+        LocalDate checkOut,
         Double latitude,
         Double longitude,
         Double radiusKm,
@@ -55,6 +60,10 @@ public record ListingSearchCriteria(
                 nonNullValues(source.getPropertyTypes()),
                 nonNullValues(source.getRoomTypes()),
                 source.getInstantBook(),
+                source.getPetsAllowed(),
+                normalizeText(source.getCancellationPolicyCode()),
+                source.getCheckIn(),
+                source.getCheckOut(),
                 hasCoordinates ? source.getLatitude().doubleValue() : null,
                 hasCoordinates ? source.getLongitude().doubleValue() : null,
                 hasCoordinates ? source.getRadiusKm() : null,

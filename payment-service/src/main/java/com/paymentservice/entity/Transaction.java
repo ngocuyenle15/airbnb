@@ -40,7 +40,7 @@ public class Transaction {
     @Column(nullable = false, length = 50)
     private String transactionType; // PAYMENT, REFUND, PAYOUT
 
-    @Column(nullable = false, precision = 10, scale = 2)
+    @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal amount;
 
     @Column(length = 3, nullable = false)

@@ -35,6 +35,24 @@ public class HostPayoutAccountController {
                 .success(true).data(service.listMine(jwt.getSubject())).build());
     }
 
+    @PutMapping("/{accountId}/default")
+    public ResponseEntity<ApiResponse<HostPayoutAccountResponse>> setDefault(
+            @PathVariable UUID accountId,
+            @AuthenticationPrincipal Jwt jwt) {
+        return ResponseEntity.ok(ApiResponse.<HostPayoutAccountResponse>builder()
+                .success(true).message("Default payout account updated")
+                .data(service.setDefault(jwt.getSubject(), accountId)).build());
+    }
+
+    @DeleteMapping("/{accountId}")
+    public ResponseEntity<ApiResponse<HostPayoutAccountResponse>> deactivate(
+            @PathVariable UUID accountId,
+            @AuthenticationPrincipal Jwt jwt) {
+        return ResponseEntity.ok(ApiResponse.<HostPayoutAccountResponse>builder()
+                .success(true).message("Payout account deactivated")
+                .data(service.deactivate(jwt.getSubject(), accountId)).build());
+    }
+
     @GetMapping("/{hostId}/default")
     public ResponseEntity<ApiResponse<HostPayoutAccountResponse>> defaultAccount(
             @PathVariable UUID hostId, @AuthenticationPrincipal Jwt jwt) {
@@ -81,7 +99,8 @@ public class HostPayoutAccountController {
     }
 
     static void requireAdmin(Jwt jwt) {
-        if (!realmRoles(jwt).contains("ADMIN")) {
+        java.util.Collection<?> roles = realmRoles(jwt);
+        if (!roles.contains("ADMIN") && !roles.contains("ROLE_ADMIN")) {
             throw new org.springframework.security.access.AccessDeniedException("Admin access required");
         }
     }

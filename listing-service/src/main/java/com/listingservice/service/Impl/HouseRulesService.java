@@ -1,5 +1,6 @@
 package com.listingservice.service.Impl;
 
+import com.listingservice.constant.ListingStatus;
 import com.listingservice.dto.request.HouseRulesRequest;
 import com.listingservice.dto.response.HouseRulesResponse;
 import com.listingservice.entity.HouseRules;
@@ -73,6 +74,11 @@ public class HouseRulesService implements IHouseRulesService {
     public void deleteHouseRules(UUID listingId) {
         log.info("Deleting house rules for listing: {}", listingId);
         
+        Listing listing = listingRepository.findById(listingId)
+                .orElseThrow(() -> new AppException(ErrorCode.LISTING_NOT_FOUND));
+        if (listing.getStatus() == ListingStatus.ACTIVE) {
+            throw new AppException(ErrorCode.CANNOT_DELETE_REQUIRED_ACTIVE_LISTING_DATA);
+        }
         if (!houseRulesRepository.existsByListingListingId(listingId)) {
             throw new AppException(ErrorCode.HOUSE_RULES_NOT_FOUND);
         }

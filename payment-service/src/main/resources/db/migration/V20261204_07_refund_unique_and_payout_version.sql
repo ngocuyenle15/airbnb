@@ -17,6 +17,7 @@ BEGIN
         WHERE conname = 'uq_refunds_business_cause'
           AND conrelid = 'public.refunds'::regclass
     ) THEN
+        DROP INDEX IF EXISTS public.uq_refunds_business_cause;
         ALTER TABLE public.refunds
             ADD CONSTRAINT uq_refunds_business_cause UNIQUE (business_cause, business_cause_id);
     END IF;

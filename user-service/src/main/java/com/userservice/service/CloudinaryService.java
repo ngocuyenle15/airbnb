@@ -87,6 +87,27 @@ public class CloudinaryService {
         }
     }
 
+    public void deleteImage(String publicId) {
+        if (publicId == null || publicId.isBlank()) {
+            throw new IllegalArgumentException("publicId is required");
+        }
+        String normalized = publicId.trim();
+        boolean allowedPrefix = ALLOWED_UPLOAD_FOLDERS.stream()
+                .anyMatch(folder -> normalized.startsWith(folder + "/"));
+        if (!allowedPrefix || normalized.contains("..")) {
+            throw new IllegalArgumentException("Unsupported image publicId folder");
+        }
+        validateCloudinaryConfiguration();
+        try {
+            cloudinary.uploader().destroy(
+                    normalized,
+                    ObjectUtils.asMap("resource_type", "image", "invalidate", true)
+            );
+        } catch (IOException exception) {
+            throw new RuntimeException("Failed to delete image from Cloudinary", exception);
+        }
+    }
+
     static String resolveUploadFolder(String folder) {
         String requestedFolder = folder == null || folder.isBlank()
                 ? DEFAULT_UPLOAD_FOLDER

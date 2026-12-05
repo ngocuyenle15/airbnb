@@ -33,14 +33,14 @@ describe("parseSearchFilters", () => {
 describe("applySearchFilters", () => {
   it("keeps quick-chip filters and unrelated params when nothing changed", () => {
     const current = qs(
-      "city=Dalat&instantBook=true&amenities=Exercise%20equipment,Wifi&page=3",
+      "city=Dalat&instantBook=true&amenities=Exercise%20equipment,Wi-Fi&page=3",
     );
     const next = applySearchFilters(current, parseSearchFilters(current));
     expect(next.get("city")).toBe("Dalat");
     expect(next.get("instantBook")).toBe("true");
     expect(next.get("amenities")?.split(",").sort()).toEqual([
       "Exercise equipment",
-      "Wifi",
+      "Wi-Fi",
     ]);
     expect(next.get("page")).toBe("3");
   });

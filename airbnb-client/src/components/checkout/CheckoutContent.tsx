@@ -429,11 +429,12 @@ export default function CheckoutContent({
   const rawNights = countNights(currentIntent.checkin, currentIntent.checkout);
   // Never price a negative or NaN stay; submission is blocked by intentValid anyway.
   const nights = rawNights > 0 ? rawNights : 0;
-  const { basePrice, cleaningFee, serviceFeePercentage, currency } =
-    room.pricing;
+  const { basePrice, cleaningFee, currency } = room.pricing;
+  const serviceFeePercentage = room.pricing.serviceFeePercentage ?? 15;
   const fallbackSubtotal = basePrice * nights;
   const fallbackServiceFee = (fallbackSubtotal * serviceFeePercentage) / 100;
   const fallbackTotal = fallbackSubtotal + cleaningFee + fallbackServiceFee;
+  const [quoteError, setQuoteError] = useState<string | null>(null);
   const checkInTime = formatTimeRange(
     room.checkInStartTime ?? room.houseRules?.checkInFrom,
     room.checkInEndTime ?? room.houseRules?.checkInTo,
@@ -464,6 +465,7 @@ export default function CheckoutContent({
     }
 
     let cancelled = false;
+    setQuoteError(null);
     const loadQuote = async () => {
       try {
         const res = await listingAPI.getPriceQuote(
@@ -486,6 +488,9 @@ export default function CheckoutContent({
       } catch {
         if (!cancelled) {
           setPriceQuote(null);
+          setQuoteError(
+            "Không thể tải báo giá chi tiết từ hệ thống. Đang hiển thị giá ước tính.",
+          );
         }
       }
     };
@@ -811,9 +816,17 @@ export default function CheckoutContent({
                 Chi tiết giá
               </p>
 
+              {quoteError ? (
+                <p className="mb-3 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                  {quoteError}
+                </p>
+              ) : null}
+
               <div className="flex justify-between gap-5 py-1.5 text-[15px] text-zinc-600">
                 <span className="underline">
-                  {formatPrice(basePrice, currency)} × {nights} đêm
+                  {Math.abs(subtotal - fallbackSubtotal) > 0.5
+                    ? `${nights} đêm (bao gồm giá cuối tuần / tùy chỉnh)`
+                    : `${formatPrice(basePrice, currency)} × ${nights} đêm`}
                 </span>
                 <span>{formatPrice(subtotal, currency)}</span>
               </div>

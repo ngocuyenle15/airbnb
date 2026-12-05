@@ -2,10 +2,12 @@ package com.bookingservice.repository;
 
 import com.bookingservice.entity.RefundOutbox;
 import jakarta.persistence.LockModeType;
+import jakarta.persistence.QueryHint;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.QueryHints;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
@@ -14,8 +16,9 @@ import java.util.UUID;
 
 public interface RefundOutboxRepository extends JpaRepository<RefundOutbox, UUID> {
 
-    /** Rows are locked so two booking-service instances never send the same refund concurrently. */
+    /** Rows are locked with SKIP LOCKED so concurrent replicas work on disjoint rows. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = "-2"))
     @Query("""
             SELECT r FROM RefundOutbox r
             WHERE r.status = com.bookingservice.entity.RefundOutbox.Status.PENDING
@@ -25,4 +28,8 @@ public interface RefundOutboxRepository extends JpaRepository<RefundOutbox, UUID
     List<RefundOutbox> findDueForUpdate(@Param("now") LocalDateTime now, Pageable pageable);
 
     boolean existsByBusinessCauseAndBusinessCauseId(String businessCause, UUID businessCauseId);
+
+    List<RefundOutbox> findByBookingIdOrderByCreatedAtDesc(UUID bookingId);
+
+    List<RefundOutbox> findByStatusOrderByCreatedAtDesc(RefundOutbox.Status status);
 }

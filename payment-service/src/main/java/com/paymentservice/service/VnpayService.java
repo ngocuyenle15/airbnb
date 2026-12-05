@@ -3,6 +3,7 @@ package com.paymentservice.service;
 import com.paymentservice.config.VnpayConfig;
 import com.paymentservice.exception.BusinessException;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
@@ -11,10 +12,12 @@ import javax.crypto.spec.SecretKeySpec;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
@@ -24,6 +27,8 @@ public class VnpayService {
     private static final DateTimeFormatter VNPAY_TIME = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
     /** VNPAY interprets every vnp_*Date field as GMT+7 wall-clock time. */
     public static final ZoneId VNPAY_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+    private static final Duration HTTP_CONNECT_TIMEOUT = Duration.ofSeconds(5);
+    private static final Duration HTTP_READ_TIMEOUT = Duration.ofSeconds(15);
 
     private final VnpayConfig config;
     /**
@@ -33,11 +38,16 @@ public class VnpayService {
      * {@link #VNPAY_ZONE}, so a server running in UTC no longer sends dates that are 7 hours off (P-TZ).
      */
     private final Clock clock;
+    private final RestClient restClient;
 
     @Autowired
     public VnpayService(VnpayConfig config, Clock clock) {
         this.config = config;
         this.clock = clock;
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(HTTP_CONNECT_TIMEOUT);
+        factory.setReadTimeout(HTTP_READ_TIMEOUT);
+        this.restClient = RestClient.builder().requestFactory(factory).build();
     }
 
     public VnpayService(VnpayConfig config) {
@@ -46,10 +56,16 @@ public class VnpayService {
 
     public String createPaymentUrl(String transactionRef, long amount, String orderInfo,
                                    String ipAddress, LocalDateTime expiresAt) {
+        return createPaymentUrl(transactionRef, amount, orderInfo, ipAddress, expiresAt, LocalDateTime.now(clock));
+    }
+
+    public String createPaymentUrl(String transactionRef, long amount, String orderInfo,
+                                   String ipAddress, LocalDateTime expiresAt, LocalDateTime createdAt) {
         requireConfigured();
         if (amount < 5_000L) {
             throw BusinessException.unprocessable("VNPAY payment amount must be at least 5,000 VND");
         }
+        LocalDateTime effectiveCreatedAt = createdAt != null ? createdAt : LocalDateTime.now(clock);
         TreeMap<String, String> params = new TreeMap<>();
         params.put("vnp_Version", config.getVersion());
         params.put("vnp_Command", "pay");
@@ -62,7 +78,7 @@ public class VnpayService {
         params.put("vnp_Locale", "vn");
         params.put("vnp_ReturnUrl", config.getReturnUrl());
         params.put("vnp_IpAddr", normalizeIp(ipAddress));
-        params.put("vnp_CreateDate", vnpayNow());
+        params.put("vnp_CreateDate", toVnpayTime(effectiveCreatedAt));
         params.put("vnp_ExpireDate", toVnpayTime(expiresAt));
 
         String query = canonicalQuery(params);
@@ -70,8 +86,15 @@ public class VnpayService {
     }
 
     public boolean verify(Map<String, String> rawParams) {
+        if (rawParams == null) return false;
         String supplied = rawParams.get("vnp_SecureHash");
         if (supplied == null || supplied.isBlank()) return false;
+        String expectedTmnCode = config.getTmnCode();
+        String suppliedTmnCode = rawParams.get("vnp_TmnCode");
+        if (expectedTmnCode != null && !expectedTmnCode.isBlank()
+                && !expectedTmnCode.equals(suppliedTmnCode)) {
+            return false;
+        }
         TreeMap<String, String> signable = rawParams.entrySet().stream()
                 .filter(entry -> entry.getKey().startsWith("vnp_"))
                 .filter(entry -> !entry.getKey().equals("vnp_SecureHash"))
@@ -92,8 +115,10 @@ public class VnpayService {
                                              LocalDateTime originalTransactionDate,
                                              String createdBy, String ipAddress, String orderInfo) {
         requireConfigured();
-        return post(buildRefundBody(requestId, transactionType, transactionRef, amount,
+        Map<String, Object> response = post(buildRefundBody(requestId, transactionType, transactionRef, amount,
                 providerTransactionId, originalTransactionDate, createdBy, ipAddress, orderInfo));
+        verifyApiResponseIntegrity(response, "refund", transactionRef);
+        return response;
     }
 
     Map<String, Object> buildRefundBody(String requestId, String transactionType,
@@ -130,7 +155,9 @@ public class VnpayService {
                                                 LocalDateTime originalTransactionDate,
                                                 String ipAddress) {
         requireConfigured();
-        return post(buildQueryBody(requestId, transactionRef, originalTransactionDate, ipAddress));
+        Map<String, Object> response = post(buildQueryBody(requestId, transactionRef, originalTransactionDate, ipAddress));
+        verifyApiResponseIntegrity(response, "querydr", transactionRef);
+        return response;
     }
 
     Map<String, Object> buildQueryBody(String requestId, String transactionRef,
@@ -155,10 +182,83 @@ public class VnpayService {
     }
 
     private Map<String, Object> post(Map<String, Object> body) {
-        Map<?, ?> response = RestClient.create(config.getApiUrl()).post().body(body).retrieve().body(Map.class);
-        if (response == null) return Map.of();
-        return response.entrySet().stream().collect(Collectors.toMap(
-                entry -> String.valueOf(entry.getKey()), Map.Entry::getValue));
+        Map<?, ?> response = restClient.post().uri(config.getApiUrl()).body(body).retrieve().body(Map.class);
+        return toNullSafeMap(response);
+    }
+
+    static Map<String, Object> toNullSafeMap(Map<?, ?> response) {
+        if (response == null || response.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, Object> result = new LinkedHashMap<>(response.size());
+        for (Map.Entry<?, ?> entry : response.entrySet()) {
+            if (entry.getKey() != null) {
+                result.put(String.valueOf(entry.getKey()), entry.getValue());
+            }
+        }
+        return result;
+    }
+
+    void verifyApiResponseIntegrity(Map<String, Object> response, String command, String expectedTxnRef) {
+        if (response == null || response.isEmpty()) {
+            return;
+        }
+        Object tmnCode = response.get("vnp_TmnCode");
+        if (tmnCode != null && config.getTmnCode() != null && !config.getTmnCode().isBlank()
+                && !config.getTmnCode().equals(String.valueOf(tmnCode))) {
+            throw BusinessException.downstream("VNPAY " + command + " response TmnCode mismatch");
+        }
+        Object txnRef = response.get("vnp_TxnRef");
+        if (txnRef != null && expectedTxnRef != null && !expectedTxnRef.isBlank()
+                && !expectedTxnRef.equals(String.valueOf(txnRef))) {
+            throw BusinessException.downstream("VNPAY " + command + " response TxnRef mismatch");
+        }
+        Object suppliedHash = response.get("vnp_SecureHash");
+        if (suppliedHash != null && !String.valueOf(suppliedHash).isBlank()) {
+            String data = buildResponseSignData(response, command);
+            if (!constantTimeEquals(String.valueOf(suppliedHash), hmacSha512(data))) {
+                throw BusinessException.downstream("VNPAY " + command + " response signature verification failed");
+            }
+        }
+    }
+
+    private String buildResponseSignData(Map<String, Object> r, String command) {
+        if ("refund".equals(command)) {
+            return String.join("|",
+                    str(r.get("vnp_ResponseId")),
+                    str(r.get("vnp_Command")),
+                    str(r.get("vnp_ResponseCode")),
+                    str(r.get("vnp_Message")),
+                    str(r.get("vnp_TmnCode")),
+                    str(r.get("vnp_TxnRef")),
+                    str(r.get("vnp_Amount")),
+                    str(r.get("vnp_BankCode")),
+                    str(r.get("vnp_PayDate")),
+                    str(r.get("vnp_TransactionNo")),
+                    str(r.get("vnp_TransactionType")),
+                    str(r.get("vnp_TransactionStatus")),
+                    str(r.get("vnp_OrderInfo")));
+        }
+        return String.join("|",
+                str(r.get("vnp_ResponseId")),
+                str(r.get("vnp_Command")),
+                str(r.get("vnp_ResponseCode")),
+                str(r.get("vnp_Message")),
+                str(r.get("vnp_TmnCode")),
+                str(r.get("vnp_TxnRef")),
+                str(r.get("vnp_Amount")),
+                str(r.get("vnp_BankCode")),
+                str(r.get("vnp_PayDate")),
+                str(r.get("vnp_TransactionNo")),
+                str(r.get("vnp_TransactionType")),
+                str(r.get("vnp_TransactionStatus")),
+                str(r.get("vnp_OrderInfo")),
+                str(r.get("vnp_PromotionCode")),
+                str(r.get("vnp_PromotionAmount")));
+    }
+
+    private static String str(Object value) {
+        return value == null ? "" : String.valueOf(value);
     }
 
     /** Current instant formatted as VNPAY (GMT+7) wall-clock time. */

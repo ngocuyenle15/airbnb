@@ -1,5 +1,6 @@
 package com.listingservice.service.Impl;
 
+import com.listingservice.constant.ListingStatus;
 import com.listingservice.dto.request.ListingPricingRequest;
 import com.listingservice.dto.response.ListingPricingResponse;
 import com.listingservice.entity.Listing;
@@ -69,6 +70,11 @@ public class ListingPricingService implements IListingPricingService {
     public void deletePricing(UUID listingId) {
         log.info("Deleting pricing for listing: {}", listingId);
         
+        Listing listing = listingRepository.findById(listingId)
+                .orElseThrow(() -> new AppException(ErrorCode.LISTING_NOT_FOUND));
+        if (listing.getStatus() == ListingStatus.ACTIVE) {
+            throw new AppException(ErrorCode.CANNOT_DELETE_REQUIRED_ACTIVE_LISTING_DATA);
+        }
         if (!listingPricingRepository.existsByListingListingId(listingId)) {
             throw new AppException(ErrorCode.PRICING_NOT_FOUND);
         }

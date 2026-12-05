@@ -14,6 +14,7 @@ interface ListingWishlistEntry {
 
 type WishlistItemsByCategory = Record<string, WishlistItemResponse[]>;
 type WishlistMapByListingId = Record<string, ListingWishlistEntry>;
+type WishlistEntriesByListingId = Record<string, ListingWishlistEntry[]>;
 export type RemoveFromCategoryResult = "removed" | "failed" | "busy";
 
 const DEFAULT_COLLECTION_PAYLOAD: CreateWishlistCategoryRequest = {
@@ -45,6 +46,20 @@ const buildListingMap = (
   return listingMap;
 };
 
+const buildListingEntriesMap = (
+  items: WishlistItemsByCategory,
+): WishlistEntriesByListingId => {
+  const entriesMap: WishlistEntriesByListingId = {};
+  Object.entries(items).forEach(([categoryId, categoryItems]) => {
+    categoryItems.forEach((item) => {
+      const list = entriesMap[item.listingId] ?? [];
+      list.push({ itemId: item.itemId, categoryId });
+      entriesMap[item.listingId] = list;
+    });
+  });
+  return entriesMap;
+};
+
 const findTargetCollection = (collections: WishlistCategoryResponse[]) => {
   return collections[0] ?? null;
 };
@@ -53,6 +68,7 @@ interface WishlistState {
   collections: WishlistCategoryResponse[];
   items: WishlistItemsByCategory;
   listingMap: WishlistMapByListingId;
+  listingEntriesMap: WishlistEntriesByListingId;
   pendingByListingId: Record<string, boolean>;
 
   loading: boolean;
@@ -91,6 +107,7 @@ const initialWishlistState = {
   collections: [],
   items: {},
   listingMap: {},
+  listingEntriesMap: {},
   pendingByListingId: {},
   loading: false,
   error: null,
@@ -158,6 +175,8 @@ export const useWishlistStore = create<WishlistState>((rawSet, get) => {
           ),
           items: nextItems,
           listingMap: buildListingMap(nextItems),
+          listingEntriesMap: buildListingEntriesMap(nextItems),
+          error: null,
         });
       } catch (error) {
         set({ error: toErrorMessage(error) });
@@ -177,6 +196,7 @@ export const useWishlistStore = create<WishlistState>((rawSet, get) => {
         set({
           items: nextItems,
           listingMap: buildListingMap(nextItems),
+          listingEntriesMap: buildListingEntriesMap(nextItems),
         });
       } catch (error) {
         set({ error: toErrorMessage(error) });
@@ -186,7 +206,7 @@ export const useWishlistStore = create<WishlistState>((rawSet, get) => {
     },
 
     addItem: async (token, categoryId, payload) => {
-      const { set } = guard();
+      const { set, isCurrent } = guard();
       try {
         const res = await wishlistAPI.addItem(token, categoryId, payload);
 
@@ -205,7 +225,17 @@ export const useWishlistStore = create<WishlistState>((rawSet, get) => {
           ),
           items: nextItems,
           listingMap: buildListingMap(nextItems),
+          listingEntriesMap: buildListingEntriesMap(nextItems),
+          error: null,
         });
+
+        if (isCurrent()) {
+          void activityAPI
+            .recordActivity(payload.listingId, { eventType: "WISHLIST" })
+            .catch(() => {
+              // tracking is best effort; never surface it as an unhandled rejection
+            });
+        }
       } catch (error) {
         set({ error: toErrorMessage(error) });
         throw error;
@@ -235,6 +265,7 @@ export const useWishlistStore = create<WishlistState>((rawSet, get) => {
           ),
           items: nextItems,
           listingMap: buildListingMap(nextItems),
+          listingEntriesMap: buildListingEntriesMap(nextItems),
         });
       } catch (error) {
         set({ error: toErrorMessage(error) });
@@ -279,6 +310,7 @@ export const useWishlistStore = create<WishlistState>((rawSet, get) => {
           collections,
           items: nextItems,
           listingMap: buildListingMap(nextItems),
+          listingEntriesMap: buildListingEntriesMap(nextItems),
           error:
             failedCount > 0
               ? `${failedCount} wishlist collection${failedCount === 1 ? "" : "s"} could not be refreshed.`
@@ -333,13 +365,6 @@ export const useWishlistStore = create<WishlistState>((rawSet, get) => {
         }
 
         await get().addItem(token, targetCollection.categoryId, { listingId });
-        if (isCurrent()) {
-          void activityAPI
-            .recordActivity(listingId, { eventType: "WISHLIST" })
-            .catch(() => {
-              // tracking is best effort; never surface it as an unhandled rejection
-            });
-        }
         return Boolean(get().listingMap[listingId]);
       } catch (error) {
         set({ error: toErrorMessage(error) });

@@ -144,13 +144,13 @@ class LatePaymentTest {
                 .thenReturn(ApiResponse.<HostPayoutAccountResponse>builder().data(account).build());
         when(bookingClient.getBooking("Bearer service", bookingId))
                 .thenReturn(BookingResponse.builder().checkInDate(LocalDate.now().plusDays(3)).build());
-        when(vnpayService.createPaymentUrl(anyString(), eq(500_000L), anyString(), anyString(), any()))
+        when(vnpayService.createPaymentUrl(anyString(), eq(500_000L), anyString(), anyString(), any(), any()))
                 .thenReturn("https://pay");
 
         var response = service.checkout(new CheckoutRequest(), null);
 
         ArgumentCaptor<LocalDateTime> linkExpiry = ArgumentCaptor.forClass(LocalDateTime.class);
-        verify(vnpayService).createPaymentUrl(anyString(), eq(500_000L), anyString(), anyString(), linkExpiry.capture());
+        verify(vnpayService).createPaymentUrl(anyString(), eq(500_000L), anyString(), anyString(), linkExpiry.capture(), any());
         assertThat(linkExpiry.getValue()).isEqualTo(hold.minusMinutes(3));
         assertThat(response.getExpiresAt()).isEqualTo(linkExpiry.getValue());
     }
@@ -186,7 +186,7 @@ class LatePaymentTest {
                 .isInstanceOf(BusinessException.class)
                 .satisfies(e -> assertThat(((BusinessException) e).getStatus().value()).isEqualTo(409));
         assertHoldReleased();
-        verify(vnpayService, never()).createPaymentUrl(anyString(), any(Long.class), anyString(), anyString(), any());
+        verify(vnpayService, never()).createPaymentUrl(anyString(), any(Long.class), anyString(), anyString(), any(), any());
     }
 
     @Test
@@ -196,7 +196,7 @@ class LatePaymentTest {
         account.setId(UUID.randomUUID());
         when(userClient.getDefaultPayoutAccount("Bearer service", hostId))
                 .thenReturn(ApiResponse.<HostPayoutAccountResponse>builder().data(account).build());
-        when(vnpayService.createPaymentUrl(anyString(), eq(500_000L), anyString(), anyString(), any()))
+        when(vnpayService.createPaymentUrl(anyString(), eq(500_000L), anyString(), anyString(), any(), any()))
                 .thenThrow(new IllegalStateException("signing failed"));
 
         assertThatThrownBy(() -> service.checkout(new CheckoutRequest(), null)).isInstanceOf(IllegalStateException.class);

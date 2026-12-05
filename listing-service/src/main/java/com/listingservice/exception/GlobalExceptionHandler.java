@@ -1,10 +1,13 @@
 package com.listingservice.exception;
 
 import com.listingservice.dto.response.ApiResponse;
+import jakarta.persistence.OptimisticLockException;
 import jakarta.validation.ConstraintViolation;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.http.ResponseEntity;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -64,34 +67,48 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(value = MethodArgumentNotValidException.class)
     ResponseEntity<ApiResponse<Object>> handlingValidation(MethodArgumentNotValidException exception) {
-        String enumKey = Objects.requireNonNull(exception.getFieldError()).getDefaultMessage();
+        var allErrors = exception.getBindingResult().getAllErrors();
+        String enumKey = allErrors.isEmpty() ? null : allErrors.getFirst().getDefaultMessage();
 
         ErrorCode errorCode = ErrorCode.INVALID_KEY;
         Map<String, Object> attributes = null;
-        try {
-            errorCode = ErrorCode.valueOf(enumKey);
-
-            var constraintViolation =
-                    exception.getBindingResult().getAllErrors().getFirst().unwrap(ConstraintViolation.class);
-
-            attributes = constraintViolation.getConstraintDescriptor().getAttributes();
-
-            log.info("Attributes: {}", attributes);
-
-        } catch (IllegalArgumentException e) {
-            log.error("Invalid error code: {}", enumKey);
+        if (enumKey != null) {
+            try {
+                errorCode = ErrorCode.valueOf(enumKey);
+                var constraintViolation = allErrors.getFirst().unwrap(ConstraintViolation.class);
+                attributes = constraintViolation.getConstraintDescriptor().getAttributes();
+            } catch (IllegalArgumentException e) {
+                log.warn("Unmapped validation error key: {}", enumKey);
+            }
         }
 
         ApiResponse<Object> apiResponse = new ApiResponse<>();
-
         apiResponse.setSuccess(false);
         apiResponse.setCode(errorCode.getCode());
         apiResponse.setMessage(
                 Objects.nonNull(attributes)
                         ? mapAttribute(errorCode.getMessage(), attributes)
-                        : errorCode.getMessage());
+                        : (errorCode == ErrorCode.INVALID_KEY && enumKey != null && !enumKey.isBlank()
+                                ? enumKey
+                                : errorCode.getMessage()));
 
         return ResponseEntity.badRequest().body(apiResponse);
+    }
+
+    @ExceptionHandler({
+            DataIntegrityViolationException.class,
+            ObjectOptimisticLockingFailureException.class,
+            OptimisticLockException.class
+    })
+    ResponseEntity<ApiResponse<Object>> handlingDataConflict(Exception exception) {
+        log.warn("Data conflict: {}", exception.getMessage());
+        ErrorCode errorCode = ErrorCode.DATA_CONFLICT;
+        return ResponseEntity.status(errorCode.getStatusCode())
+                .body(ApiResponse.builder()
+                        .success(false)
+                        .code(errorCode.getCode())
+                        .message(errorCode.getMessage())
+                        .build());
     }
 
     @ExceptionHandler({

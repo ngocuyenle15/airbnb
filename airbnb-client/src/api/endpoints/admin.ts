@@ -14,8 +14,6 @@ const prefix = process.env.NEXT_PUBLIC_PREFIX as string;
 
 export type RefundStatus = "PENDING" | "PROCESSING" | "COMPLETED" | "FAILED";
 export type RefundBusinessCause =
-  | "GUEST_CANCELLATION"
-  | "HOST_CANCELLATION"
   | "CANCELLATION_QUOTE"
   | "ADMIN_FORCE_CANCELLATION"
   | "COMPLAINT_DECISION";
@@ -139,6 +137,9 @@ export interface HostPenaltyRecord {
   reasonCode?: string | null;
   points: number;
   status: HostPenaltyStatus;
+  listingSuspensionTriggered?: boolean | null;
+  hostAdminReviewTriggered?: boolean | null;
+  listingSuspendedUntil?: string | null;
   createdAt: string;
   waivedAt?: string | null;
   waiverReason?: string | null;
@@ -261,7 +262,7 @@ export interface AdminHostPayable {
   bookingId: string;
   paymentId: string;
   hostId: string;
-  payoutAccountId: string;
+  payoutAccountId?: string | null;
   status: string;
   hostAmount: number;
   platformFee: number;
@@ -356,6 +357,33 @@ export async function listAdminRefunds(
   );
 }
 
+export async function retryAdminRefund(
+  token: string | null,
+  refundId: string,
+): Promise<ApiResponse<unknown>> {
+  return unwrap(
+    await apiClient.post(
+      `${prefix}/payments/admin/refunds/${encodeURIComponent(refundId)}/retry`,
+      {},
+      authConfig(token),
+    ),
+  );
+}
+
+export async function markAdminRefundCompleted(
+  token: string | null,
+  refundId: string,
+  data: { externalReference: string; note?: string },
+): Promise<ApiResponse<unknown>> {
+  return unwrap(
+    await apiClient.post(
+      `${prefix}/payments/admin/refunds/${encodeURIComponent(refundId)}/mark-completed`,
+      data,
+      authConfig(token),
+    ),
+  );
+}
+
 export async function getAdminPaymentOverview(
   token: string | null,
 ): Promise<ApiResponse<AdminPaymentOverview>> {
@@ -394,6 +422,20 @@ export async function markAdminHostPayableSettled(
   return unwrap(
     await apiClient.post(
       `${prefix}/payments/admin/host-payables/${encodeURIComponent(payoutId)}/mark-settled`,
+      data,
+      authConfig(token),
+    ),
+  );
+}
+
+export async function resolveAdminHostPayableAdjustment(
+  token: string | null,
+  payoutId: string,
+  data: { note: string },
+): Promise<ApiResponse<AdminHostPayable>> {
+  return unwrap(
+    await apiClient.post(
+      `${prefix}/payments/admin/host-payables/${encodeURIComponent(payoutId)}/resolve-adjustment`,
       data,
       authConfig(token),
     ),
@@ -571,6 +613,61 @@ export async function unsuspendAdminListing(
     await apiClient.post(
       `${prefix}/bookings/admin/listings/${encodeURIComponent(listingId)}/unsuspend`,
       { reason },
+      authConfig(token),
+    ),
+  );
+}
+
+export type HostPayoutAccountStatus =
+  | "PENDING_VERIFICATION"
+  | "VERIFIED"
+  | "REJECTED"
+  | "INACTIVE";
+
+export interface AdminHostPayoutAccount {
+  id: string;
+  hostId: string;
+  bankCode: string;
+  bankName: string;
+  accountNumberMasked: string;
+  accountHolderName: string;
+  isDefault: boolean;
+  status: HostPayoutAccountStatus;
+}
+
+export async function listAdminHostPayoutAccounts(
+  token: string | null,
+  status: HostPayoutAccountStatus = "PENDING_VERIFICATION",
+): Promise<ApiResponse<AdminHostPayoutAccount[]>> {
+  return unwrap(
+    await apiClient.get(`${prefix}/users/host-payout-accounts/admin`, {
+      ...authConfig(token),
+      params: { status },
+    }),
+  );
+}
+
+export async function verifyAdminHostPayoutAccount(
+  token: string | null,
+  accountId: string,
+): Promise<ApiResponse<AdminHostPayoutAccount>> {
+  return unwrap(
+    await apiClient.put(
+      `${prefix}/users/host-payout-accounts/admin/${encodeURIComponent(accountId)}/verify`,
+      {},
+      authConfig(token),
+    ),
+  );
+}
+
+export async function rejectAdminHostPayoutAccount(
+  token: string | null,
+  accountId: string,
+): Promise<ApiResponse<AdminHostPayoutAccount>> {
+  return unwrap(
+    await apiClient.put(
+      `${prefix}/users/host-payout-accounts/admin/${encodeURIComponent(accountId)}/reject`,
+      {},
       authConfig(token),
     ),
   );

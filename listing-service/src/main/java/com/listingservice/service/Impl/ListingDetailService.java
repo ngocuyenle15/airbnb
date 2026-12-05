@@ -44,6 +44,7 @@ public class ListingDetailService implements IListingDetailService {
   private final AvailabilityClient availabilityClient;
   private final RatingClient ratingClient;
   private final CustomPricingRepository customPricingRepository;
+  private final com.listingservice.repository.AvailabilityCalendarRepository availabilityCalendarRepository;
 
   @Override
   @Transactional(readOnly = true)
@@ -54,7 +55,10 @@ public class ListingDetailService implements IListingDetailService {
       throw new AppException(ErrorCode.LISTING_UNAVAILABLE);
     }
     if (checkIn == null || checkOut == null || !checkOut.isAfter(checkIn)) {
-      throw new AppException(ErrorCode.INVALID_LISTING_STATUS);
+      throw new AppException(ErrorCode.INVALID_DATE_RANGE);
+    }
+    if (checkIn.isBefore(LocalDate.now())) {
+      throw new AppException(ErrorCode.PAST_DATE_NOT_ALLOWED);
     }
     List<CustomPricing> customPrices = customPricingRepository
         .findByListingListingIdAndDateBetween(listingId, checkIn, checkOut.minusDays(1));
@@ -97,7 +101,9 @@ public class ListingDetailService implements IListingDetailService {
     validateStayRequest(listing, checkIn, checkOut, adults, children, infants, pets);
 
     int nights = (int) ChronoUnit.DAYS.between(checkIn, checkOut);
-    boolean available = availabilityClient.isAvailable(listingId, checkIn, checkOut);
+    boolean hostBlocked = availabilityCalendarRepository != null
+        && availabilityCalendarRepository.hasBlockedDateInRange(listingId, checkIn, checkOut.minusDays(1));
+    boolean available = !hostBlocked && availabilityClient.isAvailable(listingId, checkIn, checkOut);
 
     ListingPricing pricing = listing.getPricing();
     BigDecimal nightlyPrice = pricing != null && pricing.getBasePrice() != null

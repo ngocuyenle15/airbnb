@@ -95,7 +95,7 @@ class BookingAccessInfoTest {
     void confirmedBookingDetailIncludesListingAccessInfoAndGuideSteps() {
         Booking booking = bookingWithStatus(BookingStatus.CONFIRMED);
         when(bookingRepository.findById(booking.getBookingId())).thenReturn(Optional.of(booking));
-        when(listingClient.getListingById("Bearer guest-token", LISTING_ID))
+        when(listingClient.getListingById("Bearer booking-service-token", LISTING_ID))
                 .thenReturn(ApiResponse.<ListingResponse>builder().data(listing()).build());
 
         ListingAccessInfoResponse accessInfo = ListingAccessInfoResponse.builder()
@@ -131,7 +131,7 @@ class BookingAccessInfoTest {
     void pendingPaymentBookingDoesNotFetchOrExposeAccessInfo() {
         Booking booking = bookingWithStatus(BookingStatus.PENDING_PAYMENT);
         when(bookingRepository.findById(booking.getBookingId())).thenReturn(Optional.of(booking));
-        when(listingClient.getListingById("Bearer guest-token", LISTING_ID))
+        when(listingClient.getListingById("Bearer booking-service-token", LISTING_ID))
                 .thenReturn(ApiResponse.<ListingResponse>builder().data(listing()).build());
 
         BookingDetailResponse detail = bookingService.getMyBookingDetail(booking.getBookingId());
@@ -140,6 +140,23 @@ class BookingAccessInfoTest {
         assertThat(detail.getAccessInfo().getWifiPassword()).isNull();
         assertThat(detail.getAccessInfo().getEntryCode()).isNull();
         assertThat(detail.getAccessInfo().getCheckInGuide()).hasSize(2);
+        assertThat(detail.getListing().getAddress()).isNull();
+        assertThat(detail.getAccessInfo().getCheckInGuide().get(1).getDescription()).doesNotContain("123 Nguyen Hue");
+        verify(listingClient, never()).getAccessInfoByListing(any(), any());
+    }
+
+    @Test
+    void completedBookingHidesAccessInfoAfterStayCompletes() {
+        Booking booking = bookingWithStatus(BookingStatus.COMPLETED);
+        booking.setCompletedAt(java.time.LocalDateTime.now().minusDays(1));
+        when(bookingRepository.findById(booking.getBookingId())).thenReturn(Optional.of(booking));
+        when(listingClient.getListingById("Bearer booking-service-token", LISTING_ID))
+                .thenReturn(ApiResponse.<ListingResponse>builder().data(listing()).build());
+
+        BookingDetailResponse detail = bookingService.getMyBookingDetail(booking.getBookingId());
+
+        assertThat(detail.getAccessInfo().getWifiPassword()).isNull();
+        assertThat(detail.getAccessInfo().getEntryCode()).isNull();
         verify(listingClient, never()).getAccessInfoByListing(any(), any());
     }
 
@@ -147,7 +164,7 @@ class BookingAccessInfoTest {
     void fallsBackGracefullyWhenListingHasNoAccessInfoConfigured() {
         Booking booking = bookingWithStatus(BookingStatus.CONFIRMED);
         when(bookingRepository.findById(booking.getBookingId())).thenReturn(Optional.of(booking));
-        when(listingClient.getListingById("Bearer guest-token", LISTING_ID))
+        when(listingClient.getListingById("Bearer booking-service-token", LISTING_ID))
                 .thenReturn(ApiResponse.<ListingResponse>builder().data(listing()).build());
         when(listingClient.getAccessInfoByListing("Bearer booking-service-token", LISTING_ID))
                 .thenThrow(new RuntimeException("404 Not Found"));

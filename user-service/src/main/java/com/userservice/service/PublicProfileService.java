@@ -44,7 +44,7 @@ public class PublicProfileService {
   }
 
   private static final int REVIEWS_PAGE_SIZE = 6;
-  private static final int LISTINGS_PAGE_SIZE = 20;
+  private static final int LISTINGS_PAGE_SIZE = 8;
   private static final int LISTINGS_DISPLAY_LIMIT = 8;
 
   public Optional<PublicHostResponseDTO> getByKeycloakUserId(String keycloakUserId) {
@@ -77,11 +77,11 @@ public class PublicProfileService {
     return new PublicHostResponseDTO(
         u.getUserId(),
         u.getKeycloakUserId(),
-        u.getFullName(),
+        u.getFullName().trim(),
         u.getAvatarUrl(),
         u.getHostProfile() != null ? u.getHostProfile().getIsSuperhost() : false,
         u.getHostProfile() != null && Boolean.TRUE.equals(u.getHostProfile().getGovernmentIdVerified()),
-        u.getCreatedAt().atZone(ZoneId.systemDefault()).toInstant()
+        u.getCreatedAt() != null ? u.getCreatedAt().atZone(ZoneId.systemDefault()).toInstant() : null
     );
   }
 
@@ -331,7 +331,20 @@ public class PublicProfileService {
     }
 
     try {
-      Map<String, Object> response = listingServiceClient.getListingsByHost(hostId);
+      List<UUID> uuids = listingIds.stream()
+          .map(id -> {
+            try {
+              return UUID.fromString(id);
+            } catch (IllegalArgumentException ex) {
+              return null;
+            }
+          })
+          .filter(java.util.Objects::nonNull)
+          .distinct()
+          .toList();
+      Map<String, Object> response = !uuids.isEmpty()
+          ? listingServiceClient.getListingsByIds(Map.of("listingIds", uuids))
+          : listingServiceClient.getListingsByHost(hostId);
       List<Map<String, Object>> items = extractItems(response.getOrDefault("data", response.get("content")));
       for (Map<String, Object> item : items) {
         String listingId = stringValue(

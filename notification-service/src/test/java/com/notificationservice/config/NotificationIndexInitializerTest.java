@@ -44,7 +44,9 @@ class NotificationIndexInitializerTest {
         Map<String, Document> indexes = indexesByName();
 
         assertThat(indexes).containsOnlyKeys(
-                NotificationDocument.USER_CREATED_INDEX, NotificationDocument.USER_READ_CREATED_INDEX);
+                NotificationDocument.USER_CREATED_INDEX,
+                NotificationDocument.USER_READ_CREATED_INDEX,
+                NotificationDocument.EVENT_ID_INDEX);
         assertThat(List.copyOf(indexes.get(NotificationDocument.USER_CREATED_INDEX).entrySet()))
                 .extracting(Map.Entry::getKey, Map.Entry::getValue)
                 .containsExactly(
@@ -69,11 +71,13 @@ class NotificationIndexInitializerTest {
         new NotificationIndexInitializer(template).ensureIndexes();
 
         ArgumentCaptor<IndexDefinition> created = ArgumentCaptor.forClass(IndexDefinition.class);
-        verify(indexOps, times(2)).createIndex(created.capture());
+        verify(indexOps, times(3)).createIndex(created.capture());
         assertThat(created.getAllValues())
                 .extracting(def -> def.getIndexOptions().getString("name"))
                 .containsExactlyInAnyOrder(
-                        NotificationDocument.USER_CREATED_INDEX, NotificationDocument.USER_READ_CREATED_INDEX);
+                        NotificationDocument.USER_CREATED_INDEX,
+                        NotificationDocument.USER_READ_CREATED_INDEX,
+                        NotificationDocument.EVENT_ID_INDEX);
     }
 
     @Test

@@ -23,6 +23,12 @@ import java.util.List;
 @EnableWebFluxSecurity
 public class SecurityConfig {
 
+    private final GatewayAuthenticationHandlers authenticationHandlers;
+
+    public SecurityConfig(GatewayAuthenticationHandlers authenticationHandlers) {
+        this.authenticationHandlers = authenticationHandlers;
+    }
+
     @Value("${app.api-prefix}")
     String prefix;
 
@@ -40,8 +46,19 @@ public class SecurityConfig {
                 .securityMatcher(protectedOverrideEndpoints(prefix))
                 .csrf(ServerHttpSecurity.CsrfSpec::disable)
                 .cors(Customizer.withDefaults())
-                .authorizeExchange(ex -> ex.anyExchange().authenticated())
-                .oauth2ResourceServer(oauth -> oauth.jwt(Customizer.withDefaults()))
+                .exceptionHandling(ex -> ex
+                        .authenticationEntryPoint(authenticationHandlers)
+                        .accessDeniedHandler(authenticationHandlers)
+                )
+                .authorizeExchange(ex -> ex
+                        .pathMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                        .anyExchange().authenticated()
+                )
+                .oauth2ResourceServer(oauth -> oauth
+                        .authenticationEntryPoint(authenticationHandlers)
+                        .accessDeniedHandler(authenticationHandlers)
+                        .jwt(Customizer.withDefaults())
+                )
                 .build();
     }
 
@@ -52,6 +69,7 @@ public class SecurityConfig {
                         prefix + "/listings/admin/**"
                 ),
                 ServerWebExchangeMatchers.pathMatchers(HttpMethod.GET,
+                        prefix + "/listings/*/access-info",
                         prefix + "/ratings/bookings/**"
                 )
         );
@@ -114,12 +132,18 @@ public class SecurityConfig {
         return http
                 .csrf(ServerHttpSecurity.CsrfSpec::disable)
                 .cors(Customizer.withDefaults())
+                .exceptionHandling(ex -> ex
+                        .authenticationEntryPoint(authenticationHandlers)
+                        .accessDeniedHandler(authenticationHandlers)
+                )
                 .authorizeExchange(ex -> ex
                         .pathMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .anyExchange().authenticated()
                 )
                 .oauth2ResourceServer(oauth ->
                         oauth
+                                .authenticationEntryPoint(authenticationHandlers)
+                                .accessDeniedHandler(authenticationHandlers)
                                 .jwt(Customizer.withDefaults())
                 )
                 .build();
@@ -130,10 +154,10 @@ public class SecurityConfig {
         CorsConfiguration configuration = new CorsConfiguration();
 
         configuration.setAllowedOriginPatterns(splitCsv(allowedOriginPatterns));
-
-        configuration.setAllowedMethods(List.of("*"));
+        configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("*"));
         configuration.setAllowCredentials(true);
+        configuration.setMaxAge(3600L);
 
         UrlBasedCorsConfigurationSource source =
                 new UrlBasedCorsConfigurationSource();

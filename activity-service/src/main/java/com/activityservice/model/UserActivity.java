@@ -50,7 +50,7 @@ public class UserActivity {
   @Column(name = "event_weight", nullable = false)
   private double eventWeight;
 
-  @Column(name = "created_at", nullable = false, updatable = false)
+  @Column(name = "created_at", nullable = false)
   private Instant createdAt;
 
   @PrePersist
@@ -101,6 +101,10 @@ public class UserActivity {
 
   public Instant getCreatedAt() {
     return createdAt;
+  }
+
+  public void setCreatedAt(Instant createdAt) {
+    this.createdAt = createdAt;
   }
 }
 

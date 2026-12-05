@@ -17,4 +17,8 @@ public interface RecommendationCacheRepository extends JpaRepository<UserRecomme
   @Modifying(clearAutomatically = true, flushAutomatically = true)
   @Query("delete from UserRecommendationCache cache where cache.keycloakUserId = :keycloakUserId")
   int deleteByKeycloakUserId(@Param("keycloakUserId") String keycloakUserId);
+
+  @Modifying(clearAutomatically = true, flushAutomatically = true)
+  @Query("delete from UserRecommendationCache cache where cache.calculatedAt < :cutoff")
+  int deleteOlderThan(@Param("cutoff") Instant cutoff);
 }

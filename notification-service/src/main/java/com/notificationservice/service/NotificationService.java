@@ -5,28 +5,31 @@ import com.notificationservice.dto.NotificationResponse;
 import com.notificationservice.model.NotificationDocument;
 import com.notificationservice.repository.NotificationRepository;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.data.mongodb.core.query.Update;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.time.Instant;
 import java.math.BigDecimal;
 import java.text.NumberFormat;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class NotificationService {
     private static final String RETIRED_MESSAGE_TYPE = "MESSAGE";
     private static final Set<String> SAFE_META_KEYS = Set.of(
@@ -34,13 +37,21 @@ public class NotificationService {
             "listingId",
             "complaintId",
             "penaltyId",
+            "refundId",
+            "payoutId",
+            "ratingId",
             "status",
             "checkInDate",
             "checkOutDate",
             "listingName",
             "suspendedUntil",
             "points",
-            "complaintType"
+            "complaintType",
+            "refundAmount",
+            "hostEarnings",
+            "currency",
+            "businessCause",
+            "businessCauseId"
     );
 
     private final NotificationRepository notificationRepository;
@@ -50,7 +61,11 @@ public class NotificationService {
     public NotificationDocument saveEvent(NotificationEvent event) {
         Map<String, Object> payload = event.getPayload() == null ? Map.of() : event.getPayload();
         Map<String, Object> meta = mergeMeta(event.getEventType(), event.getMeta(), payload, event.getRecipientRole());
+        String normalizedEventId = event.getEventId() != null && !event.getEventId().isBlank()
+                ? event.getEventId().trim()
+                : null;
         NotificationDocument document = NotificationDocument.builder()
+                .eventId(normalizedEventId)
                 .userId(event.getRecipientId())
                 .type(event.getEventType())
                 .title(resolveTitle(event.getEventType(), event.getTitle(), payload))
@@ -61,7 +76,13 @@ public class NotificationService {
                 .updatedAt(Instant.now())
                 .build();
 
-        return notificationRepository.save(document);
+        try {
+            return notificationRepository.save(document);
+        } catch (DuplicateKeyException duplicate) {
+            log.info("Skipping duplicate notification eventId={} userId={} type={}",
+                    normalizedEventId, event.getRecipientId(), event.getEventType());
+            return null;
+        }
     }
 
     @Transactional(readOnly = true)
@@ -74,9 +95,15 @@ public class NotificationService {
 
     @Transactional(readOnly = true)
     public List<NotificationResponse> getNotifications(String userId, boolean unreadOnly, int limit) {
+        return getNotifications(userId, unreadOnly, 0, limit);
+    }
+
+    @Transactional(readOnly = true)
+    public List<NotificationResponse> getNotifications(String userId, boolean unreadOnly, int page, int limit) {
+        int safePage = Math.max(0, page);
         int safeLimit = Math.max(1, Math.min(limit, 100));
-        var pageable = PageRequest.of(0, safeLimit, Sort.by(Sort.Direction.DESC, "createdAt"));
-        var page = unreadOnly
+        var pageable = PageRequest.of(safePage, safeLimit, Sort.by(Sort.Direction.DESC, "createdAt"));
+        var resultPage = unreadOnly
                 ? notificationRepository.findByUserIdAndReadFalseAndTypeNotOrderByCreatedAtDesc(
                         userId,
                         RETIRED_MESSAGE_TYPE,
@@ -88,7 +115,7 @@ public class NotificationService {
                         pageable
                 );
 
-        return page.getContent().stream().map(this::toResponse).toList();
+        return resultPage.getContent().stream().map(this::toResponse).toList();
     }
 
     @Transactional
@@ -112,6 +139,14 @@ public class NotificationService {
         notificationRepository.save(notification);
     }
 
+    @Transactional
+    public void deleteNotification(String userId, String notificationId) {
+        NotificationDocument notification = notificationRepository
+                .findByIdAndUserId(notificationId, userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Notification not found"));
+        notificationRepository.delete(notification);
+    }
+
     public NotificationResponse toResponse(NotificationDocument document) {
         return NotificationResponse.builder()
                 .id(document.getId())
@@ -131,17 +166,8 @@ public class NotificationService {
             String recipientRole
     ) {
         Map<String, Object> merged = new LinkedHashMap<>();
-        if ("REFUND_CREATED".equals(eventType)) {
-            if (payload != null) {
-                merged.putAll(payload);
-            }
-            if (meta != null) {
-                merged.putAll(meta);
-            }
-        } else {
-            copySafeMeta(payload, merged);
-            copySafeMeta(meta, merged);
-        }
+        copySafeMeta(payload, merged);
+        copySafeMeta(meta, merged);
         String href = resolveHref(eventType, merged, recipientRole);
         if (href != null && !href.isBlank()) {
             merged.put("href", href);
@@ -186,6 +212,17 @@ public class NotificationService {
             case "BOOKING_CANCELLED_BY_HOST" -> "Host cancelled booking";
             case "BOOKING_CANCELLED_BY_ADMIN" -> "Booking cancelled by admin";
             case "REFUND_CREATED" -> "Refund created";
+            case "REFUND_COMPLETED" -> "Refund completed";
+            case "REFUND_FAILED" -> "Refund requires attention";
+            case "PAYOUT_COMPLETED" -> "Host payout settled";
+            case "COMPLAINT_CREATED" -> "New guest complaint";
+            case "COMPLAINT_RESPONDED" -> "Host responded to complaint";
+            case "COMPLAINT_ESCALATED" -> "Complaint escalated to admin";
+            case "COMPLAINT_RESOLVED" -> "Complaint resolved";
+            case "COMPLAINT_REJECTED" -> "Complaint rejected";
+            case "HOST_PENALTY_CREATED" -> "Host cancellation penalty applied";
+            case "HOST_PENALTY_WAIVED" -> "Host cancellation penalty waived";
+            case "REVIEW_CREATED" -> "New guest review";
             case "LISTING_SUSPENDED" ->
                     "Admin suspended: " + listingName;
             case "LISTING_UNSUSPENDED" ->
@@ -203,10 +240,9 @@ public class NotificationService {
         String listingId = stringValue(payload.get("listingId"));
         String listingName = listingName(payload);
         String currency = stringValue(payload.get("currency"));
-        String totalAmount = moneyValue(payload.get("totalAmount"));
         String refundAmount = moneyValue(payload.get("refundAmount"));
-        String checkInDate = stringValue(payload.get("checkInDate"));
-        String checkOutDate = stringValue(payload.get("checkOutDate"));
+        String hostEarnings = moneyValue(payload.get("hostEarnings"));
+        String points = stringValue(payload.get("points"));
 
         return switch (eventType == null ? "" : eventType) {
             case "BOOKING_REQUEST_CREATED" ->
@@ -229,6 +265,31 @@ public class NotificationService {
                     "A booking was cancelled by admin.";
             case "REFUND_CREATED" ->
                     "Refund " + (refundAmount != null ? refundAmount : "") + suffixCurrency(currency) + " was created.";
+            case "REFUND_COMPLETED" ->
+                    "Your refund of " + (refundAmount != null ? refundAmount : "") + suffixCurrency(currency)
+                            + " for booking " + shortRef(bookingId) + " has been completed.";
+            case "REFUND_FAILED" ->
+                    "Refund for booking " + shortRef(bookingId) + " failed and requires admin follow-up.";
+            case "PAYOUT_COMPLETED" ->
+                    "Your payout" + (hostEarnings != null ? " of " + hostEarnings + suffixCurrency(currency) : "")
+                            + " for booking " + shortRef(bookingId) + " has been settled.";
+            case "COMPLAINT_CREATED" ->
+                    "A guest filed a complaint for booking " + shortRef(bookingId) + ". Please respond within 24 hours.";
+            case "COMPLAINT_RESPONDED" ->
+                    "The host responded to your complaint for booking " + shortRef(bookingId) + ".";
+            case "COMPLAINT_ESCALATED" ->
+                    "Complaint for booking " + shortRef(bookingId) + " has been escalated for admin review.";
+            case "COMPLAINT_RESOLVED" ->
+                    "The complaint for booking " + shortRef(bookingId) + " has been resolved.";
+            case "COMPLAINT_REJECTED" ->
+                    "The complaint for booking " + shortRef(bookingId) + " was reviewed and rejected.";
+            case "HOST_PENALTY_CREATED" ->
+                    "A cancellation penalty (" + (points != null ? points : "1") + " pts) was recorded for booking "
+                            + shortRef(bookingId) + ".";
+            case "HOST_PENALTY_WAIVED" ->
+                    "Your host penalty for booking " + shortRef(bookingId) + " has been waived by admin.";
+            case "REVIEW_CREATED" ->
+                    "A guest posted a new review for listing \"" + listingName + "\".";
             case "LISTING_SUSPENDED" ->
                     "Admin suspended \"" + listingName + "\""
                             + (stringValue(payload.get("suspendedUntil")) != null
@@ -256,26 +317,49 @@ public class NotificationService {
     private String resolveHref(String eventType, Map<String, Object> data, String recipientRole) {
         String bookingId = stringValue(data.get("bookingId"));
         String listingId = stringValue(data.get("listingId"));
+        String role = recipientRole == null ? "" : recipientRole.toUpperCase(Locale.ROOT);
 
         if (eventType == null) {
             return null;
         }
 
         if (eventType.startsWith("BOOKING_") && bookingId != null && !bookingId.isBlank()) {
-            return switch (recipientRole == null ? "" : recipientRole.toUpperCase(Locale.ROOT)) {
+            return switch (role) {
                 case "HOST" -> "/host/reservations/" + bookingId;
                 case "ADMIN" -> "/admin/reservations";
                 default -> "/trips/" + bookingId;
             };
         }
 
-        if (("LISTING_SUSPENDED".equals(eventType) || "LISTING_UNSUSPENDED".equals(eventType))
-                && "HOST".equalsIgnoreCase(recipientRole)) {
-            return "/host/listings";
+        if ("LISTING_SUSPENDED".equals(eventType) || "LISTING_UNSUSPENDED".equals(eventType)) {
+            return "ADMIN".equals(role) ? "/admin/listings" : "/host/listings";
         }
 
-        if ("REFUND_CREATED".equals(eventType) && bookingId != null && !bookingId.isBlank()) {
-            return "/trips/" + bookingId;
+        if ("REFUND_CREATED".equals(eventType) || "REFUND_COMPLETED".equals(eventType) || "REFUND_FAILED".equals(eventType)) {
+            if ("ADMIN".equals(role)) {
+                return "/admin/refunds";
+            }
+            return bookingId != null && !bookingId.isBlank() ? "/trips/" + bookingId : "/trips";
+        }
+
+        if ("PAYOUT_COMPLETED".equals(eventType)) {
+            return "ADMIN".equals(role) ? "/admin/transactions" : "/host/transactions";
+        }
+
+        if (eventType.startsWith("COMPLAINT_")) {
+            return switch (role) {
+                case "ADMIN" -> "/admin/complaints";
+                case "HOST" -> "/host/complaints";
+                default -> bookingId != null && !bookingId.isBlank() ? "/trips/" + bookingId + "/manage" : "/trips";
+            };
+        }
+
+        if (eventType.startsWith("HOST_PENALTY_")) {
+            return "ADMIN".equals(role) ? "/admin/host-penalties" : "/host/reservations";
+        }
+
+        if ("REVIEW_CREATED".equals(eventType)) {
+            return listingId != null && !listingId.isBlank() ? "/rooms/" + listingId : "/host/listings";
         }
 
         return null;

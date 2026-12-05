@@ -7,9 +7,11 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.QueryHints;
 import org.springframework.data.repository.query.Param;
 
 import jakarta.persistence.LockModeType;
+import jakarta.persistence.QueryHint;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -23,12 +25,13 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
      */
     @Query("SELECT b FROM Booking b WHERE b.listingId = :roomId " +
             "AND b.status IN ('PENDING_PAYMENT', 'CONFIRMED', 'CHECKED_IN', 'CHECKED_OUT') " +
-            "AND (b.status <> 'PENDING_PAYMENT' OR b.expiresAt > CURRENT_TIMESTAMP) " +
+            "AND (b.status <> 'PENDING_PAYMENT' OR b.expiresAt > :now) " +
             "AND NOT (b.checkOutDate <= :checkIn OR b.checkInDate >= :checkOut)")
     List<Booking> findConflictingBookings(
             @Param("roomId") UUID roomId,
             @Param("checkIn") LocalDate checkIn,
-            @Param("checkOut") LocalDate checkOut
+            @Param("checkOut") LocalDate checkOut,
+            @Param("now") LocalDateTime now
     );
 
     @Query("""
@@ -36,13 +39,14 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
             FROM Booking b
             WHERE b.listingId IN :listingIds
             AND b.status IN ('PENDING_PAYMENT', 'CONFIRMED', 'CHECKED_IN', 'CHECKED_OUT')
-            AND (b.status <> 'PENDING_PAYMENT' OR b.expiresAt > CURRENT_TIMESTAMP)
+            AND (b.status <> 'PENDING_PAYMENT' OR b.expiresAt > :now)
             AND NOT (b.checkOutDate <= :checkIn OR b.checkInDate >= :checkOut)
             """)
     List<UUID> findUnavailableListingIds(
             @Param("listingIds") List<UUID> listingIds,
             @Param("checkIn") LocalDate checkIn,
-            @Param("checkOut") LocalDate checkOut
+            @Param("checkOut") LocalDate checkOut,
+            @Param("now") LocalDateTime now
     );
 
     /*
@@ -57,6 +61,7 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
     java.util.Optional<Booking> findByIdForUpdate(@Param("bookingId") UUID bookingId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = "-2"))
     @Query("""
             SELECT b FROM Booking b
             WHERE b.status = com.bookingservice.entity.BookingStatus.PENDING_PAYMENT
@@ -69,6 +74,7 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
 
     /** B8: CONFIRMED stays whose check-in time has passed (fallback: check-in DATE before today). */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = "-2"))
     @Query("""
             SELECT b FROM Booking b
             WHERE b.status = com.bookingservice.entity.BookingStatus.CONFIRMED
@@ -79,6 +85,7 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
 
     /** B8: CHECKED_IN stays whose check-out time has passed. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = "-2"))
     @Query("""
             SELECT b FROM Booking b
             WHERE b.status = com.bookingservice.entity.BookingStatus.CHECKED_IN
@@ -89,6 +96,7 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
 
     /** B8: CHECKED_OUT stays past the complaint window. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = "-2"))
     @Query("""
             SELECT b FROM Booking b
             WHERE b.status = com.bookingservice.entity.BookingStatus.CHECKED_OUT
@@ -105,9 +113,9 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
             FROM Booking b
             WHERE b.listingId = :listingId
             AND b.status IN ('PENDING_PAYMENT', 'CONFIRMED', 'CHECKED_IN', 'CHECKED_OUT')
-            AND (b.status <> 'PENDING_PAYMENT' OR b.expiresAt > CURRENT_TIMESTAMP)
+            AND (b.status <> 'PENDING_PAYMENT' OR b.expiresAt > :now)
             """)
-    boolean existsActiveBlockingBooking(@Param("listingId") UUID listingId);
+    boolean existsActiveBlockingBooking(@Param("listingId") UUID listingId, @Param("now") LocalDateTime now);
 
     /**
      * Query list reservation theo một listing cho admin scope.

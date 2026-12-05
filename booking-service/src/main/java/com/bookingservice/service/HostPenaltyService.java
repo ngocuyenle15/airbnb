@@ -51,6 +51,21 @@ public class HostPenaltyService {
 
     @Transactional
     public HostPenalty createActivePenalty(Booking booking, HostCancellationQuote quote) {
+        return createActivePenalty(booking, quote, null);
+    }
+
+    @Transactional
+    public HostPenalty createActivePenalty(Booking booking, HostCancellationQuote quote, ThresholdPreview liveThreshold) {
+        boolean suspendTriggered = liveThreshold != null
+                ? liveThreshold.willSuspendListing()
+                : Boolean.TRUE.equals(quote.getWillSuspendListing());
+        boolean adminReviewTriggered = liveThreshold != null
+                ? liveThreshold.willMarkHostAdminReview()
+                : Boolean.TRUE.equals(quote.getWillMarkHostAdminReview());
+        LocalDateTime suspendedUntil = liveThreshold != null
+                ? liveThreshold.listingSuspendedUntil()
+                : quote.getListingSuspendedUntil();
+
         HostPenalty penalty = HostPenalty.builder()
                 .bookingId(booking.getBookingId())
                 .hostId(booking.getHostId())
@@ -58,13 +73,25 @@ public class HostPenaltyService {
                 .reasonCode(quote.getReasonCode())
                 .points(quote.getPenaltyPoints())
                 .status(HostPenaltyStatus.ACTIVE)
-                .listingSuspensionTriggered(quote.getWillSuspendListing())
-                .hostAdminReviewTriggered(quote.getWillMarkHostAdminReview())
-                .listingSuspendedUntil(quote.getListingSuspendedUntil())
+                .listingSuspensionTriggered(suspendTriggered)
+                .hostAdminReviewTriggered(adminReviewTriggered)
+                .listingSuspendedUntil(suspendedUntil)
                 .build();
         HostPenalty saved = hostPenaltyRepository.save(penalty);
         publishPenaltyEvent("HOST_PENALTY_CREATED", saved);
         return saved;
+    }
+
+    @Transactional
+    public void markListingSuspensionFailed(UUID penaltyId) {
+        if (penaltyId == null) {
+            return;
+        }
+        hostPenaltyRepository.findById(penaltyId).ifPresent(penalty -> {
+            penalty.setListingSuspensionTriggered(false);
+            penalty.setListingSuspendedUntil(null);
+            hostPenaltyRepository.save(penalty);
+        });
     }
 
     @Transactional
@@ -76,7 +103,7 @@ public class HostPenaltyService {
             throw BusinessException.conflict("Only active penalties can be waived");
         }
         penalty.setStatus(HostPenaltyStatus.WAIVED);
-        penalty.setWaivedAt(LocalDateTime.now());
+        penalty.setWaivedAt(LocalDateTime.now(BookingService.BUSINESS_ZONE));
         penalty.setWaiverReason(reason);
         HostPenalty saved = hostPenaltyRepository.save(penalty);
         publishPenaltyEvent("HOST_PENALTY_WAIVED", saved);

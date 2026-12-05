@@ -191,8 +191,8 @@ function AboutPageContent() {
           firstName: form.firstName.trim() || undefined,
           lastName: form.lastName.trim() || undefined,
           dateOfBirth: form.dateOfBirth || undefined,
-          gender: form.gender.trim() || undefined,
-          bio: form.bio.trim() || undefined,
+          gender: form.gender.trim(),
+          bio: form.bio.trim(),
         });
         const nextProfile = response.data?.data;
         if (nextProfile) {
@@ -287,13 +287,17 @@ function AboutPageContent() {
                   ref={fileInputRef}
                   type="file"
                   className="hidden"
-                  accept="image/*"
+                  accept="image/jpeg,image/png,image/webp"
                   onChange={(event) => {
                     const file = event.target.files?.[0];
                     event.target.value = "";
                     if (!file) return;
-                    if (!file.type.startsWith("image/")) {
-                      toast.error("Please select a valid image file.");
+                    if (
+                      !["image/jpeg", "image/png", "image/webp"].includes(
+                        file.type.toLowerCase(),
+                      )
+                    ) {
+                      toast.error("Only JPG, PNG, and WebP images are supported.");
                       return;
                     }
                     if (file.size > 5 * 1024 * 1024) {

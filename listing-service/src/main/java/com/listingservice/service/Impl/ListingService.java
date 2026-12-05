@@ -25,6 +25,7 @@ import com.listingservice.service.ActivityClient;
 import com.listingservice.service.AvailabilityClient;
 import com.listingservice.service.HostProfileClient;
 import com.listingservice.service.IListingService;
+import com.listingservice.service.ListingNotificationPublisher;
 import com.listingservice.service.RecommendationClient;
 import com.listingservice.service.RatingClient;
 import com.listingservice.service.RecentlyViewedClient;
@@ -32,7 +33,9 @@ import jakarta.persistence.criteria.Predicate;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
+import lombok.experimental.NonFinal;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -49,11 +52,13 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.LinkedHashMap;
 import java.util.stream.Collectors;
 import java.util.UUID;
@@ -91,9 +96,13 @@ public class ListingService implements IListingService {
     ActivityClient activityClient;
     RecommendationClient recommendationClient;
     RecentlyViewedClient recentlyViewedClient;
+    @NonFinal
+    @Autowired(required = false)
+    ListingNotificationPublisher listingNotificationPublisher;
     RatingClient ratingClient;
     AvailabilityClient availabilityClient;
     HostProfileClient hostProfileClient;
+    com.listingservice.repository.AvailabilityCalendarRepository availabilityCalendarRepository;
 
     @Override
     @Transactional
@@ -103,6 +112,8 @@ public class ListingService implements IListingService {
         Listing listing = listingMapper.toEntity(request);
         listing.setHostId(keycloakUserId);  // Set Keycloak user ID as hostId
         listing.setStatus(ListingStatus.DRAFT);
+        // Q2: platform operates in Instant-Book-Only mode.
+        listing.setInstantBook(true);
         validateCheckInWindow(listing);
 
         Listing savedListing = listingRepository.save(listing);
@@ -120,12 +131,29 @@ public class ListingService implements IListingService {
                 .orElseThrow(() -> new AppException(ErrorCode.LISTING_NOT_FOUND));
 
         listingMapper.updateEntity(listing, request);
+        listing.setInstantBook(true);
         validateCheckInWindow(listing);
+        syncCheckInTimesToHouseRules(listing);
 
         Listing updatedListing = listingRepository.save(listing);
         log.info("Listing updated: {}", listingId);
 
         return listingMapper.toResponse(updatedListing);
+    }
+
+    private void syncCheckInTimesToHouseRules(Listing listing) {
+        if (listing.getHouseRules() == null) {
+            return;
+        }
+        if (listing.getCheckInStartTime() != null) {
+            listing.getHouseRules().setCheckInFrom(listing.getCheckInStartTime());
+        }
+        if (listing.getCheckInEndTime() != null) {
+            listing.getHouseRules().setCheckInTo(listing.getCheckInEndTime());
+        }
+        if (listing.getCheckOutTime() != null) {
+            listing.getHouseRules().setCheckOutTime(listing.getCheckOutTime());
+        }
     }
 
     @Override
@@ -135,6 +163,7 @@ public class ListingService implements IListingService {
 
         Listing listing = listingRepository.findById(listingId)
                 .orElseThrow(() -> new AppException(ErrorCode.LISTING_NOT_FOUND));
+        ensureHostMayChangeStatus(listing);
         if (availabilityClient.hasActiveBookings(listingId)) {
             throw new AppException(ErrorCode.LISTING_HAS_ACTIVE_BOOKINGS);
         }
@@ -174,12 +203,23 @@ public class ListingService implements IListingService {
     @Override
     @Transactional(readOnly = true)
     public List<ListingResponse> getListingsByIds(List<UUID> listingIds) {
+        return getListingsByIds(listingIds, false);
+    }
 
+    @Override
+    @Transactional(readOnly = true)
+    public List<ListingResponse> getListingsByIds(List<UUID> listingIds, boolean includeNonActive) {
         if (listingIds == null || listingIds.isEmpty()) {
             return List.of();
         }
 
-        log.info("Fetching listings by ids: {}", listingIds.size());
+        log.info("Fetching listings by ids: {} includeNonActive={}", listingIds.size(), includeNonActive);
+
+        if (includeNonActive) {
+            return listingRepository.findAllById(listingIds).stream()
+                    .map(listingMapper::toResponse)
+                    .toList();
+        }
 
         List<Listing> listings = listingRepository.findByListingIdInAndStatus(listingIds, ListingStatus.ACTIVE);
 
@@ -240,7 +280,19 @@ public class ListingService implements IListingService {
 
     @Override
     public List<ListingResponse> getListingsByHost(String hostId) {
-        log.info("Getting listings by host ID: {}", hostId);
+        return getListingsByHost(hostId, false);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ListingResponse> getListingsByHost(String hostId, boolean includeAllStatuses) {
+        log.info("Getting listings by host ID: {} includeAllStatuses={}", hostId, includeAllStatuses);
+
+        if (includeAllStatuses) {
+            return listingRepository.findByHostId(hostId).stream()
+                    .map(listingMapper::toResponse)
+                    .toList();
+        }
 
         return listingRepository.findByHostIdAndStatus(hostId, ListingStatus.ACTIVE).stream()
                 .map(this::toPublicResponse)
@@ -462,6 +514,15 @@ public class ListingService implements IListingService {
         listing.setStatus(ListingStatus.SUSPENDED);
         listing.setSuspendedUntil(request.getSuspendedUntil());
         listingRepository.save(listing);
+        if (listingNotificationPublisher != null) {
+            listingNotificationPublisher.publishDirectAdminStatusEvent(
+                    "LISTING_SUSPENDED",
+                    listingId,
+                    listing.getHostId(),
+                    listing.getTitle(),
+                    request.getReason(),
+                    request.getSuspendedUntil());
+        }
 
         log.info("Listing suspended: {}", listingId);
     }
@@ -480,6 +541,15 @@ public class ListingService implements IListingService {
 
         liftSuspension(listing);
         listingRepository.save(listing);
+        if (listingNotificationPublisher != null) {
+            listingNotificationPublisher.publishDirectAdminStatusEvent(
+                    "LISTING_UNSUSPENDED",
+                    listingId,
+                    listing.getHostId(),
+                    listing.getTitle(),
+                    request != null ? request.getReason() : null,
+                    null);
+        }
 
         log.info("Listing unsuspended: {} -> {} reason={}", listingId, listing.getStatus(), request.getReason());
     }
@@ -511,7 +581,6 @@ public class ListingService implements IListingService {
     }
 
     @Override
-    @Transactional(readOnly = true)
     public List<HomeSectionResponse> getHomeSections(Integer limitPerSection, String keycloakUserId) {
         int safeLimit = normalizeLimit(limitPerSection);
         List<HomeSectionResponse> sections = new java.util.ArrayList<>();
@@ -529,6 +598,13 @@ public class ListingService implements IListingService {
 
     @Override
     public void recordListingActivity(UUID listingId, String keycloakUserId, ActivityEventType eventType) {
+        if (listingId == null || keycloakUserId == null || keycloakUserId.isBlank() || eventType == null) {
+            return;
+        }
+        // Ignore self-views by the listing owner so host previews do not pollute Recently Viewed / CF.
+        if (eventType == ActivityEventType.VIEW && listingRepository.existsByListingIdAndHostId(listingId, keycloakUserId)) {
+            return;
+        }
         activityClient.recordActivity(keycloakUserId, listingId, eventType);
     }
 
@@ -658,7 +734,7 @@ public class ListingService implements IListingService {
     }
 
     private Optional<HomeSectionResponse> buildRecommendationSection(String userId, int limit) {
-        List<UUID> recommendedIds = recommendationClient.getRecommendedListingIds(userId, limit);
+        List<UUID> recommendedIds = recommendationClient.getRecommendedListingIds(userId, Math.min(limit * 2, 100));
         if (recommendedIds.isEmpty()) {
             return Optional.empty();
         }
@@ -675,6 +751,7 @@ public class ListingService implements IListingService {
         List<HomeListingCardResponse> cards = recommendedIds.stream()
                 .map(listingsById::get)
                 .filter(Objects::nonNull)
+                .limit(limit)
                 .map(this::toHomeCard)
                 .toList();
 
@@ -693,7 +770,7 @@ public class ListingService implements IListingService {
     }
 
     private Optional<HomeSectionResponse> buildRecentlyViewedSection(String userId, int limit) {
-        List<UUID> recentlyViewedIds = recentlyViewedClient.getRecentlyViewedListingIds(userId, limit);
+        List<UUID> recentlyViewedIds = recentlyViewedClient.getRecentlyViewedListingIds(userId, Math.min(limit * 2, 100));
         if (recentlyViewedIds.isEmpty()) {
             return Optional.empty();
         }
@@ -710,6 +787,7 @@ public class ListingService implements IListingService {
         List<HomeListingCardResponse> cards = recentlyViewedIds.stream()
                 .map(listingsById::get)
                 .filter(Objects::nonNull)
+                .limit(limit)
                 .map(this::toHomeCard)
                 .toList();
 
@@ -752,7 +830,7 @@ public class ListingService implements IListingService {
                 .listingId(projection.getListingId())
                 .title(projection.getTitle())
                 .city(projection.getCity())
-                .state(projection.getCity())
+                .state(projection.getState())
                 .country(projection.getCountry())
                 .coverImageUrl(projection.getCoverImageUrl())
                 .basePrice(projection.getBasePrice())
@@ -1068,16 +1146,29 @@ public class ListingService implements IListingService {
             return listings;
         }
 
-        if (!checkOut.isAfter(checkIn)) {
+        if (!checkOut.isAfter(checkIn) || listings.isEmpty()) {
+            return List.of();
+        }
+
+        List<UUID> listingIds = listings.stream().map(Listing::getListingId).toList();
+        Set<UUID> hostBlockedIds = availabilityCalendarRepository == null
+                ? Set.of()
+                : new HashSet<>(availabilityCalendarRepository.findBlockedListingIdsInRange(
+                        listingIds, checkIn, checkOut.minusDays(1)));
+
+        List<Listing> openOnHostCalendar = listings.stream()
+                .filter(listing -> !hostBlockedIds.contains(listing.getListingId()))
+                .toList();
+        if (openOnHostCalendar.isEmpty()) {
             return List.of();
         }
 
         Map<String, Boolean> availabilityByListingId = availabilityClient.getAvailability(
-                listings.stream().map(Listing::getListingId).toList(),
+                openOnHostCalendar.stream().map(Listing::getListingId).toList(),
                 checkIn,
                 checkOut);
 
-        return listings.stream()
+        return openOnHostCalendar.stream()
                 .filter(listing -> availabilityByListingId.getOrDefault(listing.getListingId().toString(), false))
                 .toList();
     }
@@ -1096,7 +1187,8 @@ public class ListingService implements IListingService {
         }
 
         String normalized = Normalizer.normalize(value.toLowerCase(Locale.ROOT), Normalizer.Form.NFD)
-                .replaceAll("\\p{M}+", "");
+                .replaceAll("\\p{M}+", "")
+                .replace('đ', 'd');
         return normalized.replaceAll("\\s+", "");
     }
 

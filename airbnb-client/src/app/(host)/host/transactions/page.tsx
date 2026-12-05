@@ -19,6 +19,7 @@ import {
   type HostPayoutAccount,
   listHostIncomeTransactions,
 } from "@/api/endpoints/host";
+import { HostPayoutAccountsCard } from "@/components/host/HostPayoutAccountsCard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -45,13 +46,26 @@ const loadingColumns = ["amount", "listing", "method", "date", "status"];
 
 function statusTone(status: string) {
   const normalized = status.toUpperCase();
-  if (normalized === "COMPLETED") return "bg-emerald-50 text-emerald-700";
+  if (["COMPLETED", "SETTLED_EXTERNALLY"].includes(normalized)) {
+    return "bg-emerald-50 text-emerald-700";
+  }
   if (
-    ["PENDING_CHECKIN", "SCHEDULED", "PROCESSING", "RETRY"].includes(normalized)
+    [
+      "PENDING_CHECKIN",
+      "SCHEDULED",
+      "PROCESSING",
+      "RETRY",
+      "READY_FOR_SETTLEMENT",
+      "ON_HOLD",
+    ].includes(normalized)
   ) {
     return "bg-amber-50 text-amber-700";
   }
-  if (["FAILED", "CANCELLED"].includes(normalized)) {
+  if (
+    ["FAILED", "CANCELLED", "ADJUSTMENT_REQUIRED", "REVERSED"].includes(
+      normalized,
+    )
+  ) {
     return "bg-rose-50 text-rose-700";
   }
   return "bg-neutral-100 text-neutral-700";
@@ -88,17 +102,24 @@ function pickPayoutAccount(payload: unknown): HostPayoutAccount | null {
 }
 
 function isCompleted(transaction: HostIncomeTransaction) {
-  return transaction.status?.toUpperCase() === "COMPLETED";
-}
-
-function isPending(transaction: HostIncomeTransaction) {
-  return ["PENDING_CHECKIN", "SCHEDULED", "PROCESSING", "RETRY"].includes(
+  return ["COMPLETED", "SETTLED_EXTERNALLY"].includes(
     transaction.status?.toUpperCase(),
   );
 }
 
+function isPending(transaction: HostIncomeTransaction) {
+  return [
+    "PENDING_CHECKIN",
+    "SCHEDULED",
+    "PROCESSING",
+    "RETRY",
+    "READY_FOR_SETTLEMENT",
+    "ON_HOLD",
+  ].includes(transaction.status?.toUpperCase());
+}
+
 function formatCurrencyTotals(totals: CurrencyTotal[]) {
-  if (totals.length === 0) return formatCurrency(0, "USD");
+  if (totals.length === 0) return formatCurrency(0, "VND");
   return totals
     .map((total) => formatCurrency(total.amount, total.currency))
     .join(" · ");
@@ -270,7 +291,9 @@ export default function HostTransactionsPage() {
   const completedIncome = sumByCurrency(transactions.filter(isCompleted));
   const pendingIncome = sumByCurrency(transactions.filter(isPending));
   const failedCount = transactions.filter((transaction) =>
-    ["FAILED", "CANCELLED"].includes(transaction.status?.toUpperCase()),
+    ["FAILED", "CANCELLED", "ADJUSTMENT_REQUIRED", "REVERSED"].includes(
+      transaction.status?.toUpperCase(),
+    ),
   ).length;
   const totalPages = Math.max(1, Math.ceil(transactions.length / PAGE_SIZE));
   const reservationsByBookingId = useMemo(
@@ -331,28 +354,7 @@ export default function HostTransactionsPage() {
           </Button>
         </div>
 
-        {payoutAccount ? (
-          <section className="flex flex-wrap items-center justify-between gap-4 rounded-[18px] border border-[#ebebeb] bg-white px-5 py-4 shadow-sm">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-[#6a6a6a]">
-                Connected payout account
-              </p>
-              <p className="mt-1 text-sm font-semibold text-[#222222]">
-                {payoutAccount.bankName} ({payoutAccount.bankCode}) ·{" "}
-                {payoutAccount.accountNumberMasked}
-              </p>
-              <p className="text-xs text-[#6a6a6a]">
-                Account holder: {payoutAccount.accountHolderName}
-              </p>
-            </div>
-            <Badge
-              variant="secondary"
-              className="rounded-full bg-neutral-100 px-3 py-1 text-xs font-semibold text-[#222222]"
-            >
-              {payoutAccount.status.replaceAll("_", " ")}
-            </Badge>
-          </section>
-        ) : null}
+        <HostPayoutAccountsCard token={token} />
 
         <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           <SummaryCard

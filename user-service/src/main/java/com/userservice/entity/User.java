@@ -36,6 +36,7 @@ public class User {
     private LocalDate dateOfBirth;
     private String gender;
     private String avatarUrl;
+    @Column(columnDefinition = "TEXT")
     private String bio;
 
     @Enumerated(EnumType.STRING)
@@ -54,7 +55,7 @@ public class User {
         return (firstName != null ? firstName : "") + " " + (lastName != null ? lastName : "");
     }
 
-    @OneToOne(mappedBy = "user")
+    @OneToOne(mappedBy = "user", fetch = FetchType.LAZY)
     @ToString.Exclude
     private HostProfile hostProfile;
 

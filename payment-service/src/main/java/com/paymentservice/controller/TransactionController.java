@@ -93,10 +93,7 @@ public class TransactionController {
             @PathVariable UUID hostId,
             @AuthenticationPrincipal Jwt jwt
     ) {
-        if (jwt == null || !hostId.toString().equals(jwt.getSubject())) {
-            throw BusinessException.forbidden("You can only view your own host income");
-        }
-
+        CallerIdentity.requireSelfOrAdmin(jwt, hostId);
         return ResponseEntity.ok(payoutService.getHostIncomeTransactions(hostId));
     }
 }

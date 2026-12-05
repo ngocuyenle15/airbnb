@@ -142,7 +142,7 @@ public class Booking {
     /**
      * Immutable nightly price snapshot used during system approval.
      */
-    @Column(name = "nightly_price", precision = 12, scale = 2)
+    @Column(name = "nightly_price", precision = 14, scale = 2)
     private BigDecimal nightlyPrice;
 
     /**
@@ -194,7 +194,7 @@ public class Booking {
     /**
      * Immutable accommodation subtotal snapshot: nightlyPrice * totalNights.
      */
-    @Column(name = "accommodation_subtotal", precision = 12, scale = 2)
+    @Column(name = "accommodation_subtotal", precision = 14, scale = 2)
     private BigDecimal accommodationSubtotal;
 
     /**
@@ -206,19 +206,19 @@ public class Booking {
     /**
      * Phí dọn dẹp
      */
-    @Column(name = "cleaning_fee", precision = 10, scale = 2)
+    @Column(name = "cleaning_fee", precision = 14, scale = 2)
     private BigDecimal cleaningFee = BigDecimal.ZERO;
 
     /**
      * Phí dịch vụ (platform fee)
      */
-    @Column(name = "service_fee", precision = 10, scale = 2)
+    @Column(name = "service_fee", precision = 14, scale = 2)
     private BigDecimal serviceFee = BigDecimal.ZERO;
 
     /**
      * Immutable tax snapshot. Tax model is not implemented yet, so approval stores zero.
      */
-    @Column(name = "taxes", precision = 10, scale = 2)
+    @Column(name = "taxes", precision = 14, scale = 2)
     private BigDecimal taxes = BigDecimal.ZERO;
 
     /**
@@ -327,7 +327,7 @@ public class Booking {
      */
     @PrePersist
     protected void onCreate() {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(com.bookingservice.service.BookingService.BUSINESS_ZONE);
 
         this.createdAt = now;
         this.updatedAt = now;
@@ -352,6 +352,6 @@ public class Booking {
      */
     @PreUpdate
     protected void onUpdate() {
-        this.updatedAt = LocalDateTime.now();
+        this.updatedAt = LocalDateTime.now(com.bookingservice.service.BookingService.BUSINESS_ZONE);
     }
 }

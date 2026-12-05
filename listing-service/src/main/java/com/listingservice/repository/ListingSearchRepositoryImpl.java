@@ -3,6 +3,7 @@ package com.listingservice.repository;
 import com.listingservice.search.VietnameseTextFolding;
 import com.listingservice.constant.ListingStatus;
 import com.listingservice.entity.Amenity;
+import com.listingservice.entity.AvailabilityCalendar;
 import com.listingservice.entity.Listing;
 import com.listingservice.entity.ListingAmenity;
 import com.listingservice.search.ListingSearchCriteria;
@@ -78,6 +79,30 @@ class ListingSearchRepositoryImpl implements ListingSearchRepository {
 
         if (criteria.instantBook() != null) {
             predicates.add(criteriaBuilder.equal(listing.get("instantBook"), criteria.instantBook()));
+        }
+
+        if (criteria.petsAllowed() != null) {
+            Join<Listing, Object> houseRules = listing.join("houseRules", JoinType.INNER);
+            predicates.add(criteriaBuilder.equal(houseRules.get("petsAllowed"), criteria.petsAllowed()));
+        }
+
+        if (criteria.cancellationPolicyCode() != null) {
+            predicates.add(criteriaBuilder.equal(
+                    criteriaBuilder.upper(listing.get("cancellationPolicyCode")),
+                    criteria.cancellationPolicyCode().toUpperCase(Locale.ROOT)
+            ));
+        }
+
+        if (criteria.checkIn() != null && criteria.checkOut() != null && criteria.checkOut().isAfter(criteria.checkIn())) {
+            Subquery<Integer> blockedSubquery = query.subquery(Integer.class);
+            Root<AvailabilityCalendar> cal = blockedSubquery.from(AvailabilityCalendar.class);
+            blockedSubquery.select(criteriaBuilder.literal(1)).where(
+                    criteriaBuilder.equal(cal.get("listing"), listing),
+                    criteriaBuilder.isFalse(cal.get("isAvailable")),
+                    criteriaBuilder.greaterThanOrEqualTo(cal.get("date"), criteria.checkIn()),
+                    criteriaBuilder.lessThan(cal.get("date"), criteria.checkOut())
+            );
+            predicates.add(criteriaBuilder.not(criteriaBuilder.exists(blockedSubquery)));
         }
 
         if (criteria.hasPriceFilter()) {
@@ -182,12 +207,20 @@ class ListingSearchRepositoryImpl implements ListingSearchRepository {
         }
 
         for (String amenityName : criteria.amenityNames()) {
+            String normalizedAmenity = amenityName == null ? "" : amenityName.replace("-", "").replace(" ", "");
             Subquery<Integer> subquery = query.subquery(Integer.class);
             Root<ListingAmenity> listingAmenity = subquery.from(ListingAmenity.class);
             Join<ListingAmenity, Amenity> amenity = listingAmenity.join("amenity");
+            Expression<String> normalizedColumn = cb.function(
+                    "replace",
+                    String.class,
+                    cb.function("replace", String.class, cb.lower(cb.trim(amenity.get("name"))), cb.literal("-"), cb.literal("")),
+                    cb.literal(" "),
+                    cb.literal("")
+            );
             subquery.select(cb.literal(1)).where(
                     cb.equal(listingAmenity.get("listing"), listing),
-                    cb.equal(cb.lower(cb.trim(amenity.get("name"))), amenityName)
+                    cb.equal(normalizedColumn, normalizedAmenity)
             );
             predicates.add(cb.exists(subquery));
         }

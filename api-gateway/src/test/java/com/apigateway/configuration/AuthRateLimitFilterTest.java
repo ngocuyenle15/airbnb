@@ -82,6 +82,18 @@ class AuthRateLimitFilterTest {
     }
 
     @Test
+    void optionsPreflightRequestsDoNotConsumeQuota() {
+        for (int i = 0; i < 10; i++) {
+            MockServerWebExchange exchange = MockServerWebExchange.from(
+                    MockServerHttpRequest.options("/api/v1/users/auth/login")
+                            .remoteAddress(new InetSocketAddress("10.0.0.9", 5555)));
+            filter.filter(exchange, ex -> Mono.empty()).block();
+            assertThat(exchange.getResponse().getStatusCode()).isNull();
+        }
+        assertThat(call("/api/v1/users/auth/login", "10.0.0.9", null)).isNull();
+    }
+
+    @Test
     void nonAuthPathsAreNotLimited() {
         for (int i = 0; i < 10; i++) {
             assertThat(call("/api/v1/listings/search/filter", "10.0.0.5", null)).isNull();

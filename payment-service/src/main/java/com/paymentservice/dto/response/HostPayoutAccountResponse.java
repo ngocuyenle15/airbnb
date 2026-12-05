@@ -1,5 +1,6 @@
 package com.paymentservice.dto.response;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Data;
 import java.util.UUID;
 
@@ -12,6 +13,7 @@ public class HostPayoutAccountResponse {
     private String accountNumberMasked;
     private String accountNumber;
     private String accountHolderName;
+    @JsonProperty("isDefault")
     private boolean isDefault;
     private String status;
 }

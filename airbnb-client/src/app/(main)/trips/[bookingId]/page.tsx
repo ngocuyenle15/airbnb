@@ -712,7 +712,8 @@ export default function BookingDetailPage() {
               </div>
             </div>
 
-            {effectiveStatus !== "EXPIRED" &&
+            {effectiveStatus !== "PENDING_PAYMENT" &&
+            effectiveStatus !== "EXPIRED" &&
             effectiveStatus !== "CANCELLED_BY_GUEST" &&
             effectiveStatus !== "CANCELLED_BY_HOST" &&
             effectiveStatus !== "CANCELLED_BY_ADMIN" ? (
@@ -793,6 +794,13 @@ export default function BookingDetailPage() {
                               <p className="mt-1 text-sm leading-relaxed text-slate-600">
                                 {step.description}
                               </p>
+                              {step.imageUrl ? (
+                                <img
+                                  src={step.imageUrl}
+                                  alt={step.title}
+                                  className="mt-2 max-h-48 w-full max-w-sm rounded-lg border border-slate-200 object-cover"
+                                />
+                              ) : null}
                             </div>
                           </div>
                         ))}

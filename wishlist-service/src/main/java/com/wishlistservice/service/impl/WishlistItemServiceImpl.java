@@ -14,6 +14,7 @@ import com.wishlistservice.service.IWishlistItemService;
 import com.wishlistservice.service.ListingClient;
 import feign.FeignException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -54,7 +55,7 @@ public class WishlistItemServiceImpl implements IWishlistItemService {
         .note(request.getNote())
         .build();
 
-    item = itemRepository.save(item);
+    item = saveItem(item);
     return toResponse(item);
   }
 
@@ -100,13 +101,25 @@ public class WishlistItemServiceImpl implements IWishlistItemService {
     WishlistCategory target = categoryRepository.findByCategoryIdAndUserId(request.getTargetCategoryId(), userId)
         .orElseThrow(() -> new AppException(ErrorCode.CATEGORY_NOT_FOUND));
 
+    if (itemRepository.countByCategoryCategoryId(target.getCategoryId()) >= MAX_ITEMS_PER_COLLECTION) {
+      throw new AppException(ErrorCode.COLLECTION_ITEM_LIMIT_REACHED);
+    }
+
     if (itemRepository.existsByCategoryCategoryIdAndListingId(target.getCategoryId(), item.getListingId())) {
       throw new AppException(ErrorCode.ITEM_ALREADY_EXISTS_IN_COLLECTION);
     }
 
     item.setCategory(target);
-    item = itemRepository.save(item);
+    item = saveItem(item);
     return toResponse(item);
+  }
+
+  private WishlistItem saveItem(WishlistItem item) {
+    try {
+      return itemRepository.saveAndFlush(item);
+    } catch (DataIntegrityViolationException ex) {
+      throw new AppException(ErrorCode.ITEM_ALREADY_EXISTS_IN_COLLECTION);
+    }
   }
 
   @Override

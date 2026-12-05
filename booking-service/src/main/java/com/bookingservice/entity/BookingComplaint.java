@@ -87,7 +87,7 @@ public class BookingComplaint {
     @Column(name = "admin_decision", length = 50)
     private AdminComplaintDecision adminDecision;
 
-    @Column(name = "refund_amount", precision = 12, scale = 2)
+    @Column(name = "refund_amount", precision = 14, scale = 2)
     private BigDecimal refundAmount;
 
     @Column(name = "resolved_at")

@@ -35,22 +35,6 @@ spring:
             response-timeout: ${gateway.downstream.response-timeout-seconds}s
             pool:
               acquire-timeout: ${gateway.downstream.pending-acquire-timeout-ms}
-          globalcors:
-            add-to-simple-url-handler-mapping: true
-            cors-configurations:
-              '[/**]':
-                allowed-origin-patterns: ${APP_CORS_ALLOWED_ORIGIN_PATTERNS:http://localhost:5173,http://localhost:3000,http://localhost:3001}
-                allowed-methods:
-                  - GET
-                  - POST
-                  - PUT
-                  - PATCH
-                  - DELETE
-                  - OPTIONS
-                allowed-headers:
-                  - "*"
-                allow-credentials: true
-                max-age: 3600
 
           default-filters:
             - DedupeResponseHeader=Access-Control-Allow-Credentials Access-Control-Allow-Origin, RETAIN_FIRST

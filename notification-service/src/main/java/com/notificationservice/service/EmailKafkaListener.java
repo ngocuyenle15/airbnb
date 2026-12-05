@@ -1,6 +1,7 @@
 package com.notificationservice.service;
 
 import com.event.dto.NotificationEvent;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.notificationservice.config.TemplateMappingConfig;
 import com.notificationservice.dto.request.Recipient;
 import com.notificationservice.dto.request.SendEmailRequest;
@@ -10,7 +11,9 @@ import lombok.experimental.FieldDefaults;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
-import tools.jackson.databind.ObjectMapper;
+
+import java.io.IOException;
+import java.util.Map;
 
 @Slf4j
 @Component
@@ -24,15 +27,25 @@ public class EmailKafkaListener {
 
     @KafkaListener(topics = "user.notification.email")
     public void send(byte[] message) {
-        NotificationEvent event = objectMapper.readValue(message, NotificationEvent.class);
+        NotificationEvent event;
+        try {
+            event = objectMapper.readValue(message, NotificationEvent.class);
+        } catch (IOException ex) {
+            throw new IllegalStateException("Failed to deserialize email notification event", ex);
+        }
 
         String templateName = mappingConfig.getTemplates().get(event.getEventType());
         if (templateName == null) {
             throw new IllegalArgumentException("No email template mapping for event " + event.getEventType());
         }
 
-        String html = templateEngineService.render(templateName, event.getPayload());
-        String subject = "Welcome " + event.getPayload().get("firstName");
+        Map<String, Object> payload = event.getPayload() != null ? event.getPayload() : Map.of();
+        String html = templateEngineService.render(templateName, payload);
+        Object rawFirstName = payload.get("firstName");
+        String firstName = rawFirstName != null && !String.valueOf(rawFirstName).isBlank()
+                ? String.valueOf(rawFirstName).trim()
+                : "there";
+        String subject = "Welcome " + firstName;
 
         log.info("Received email event {}", event.getEventType());
 

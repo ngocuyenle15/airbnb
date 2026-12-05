@@ -62,7 +62,7 @@ const mapRoomToCard = (room: RoomResult): HomeListingCardResponse | null => {
       cover ||
       "https://images.unsplash.com/photo-1505693416388-ac5ce068fe85?q=80&w=1200&auto=format&fit=crop",
     basePrice: room.basePrice || room.pricing?.basePrice || 0,
-    currency: room.currency || room.pricing?.currency || "USD",
+    currency: room.currency || room.pricing?.currency || "VND",
     rating: room.rating || 0,
     maxGuests:
       typeof room.maxGuests === "number" && room.maxGuests > 0
@@ -114,27 +114,37 @@ export default function WishlistCollectionDetailPage() {
         useWishlistStore.getState().items[categoryId] || []
       ).slice();
 
-      const resolvedEntries: WishlistCardEntry[] = await Promise.all(
-        categoryItems.map(async (item): Promise<WishlistCardEntry> => {
-          try {
-            const res = await listingAPI.getRoomById(item.listingId);
-            const card = mapRoomToCard(unwrapApiData(res.data));
-            if (card) {
-              return { kind: "available", listing: card };
+      const listingIds = Array.from(
+        new Set(categoryItems.map((item) => item.listingId)),
+      );
+      const listingsById = new Map<string, RoomResult>();
+      if (listingIds.length > 0) {
+        try {
+          const res = await listingAPI.getListingsByIds(listingIds);
+          const batchListings = unwrapApiData(res.data) ?? [];
+          for (const listing of batchListings) {
+            if (listing?.listingId) {
+              listingsById.set(listing.listingId, listing as RoomResult);
             }
-            return {
-              kind: "unavailable",
-              listingId: item.listingId,
-              itemId: item.itemId,
-            };
-          } catch {
-            return {
-              kind: "unavailable",
-              listingId: item.listingId,
-              itemId: item.itemId,
-            };
           }
-        }),
+        } catch {
+          // Listings not returned in batch will appear as unavailable cards.
+        }
+      }
+
+      const resolvedEntries: WishlistCardEntry[] = categoryItems.map(
+        (item): WishlistCardEntry => {
+          const room = listingsById.get(item.listingId);
+          const card = room ? mapRoomToCard(room) : null;
+          if (card) {
+            return { kind: "available", listing: card };
+          }
+          return {
+            kind: "unavailable",
+            listingId: item.listingId,
+            itemId: item.itemId,
+          };
+        },
       );
 
       if (!cancelled) {

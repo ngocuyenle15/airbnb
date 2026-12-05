@@ -71,7 +71,8 @@ class ActivityControllerSecurityTest {
     Jwt bookingServiceJwt = Jwt.withTokenValue("token")
         .header("alg", "none")
         .subject("service-account-booking-service")
-        .claim("azp", "booking-service")
+        .claim("azp", "booking_service")
+        .claim("realm_access", java.util.Map.of("roles", java.util.List.of("SERVICE_BOOKING")))
         .build();
 
     controller.createActivity(

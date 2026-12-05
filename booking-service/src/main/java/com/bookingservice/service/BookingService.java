@@ -23,6 +23,7 @@ import com.bookingservice.dto.response.GuestCancellationQuoteResponse;
 import com.bookingservice.dto.response.HostCancellationQuoteResponse;
 import com.bookingservice.dto.response.HostReservationsPageResponse;
 import com.bookingservice.dto.response.ListingAccessInfoResponse;
+import com.bookingservice.dto.response.ListingAvailabilityCheckResponse;
 import com.bookingservice.dto.response.ListingPriceQuoteResponse;
 import com.bookingservice.dto.response.ListingResponse;
 import com.bookingservice.dto.response.PublicUserResponse;
@@ -34,11 +35,14 @@ import com.bookingservice.entity.BookingCancellationQuote;
 import com.bookingservice.entity.BookingStatus;
 import com.bookingservice.entity.ComplaintStatus;
 import com.bookingservice.entity.HostCancellationQuote;
+import com.bookingservice.entity.HostPenalty;
+import com.bookingservice.entity.RefundOutbox;
 import com.bookingservice.exception.BusinessException;
 import com.bookingservice.repository.BookingCancellationQuoteRepository;
 import com.bookingservice.repository.BookingComplaintRepository;
 import com.bookingservice.repository.BookingRepository;
 import com.bookingservice.repository.HostCancellationQuoteRepository;
+import com.bookingservice.repository.client.ActivityClient;
 import com.bookingservice.repository.client.ListingClient;
 import com.bookingservice.constant.CurrencyAmounts;
 import com.bookingservice.security.ServiceRoles;
@@ -93,6 +97,12 @@ public class BookingService {
     static final int MAX_PENDING_BOOKINGS_PER_GUEST = 3;
     static final int ADMIN_TEXT_SEARCH_MAX_CANDIDATES = 1000;
 
+    private static final List<ComplaintStatus> OPEN_COMPLAINT_STATUSES = List.of(
+            ComplaintStatus.WAITING_HOST_RESPONSE,
+            ComplaintStatus.OPEN,
+            ComplaintStatus.ESCALATED_TO_ADMIN
+    );
+
     private final BookingRepository bookingRepository;
     private final BookingCancellationQuoteRepository cancellationQuoteRepository;
     private final BookingComplaintRepository complaintRepository;
@@ -105,6 +115,8 @@ public class BookingService {
     private final TransactionTemplate transactionTemplate;
     private final ServiceTokenProvider serviceTokenProvider;
     private final RefundOutboxService refundOutboxService;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private ActivityClient activityClient;
 
     private record PricingSnapshot(
             BigDecimal nightlyPrice,
@@ -128,10 +140,33 @@ public class BookingService {
     ) {
     }
 
-    private record ReservationStatusUpdateResult(
+    private record HostCancellationCommitResult(
             Booking booking,
-            BookingStatus previousStatus
+            HostCancellationQuote quote,
+            HostPenalty penalty
     ) {
+    }
+
+    private LocalDateTime nowBusiness() {
+        return LocalDateTime.now(BUSINESS_ZONE);
+    }
+
+    private LocalDate todayBusiness() {
+        return LocalDate.now(BUSINESS_ZONE);
+    }
+
+    private String resolveListingReadToken(Jwt jwt) {
+        if (serviceTokenProvider != null) {
+            try {
+                String token = serviceTokenProvider.bearerToken();
+                if (token != null && !token.isBlank()) {
+                    return token;
+                }
+            } catch (RuntimeException ex) {
+                log.debug("Falling back to caller JWT for listing read: {}", ex.getMessage());
+            }
+        }
+        return jwt != null ? "Bearer " + jwt.getTokenValue() : "";
     }
 
     @Transactional(readOnly = true)
@@ -140,7 +175,7 @@ public class BookingService {
             return false;
         }
 
-        return bookingRepository.findConflictingBookings(listingId, checkIn, checkOut).isEmpty();
+        return bookingRepository.findConflictingBookings(listingId, checkIn, checkOut, nowBusiness()).isEmpty();
     }
 
     @Transactional(readOnly = true)
@@ -150,7 +185,7 @@ public class BookingService {
         }
 
         Set<LocalDate> unavailableDates = new TreeSet<>();
-        List<Booking> conflictingBookings = bookingRepository.findConflictingBookings(listingId, checkIn, checkOut);
+        List<Booking> conflictingBookings = bookingRepository.findConflictingBookings(listingId, checkIn, checkOut, nowBusiness());
 
         for (Booking booking : conflictingBookings) {
             LocalDate blockedDate = booking.getCheckInDate().isAfter(checkIn)
@@ -194,7 +229,7 @@ public class BookingService {
         List<BookingStatus> queryStatuses = hasStatuses ? statuses : List.of(BookingStatus.PENDING_PAYMENT);
         int safeSize = Math.max(1, Math.min(size, 200));
         int safePage = Math.max(0, page);
-        String bearerToken = "Bearer " + jwt.getTokenValue();
+        String bearerToken = resolveListingReadToken(jwt);
 
         if (hasAdminTextFilters(search, guest, host, listing, bookingCode)) {
             // K3: text filters match guest/host/listing names owned by other services, so they run in
@@ -278,7 +313,7 @@ public class BookingService {
 
         Booking booking = bookingRepository.findById(bookingId)
                 .orElseThrow(() -> BusinessException.notFound("Reservation not found"));
-        ListingResponse listing = fetchListingSafely("Bearer " + jwt.getTokenValue(), booking.getListingId());
+        ListingResponse listing = fetchListingSafely(resolveListingReadToken(jwt), booking.getListingId());
         PublicUserResponse guest = fetchGuestProfile(booking.getGuestId());
         PublicUserResponse host = fetchHostProfile(booking.getHostId());
         UUID complaintId = complaintRepository.findByBookingIdOrderByCreatedAtDesc(booking.getBookingId())
@@ -286,7 +321,10 @@ public class BookingService {
                 .findFirst()
                 .map(com.bookingservice.entity.BookingComplaint::getComplaintId)
                 .orElse(null);
-        return mapToAdminReservationDetail(booking, listing, guest, host, complaintId);
+        List<RefundOutbox> refundOutboxes = refundOutboxService != null
+                ? refundOutboxService.findByBookingId(booking.getBookingId())
+                : List.of();
+        return mapToAdminReservationDetail(booking, listing, guest, host, complaintId, refundOutboxes);
     }
 
     private boolean matchesAdminReservationFilters(
@@ -399,8 +437,49 @@ public class BookingService {
             ListingResponse listing,
             PublicUserResponse guest,
             PublicUserResponse host,
-            UUID complaintId
+            UUID complaintId,
+            List<RefundOutbox> refundOutboxes
     ) {
+        List<AdminReservationDetailResponse.RefundSummary> refunds = (refundOutboxes == null ? List.<RefundOutbox>of() : refundOutboxes)
+                .stream()
+                .map(outbox -> AdminReservationDetailResponse.RefundSummary.builder()
+                        .refundId(outbox.getId())
+                        .status(outbox.getStatus() != null ? outbox.getStatus().name() : null)
+                        .amount(outbox.getAmount())
+                        .currency(booking.getCurrency())
+                        .businessCause(outbox.getBusinessCause())
+                        .createdAt(outbox.getCreatedAt())
+                        .build())
+                .toList();
+
+        List<AdminReservationDetailResponse.TimelineItem> timeline = new ArrayList<>();
+        if (booking.getCreatedAt() != null) {
+            timeline.add(timelineItem("created", "Booking created", "Reservation request was created.", booking.getCreatedAt()));
+        }
+        if (booking.getPaidAt() != null) {
+            timeline.add(timelineItem("paid", "Payment confirmed", "Payment succeeded and booking was confirmed.", booking.getPaidAt()));
+        }
+        if (booking.getCheckedInAt() != null) {
+            timeline.add(timelineItem("checked-in", "Checked in", "Stay check-in started.", booking.getCheckedInAt()));
+        } else {
+            timeline.add(timelineItem("check-in", "Scheduled check-in", "Expected start of stay.", resolveScheduledCheckInAt(booking)));
+        }
+        if (booking.getCheckedOutAt() != null) {
+            timeline.add(timelineItem("checked-out", "Checked out", "Stay check-out completed.", booking.getCheckedOutAt()));
+        } else {
+            timeline.add(timelineItem("check-out", "Scheduled check-out", "Expected end of stay.", resolveScheduledCheckOutAt(booking)));
+        }
+        if (booking.getCompletedAt() != null) {
+            timeline.add(timelineItem("completed", "Booking completed", "Post-checkout review/complaint window closed.", booking.getCompletedAt()));
+        }
+        if (booking.getCancelledAt() != null) {
+            timeline.add(timelineItem("cancelled", "Booking cancelled",
+                    booking.getCancellationReason() != null && !booking.getCancellationReason().isBlank()
+                            ? booking.getCancellationReason()
+                            : "Reservation was cancelled.",
+                    booking.getCancelledAt()));
+        }
+
         return AdminReservationDetailResponse.builder()
                 .bookingId(booking.getBookingId())
                 .reservationCode(reservationCode(booking))
@@ -438,12 +517,8 @@ public class BookingService {
                         .currency(booking.getCurrency())
                         .paidAt(booking.getPaidAt())
                         .build())
-                .refunds(List.of())
-                .timeline(List.of(
-                        timelineItem("created", "Booking created", "Reservation request was created.", booking.getCreatedAt()),
-                        timelineItem("check-in", "Check-in date", "Expected start of stay.", booking.getCheckInDate().atStartOfDay()),
-                        timelineItem("check-out", "Check-out date", "Expected end of stay.", booking.getCheckOutDate().atStartOfDay())
-                ))
+                .refunds(refunds)
+                .timeline(timeline)
                 .complaintId(complaintId)
                 .build();
     }
@@ -463,7 +538,7 @@ public class BookingService {
     }
 
     private String reservationCode(Booking booking) {
-        return booking.getBookingId().toString().substring(0, 8).toUpperCase();
+        return buildReservationCode(booking.getBookingId());
     }
 
     private String paymentStatus(Booking booking) {
@@ -486,7 +561,7 @@ public class BookingService {
         List<String> flags = new ArrayList<>();
         if (booking.getStatus() == BookingStatus.PENDING_PAYMENT
                 && booking.getExpiresAt() != null
-                && booking.getExpiresAt().isBefore(LocalDateTime.now())) {
+                && booking.getExpiresAt().isBefore(nowBusiness())) {
             flags.add("PAYMENT_EXPIRED");
         }
         if (booking.getStatus() == BookingStatus.CANCELLED_BY_ADMIN) {
@@ -516,7 +591,7 @@ public class BookingService {
         }
 
         Set<UUID> unavailableListingIds = new HashSet<>(
-                bookingRepository.findUnavailableListingIds(distinctListingIds, checkIn, checkOut));
+                bookingRepository.findUnavailableListingIds(distinctListingIds, checkIn, checkOut, nowBusiness()));
 
         return distinctListingIds.stream()
                 .collect(Collectors.toMap(Function.identity(), listingId -> !unavailableListingIds.contains(listingId)));
@@ -528,7 +603,7 @@ public class BookingService {
             return false;
         }
 
-        return bookingRepository.existsActiveBlockingBooking(listingId);
+        return bookingRepository.existsActiveBlockingBooking(listingId, nowBusiness());
     }
 
     public CreateBookingResponse createBooking(CreateBookingRequest request) {
@@ -539,36 +614,59 @@ public class BookingService {
             throw BusinessException.badRequest("Check-out date must be after check-in date");
         }
         // B9: @FutureOrPresent was commented out and would use the JVM zone anyway.
-        LocalDate today = LocalDate.now(BUSINESS_ZONE);
+        LocalDate today = todayBusiness();
         if (request.getCheckInDate().isBefore(today)) {
             throw BusinessException.badRequest("Check-in date must be today or later");
         }
         long pendingForGuest = bookingRepository.countByGuestIdAndStatusAndExpiresAtAfter(
-                guestId, BookingStatus.PENDING_PAYMENT, LocalDateTime.now());
+                guestId, BookingStatus.PENDING_PAYMENT, nowBusiness());
         if (pendingForGuest >= MAX_PENDING_BOOKINGS_PER_GUEST) {
             throw BusinessException.conflict("Too many unpaid bookings. Complete or wait for them to expire first.");
         }
 
+        String callerBearer = "Bearer " + jwt.getTokenValue();
         ListingResponse listing = listingClient
-                .getListingById("Bearer " + jwt.getTokenValue(), request.getRoomId())
+                .getListingById(callerBearer, request.getRoomId())
                 .getData();
-        validateListingApproval(listing, request);
+        validateListingApproval(listing, request, guestId);
+        validateHostCalendarAvailability(callerBearer, request.getRoomId(), request.getCheckInDate(), request.getCheckOutDate());
 
         int totalNights = (int) ChronoUnit.DAYS.between(request.getCheckInDate(), request.getCheckOutDate());
         ListingPriceQuoteResponse quote = listingClient.getPriceQuote(
-                "Bearer " + jwt.getTokenValue(), request.getRoomId(), request.getCheckInDate(), request.getCheckOutDate());
+                callerBearer, request.getRoomId(), request.getCheckInDate(), request.getCheckOutDate());
         PricingSnapshot pricing = buildPricingSnapshot(listing, quote, request, totalNights);
         Booking saved = createPendingBookingInTransaction(request, guestId, listing, pricing, totalNights);
         publishBookingEvent("BOOKING_REQUEST_CREATED", saved, true, false, false);
+        long platformFeeAmount = computePlatformFeeAmount(saved);
+        long hostAmount = Math.max(0L, saved.getTotalPrice() - platformFeeAmount);
         return CreateBookingResponse.builder()
                 .bookingId(saved.getBookingId())
                 .hostId(saved.getHostId().toString())
                 .status(saved.getStatus())
                 .totalAmount(saved.getTotalPrice())
+                .platformFeeAmount(platformFeeAmount)
+                .hostAmount(hostAmount)
                 .currency(saved.getCurrency())
                 .expiresAt(saved.getExpiresAt())
                 .message("Booking created. Complete payment before it expires.")
                 .build();
+    }
+
+    private void validateHostCalendarAvailability(
+            String bearerToken,
+            UUID listingId,
+            LocalDate checkIn,
+            LocalDate checkOut
+    ) {
+        ApiResponse<ListingAvailabilityCheckResponse> response = listingClient.checkBookableAvailability(
+                bearerToken, listingId, checkIn, checkOut);
+        ListingAvailabilityCheckResponse availability = response != null ? response.getData() : null;
+        if (availability != null && !availability.isAvailable()) {
+            String message = availability.getReason() != null && !availability.getReason().isBlank()
+                    ? availability.getReason()
+                    : "Listing is not available for the selected dates";
+            throw BusinessException.conflict(message);
+        }
     }
 
     private Booking createPendingBookingInTransaction(
@@ -585,7 +683,7 @@ public class BookingService {
             }
 
             List<Booking> conflictingBookings = bookingRepository.findConflictingBookings(
-                    request.getRoomId(), request.getCheckInDate(), request.getCheckOutDate());
+                    request.getRoomId(), request.getCheckInDate(), request.getCheckOutDate(), nowBusiness());
             if (!conflictingBookings.isEmpty()) {
                 throw BusinessException.conflict("Listing is not available for the selected dates");
             }
@@ -644,26 +742,47 @@ public class BookingService {
 
         BookingStatus previousStatus = booking.getStatus();
         validateStatusTransition(previousStatus, request.getStatus());
+        LocalDateTime now = nowBusiness();
+
+        if (previousStatus == BookingStatus.PENDING_PAYMENT && request.getStatus() == BookingStatus.CONFIRMED) {
+            if (booking.getExpiresAt() != null && booking.getExpiresAt().isBefore(now)) {
+                booking.setStatus(BookingStatus.EXPIRED);
+                Booking expired = bookingRepository.save(booking);
+                publishBookingEvent("BOOKING_EXPIRED", expired, true, false, false);
+                throw BusinessException.conflict("Booking has expired before payment confirmation");
+            }
+            if (Boolean.FALSE.equals(bookingRepository.tryAcquireListingBookingLock(booking.getListingId().toString()))) {
+                throw BusinessException.conflict("Another booking is being processed for this listing. Please try again.");
+            }
+            List<Booking> conflicts = bookingRepository.findConflictingBookings(
+                    booking.getListingId(), booking.getCheckInDate(), booking.getCheckOutDate(), now);
+            boolean hasOtherConflict = conflicts != null && conflicts.stream()
+                    .anyMatch(other -> other.getBookingId() != null && !other.getBookingId().equals(booking.getBookingId()));
+            if (hasOtherConflict) {
+                throw BusinessException.conflict("Listing is no longer available for the selected dates");
+            }
+        }
+
         booking.setStatus(request.getStatus());
 
         if (request.getPaymentIntentId() != null) {
             booking.setPaymentIntentId(request.getPaymentIntentId());
         }
         if (request.getStatus() == BookingStatus.CONFIRMED) {
-            booking.setPaidAt(LocalDateTime.now());
+            booking.setPaidAt(now);
         }
         if (request.getStatus() == BookingStatus.CHECKED_IN && booking.getCheckedInAt() == null) {
-            booking.setCheckedInAt(LocalDateTime.now());
+            booking.setCheckedInAt(now);
         }
         if ((request.getStatus() == BookingStatus.CHECKED_OUT || request.getStatus() == BookingStatus.COMPLETED)
                 && booking.getCheckedOutAt() == null) {
-            booking.setCheckedOutAt(LocalDateTime.now());
+            booking.setCheckedOutAt(now);
         }
         if (request.getStatus() == BookingStatus.COMPLETED && booking.getCompletedAt() == null) {
-            booking.setCompletedAt(LocalDateTime.now());
+            booking.setCompletedAt(now);
         }
         if (isCancelledStatus(request.getStatus()) && booking.getCancelledAt() == null) {
-            booking.setCancelledAt(LocalDateTime.now());
+            booking.setCancelledAt(now);
         }
         if (isCancelledStatus(request.getStatus()) && request.getReason() != null) {
             booking.setCancellationReason(request.getReason());
@@ -671,7 +790,41 @@ public class BookingService {
 
         Booking saved = bookingRepository.save(booking);
         publishStatusTransitionEvent(previousStatus, saved);
+        if (previousStatus != BookingStatus.CONFIRMED && saved.getStatus() == BookingStatus.CONFIRMED) {
+            emitBookingActivityAfterCommit(saved);
+        }
         return mapToResponse(saved);
+    }
+
+    private void emitBookingActivityAfterCommit(Booking booking) {
+        if (activityClient == null || serviceTokenProvider == null
+                || booking == null || booking.getGuestId() == null || booking.getListingId() == null) {
+            return;
+        }
+        String guestId = booking.getGuestId().toString();
+        String listingId = booking.getListingId().toString();
+        Runnable send = () -> java.util.concurrent.CompletableFuture.runAsync(() -> {
+            try {
+                activityClient.recordActivity(
+                        serviceTokenProvider.bearerToken(),
+                        new ActivityClient.ActivityRecordRequest(guestId, listingId, "BOOKING")
+                );
+            } catch (RuntimeException ex) {
+                log.warn("Best-effort BOOKING activity recording failed for bookingId={} listingId={}",
+                        booking.getBookingId(), listingId, ex);
+            }
+        });
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            send.run();
+                        }
+                    });
+        } else {
+            send.run();
+        }
     }
 
     @Transactional
@@ -719,9 +872,7 @@ public class BookingService {
             throw BusinessException.notFound("Booking not found");
         }
 
-        ListingResponse listing = listingClient
-                .getListingById("Bearer " + jwt.getTokenValue(), booking.getListingId())
-                .getData();
+        ListingResponse listing = fetchListingSafely(resolveListingReadToken(jwt), booking.getListingId());
 
         PublicUserResponse host = fetchHostProfile(booking.getHostId());
         ListingAccessInfoResponse accessInfo = fetchListingAccessInfo(booking);
@@ -749,7 +900,7 @@ public class BookingService {
                 .scheduledCheckInAt(resolveScheduledCheckInAt(booking))
                 .scheduledCheckOutAt(resolveScheduledCheckOutAt(booking))
                 .completedAt(booking.getCompletedAt())
-                .canReview(canReviewCompletedStay(booking, LocalDateTime.now()))
+                .canReview(canReviewCompletedStay(booking, nowBusiness()))
                 .build();
     }
 
@@ -765,7 +916,7 @@ public class BookingService {
 
         if (booking.getStatus() == BookingStatus.PENDING_PAYMENT
                 && booking.getExpiresAt() != null
-                && booking.getExpiresAt().isBefore(LocalDateTime.now())) {
+                && booking.getExpiresAt().isBefore(nowBusiness())) {
             booking.setStatus(BookingStatus.EXPIRED);
             Booking saved = bookingRepository.save(booking);
             publishBookingEvent("BOOKING_EXPIRED", saved, true, false, false);
@@ -793,8 +944,9 @@ public class BookingService {
         validateGuestCancellationEligibility(booking, guestId);
 
         // Tính toán số tiền refund dựa theo policy mà host chọn
+        LocalDateTime now = nowBusiness();
         String policyCode = normalizeCancellationPolicyCode(booking.getCancellationPolicyCode());
-        RefundBreakdown breakdown = calculateGuestRefund(booking, policyCode, LocalDateTime.now());
+        RefundBreakdown breakdown = calculateGuestRefund(booking, policyCode, now);
 
         // Lưu quote vào DB để quản lý, Quote này có giới hạn thười gian ví dụ 15p
         BookingCancellationQuote quote = cancellationQuoteRepository.save(BookingCancellationQuote.builder()
@@ -808,7 +960,7 @@ public class BookingService {
                 .taxesRefund(breakdown.taxesRefund())
                 .refundAmount(breakdown.refundAmount())
                 .nonRefundableAmount(breakdown.nonRefundableAmount())
-                .expiresAt(LocalDateTime.now().plusMinutes(GUEST_CANCELLATION_QUOTE_TTL_MINUTES))
+                .expiresAt(now.plusMinutes(GUEST_CANCELLATION_QUOTE_TTL_MINUTES))
                 .build());
 
         return mapToGuestCancellationQuoteResponse(quote);
@@ -818,7 +970,7 @@ public class BookingService {
     public BookingResponse confirmGuestCancellationQuote(UUID bookingId, ConfirmCancellationQuoteRequest request) {
         Jwt jwt = currentJwt();
         UUID guestId = UUID.fromString(jwt.getSubject());
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = nowBusiness();
 
         Booking booking = bookingRepository.findByIdForUpdate(bookingId)
                 .orElseThrow(() -> BusinessException.notFound("Booking not found"));
@@ -864,7 +1016,7 @@ public class BookingService {
     ) {
         Jwt jwt = currentJwt();
         UUID hostId = UUID.fromString(jwt.getSubject());
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = nowBusiness();
         Booking booking = bookingRepository.findById(bookingId)
                 .orElseThrow(() -> BusinessException.notFound("Reservation not found"));
 
@@ -891,56 +1043,72 @@ public class BookingService {
         return mapToHostCancellationQuoteResponse(quote);
     }
 
-    @Transactional
     public ReservationDetailResponse confirmHostCancellationQuote(
             UUID bookingId,
             ConfirmHostCancellationQuoteRequest request
     ) {
         Jwt jwt = currentJwt();
         UUID hostId = UUID.fromString(jwt.getSubject());
-        LocalDateTime now = LocalDateTime.now();
-        Booking booking = bookingRepository.findByIdForUpdate(bookingId)
-                .orElseThrow(() -> BusinessException.notFound("Reservation not found"));
+        LocalDateTime now = nowBusiness();
 
-        validateHostCancellationEligibility(booking, hostId, jwt);
+        HostCancellationCommitResult commitResult = transactionTemplate.execute(status -> {
+            Booking booking = bookingRepository.findByIdForUpdate(bookingId)
+                    .orElseThrow(() -> BusinessException.notFound("Reservation not found"));
 
-        HostCancellationQuote quote = hostCancellationQuoteRepository
-                .findByQuoteIdAndBookingIdForUpdate(request.getQuoteId(), bookingId)
-                .orElseThrow(() -> BusinessException.notFound("Cancellation quote not found"));
+            validateHostCancellationEligibility(booking, hostId, jwt);
 
-        if (!quote.getHostId().equals(booking.getHostId())) {
-            throw BusinessException.notFound("Cancellation quote not found");
+            HostCancellationQuote quote = hostCancellationQuoteRepository
+                    .findByQuoteIdAndBookingIdForUpdate(request.getQuoteId(), bookingId)
+                    .orElseThrow(() -> BusinessException.notFound("Cancellation quote not found"));
+
+            if (!quote.getHostId().equals(booking.getHostId())) {
+                throw BusinessException.notFound("Cancellation quote not found");
+            }
+            if (quote.getConfirmedAt() != null) {
+                throw BusinessException.conflict("Cancellation quote has already been used");
+            }
+            if (!quote.getExpiresAt().isAfter(now)) {
+                throw BusinessException.conflict("Cancellation quote has expired");
+            }
+
+            HostPenaltyService.ThresholdPreview liveThreshold = hostPenaltyService.previewThresholds(booking, now);
+            if (liveThreshold != null) {
+                quote.setListingActivePenaltyCount(liveThreshold.listingActivePenaltyCount());
+                quote.setHostActivePenaltyCount(liveThreshold.hostActivePenaltyCount());
+                quote.setWillSuspendListing(liveThreshold.willSuspendListing());
+                quote.setListingSuspendedUntil(liveThreshold.listingSuspendedUntil());
+                quote.setWillMarkHostAdminReview(liveThreshold.willMarkHostAdminReview());
+            }
+
+            booking.setStatus(BookingStatus.CANCELLED_BY_HOST);
+            booking.setCancelledAt(now);
+            booking.setCancellationReason(resolveHostCancellationReason(request.getReason(), quote));
+            quote.setConfirmedAt(now);
+
+            Booking saved = bookingRepository.save(booking);
+            HostCancellationQuote savedQuote = hostCancellationQuoteRepository.save(quote);
+            publishBookingEvent("BOOKING_CANCELLED_BY_HOST", saved, true, true, false);
+
+            // A1: recorded in this transaction, sent to payment-service after commit.
+            refundOutboxService.enqueue(bookingId, savedQuote.getGuestRefundAmount(), "HOST_CANCELLATION",
+                    "Host cancellation quote " + savedQuote.getQuoteId()
+                            + ", reason=" + savedQuote.getReasonCode()
+                            + ", penaltyPoints=" + savedQuote.getPenaltyPoints(),
+                    "CANCELLATION_QUOTE", savedQuote.getQuoteId());
+            publishRefundCreated(saved, savedQuote.getGuestRefundAmount(), "CANCELLATION_QUOTE", savedQuote.getQuoteId());
+            HostPenalty penalty = hostPenaltyService.createActivePenalty(saved, savedQuote, liveThreshold);
+            return new HostCancellationCommitResult(saved, savedQuote, penalty);
+        });
+
+        if (commitResult == null) {
+            throw new IllegalStateException("Host cancellation transaction completed without a result");
         }
-        if (quote.getConfirmedAt() != null) {
-            throw BusinessException.conflict("Cancellation quote has already been used");
-        }
-        if (!quote.getExpiresAt().isAfter(now)) {
-            throw BusinessException.conflict("Cancellation quote has expired");
-        }
 
-        booking.setStatus(BookingStatus.CANCELLED_BY_HOST);
-        booking.setCancelledAt(now);
-        booking.setCancellationReason(resolveHostCancellationReason(request.getReason(), quote));
-        quote.setConfirmedAt(now);
+        // Execute downstream HTTP calls outside DB transaction so remote slowness/errors never roll back cancellation.
+        applyHostPenaltyThresholdActions(commitResult.quote(), commitResult.penalty());
 
-        Booking saved = bookingRepository.save(booking);
-        hostCancellationQuoteRepository.save(quote);
-        publishBookingEvent("BOOKING_CANCELLED_BY_HOST", saved, true, true, false);
-
-        // A1: recorded in this transaction, sent to payment-service after commit.
-        refundOutboxService.enqueue(bookingId, quote.getGuestRefundAmount(), "HOST_CANCELLATION",
-                "Host cancellation quote " + quote.getQuoteId()
-                        + ", reason=" + quote.getReasonCode()
-                        + ", penaltyPoints=" + quote.getPenaltyPoints(),
-                "CANCELLATION_QUOTE", quote.getQuoteId());
-        publishRefundCreated(saved, quote.getGuestRefundAmount(), "CANCELLATION_QUOTE", quote.getQuoteId());
-        hostPenaltyService.createActivePenalty(saved, quote);
-        applyHostPenaltyThresholdActions(jwt, quote);
-
-        ListingResponse listing = listingClient
-                .getListingById("Bearer " + jwt.getTokenValue(), saved.getListingId())
-                .getData();
-        return mapToReservationDetailResponse(saved, listing, fetchGuestProfile(saved.getGuestId()));
+        ListingResponse listing = fetchListingSafely(resolveListingReadToken(jwt), commitResult.booking().getListingId());
+        return mapToReservationDetailResponse(commitResult.booking(), listing, fetchGuestProfile(commitResult.booking().getGuestId()));
     }
 
     /**
@@ -990,7 +1158,7 @@ public class BookingService {
     @Transactional
     public int expirePendingBookings() {
         List<Booking> expired = bookingRepository.findExpiredPendingForUpdate(
-                LocalDateTime.now(),
+                nowBusiness(),
                 PageRequest.of(0, EXPIRATION_BATCH_SIZE)
         );
         expired.forEach(booking -> booking.setStatus(BookingStatus.EXPIRED));
@@ -1089,7 +1257,7 @@ public class BookingService {
                 || status == BookingStatus.COMPLETED;
     }
 
-    private void validateListingApproval(ListingResponse listing, CreateBookingRequest request) {
+    private void validateListingApproval(ListingResponse listing, CreateBookingRequest request, UUID guestId) {
         if (listing == null) {
             throw BusinessException.notFound("Listing not found");
         }
@@ -1102,6 +1270,9 @@ public class BookingService {
         if (listing.getHostId() == null || listing.getHostId().isBlank()) {
             throw BusinessException.conflict("Listing host is not payout eligible");
         }
+        if (guestId != null && listing.getHostId().trim().equalsIgnoreCase(guestId.toString())) {
+            throw BusinessException.badRequest("Hosts cannot book their own listing");
+        }
         if (listing.getPricing() == null || listing.getPricing().getBasePrice() == null) {
             throw BusinessException.conflict("Listing pricing is not configured");
         }
@@ -1109,12 +1280,16 @@ public class BookingService {
             throw BusinessException.conflict("Listing capacity is not configured");
         }
 
-        int stayingGuests = adultCount(request.getNumberOfAdults()) + safeCount(request.getNumberOfChildren());
+        int children = safeCount(request.getNumberOfChildren());
+        int stayingGuests = adultCount(request.getNumberOfAdults()) + children;
         if (stayingGuests <= 0) {
             throw BusinessException.badRequest("At least one adult or child is required");
         }
         if (stayingGuests > listing.getMaxGuests()) {
             throw BusinessException.badRequest("Guest count exceeds listing capacity");
+        }
+        if (children > 0 && listing.getHouseRules() != null && Boolean.FALSE.equals(listing.getHouseRules().getChildrenAllowed())) {
+            throw BusinessException.badRequest("Children are not allowed for this listing");
         }
 
         int pets = safeCount(request.getNumberOfPets());
@@ -1188,7 +1363,7 @@ public class BookingService {
             throw BusinessException.conflict("Booking cannot be cancelled");
         }
         LocalDateTime scheduledCheckInAt = resolveScheduledCheckInAt(booking);
-        if (booking.getCheckedInAt() != null || !LocalDateTime.now().isBefore(scheduledCheckInAt)) {
+        if (booking.getCheckedInAt() != null || !nowBusiness().isBefore(scheduledCheckInAt)) {
             throw BusinessException.conflict("Guest cancellation is not available after check-in");
         }
         if (booking.getPaymentIntentId() == null || booking.getPaymentIntentId().isBlank() || booking.getPaidAt() == null) {
@@ -1210,7 +1385,7 @@ public class BookingService {
             throw BusinessException.conflict("Reservation cannot be cancelled by host");
         }
         LocalDateTime scheduledCheckInAt = resolveScheduledCheckInAt(booking);
-        if (booking.getCheckedInAt() != null || !LocalDateTime.now().isBefore(scheduledCheckInAt)) {
+        if (booking.getCheckedInAt() != null || !nowBusiness().isBefore(scheduledCheckInAt)) {
             throw BusinessException.conflict("Host cancellation is not available after check-in");
         }
         if (booking.getPaymentIntentId() == null || booking.getPaymentIntentId().isBlank() || booking.getPaidAt() == null) {
@@ -1224,7 +1399,7 @@ public class BookingService {
     }
 
     private int calculateHostPenaltyPoints(Booking booking, LocalDateTime now) {
-        long hoursUntilCheckIn = ChronoUnit.HOURS.between(now, booking.getCheckInDate().atStartOfDay());
+        long hoursUntilCheckIn = ChronoUnit.HOURS.between(now, resolveScheduledCheckInAt(booking));
         if (hoursUntilCheckIn > 24L * 7L) {
             return 1;
         }
@@ -1242,7 +1417,7 @@ public class BookingService {
         return "Host cancellation: " + quote.getReasonCode() + " - " + trimmed;
     }
 
-    private void applyHostPenaltyThresholdActions(Jwt jwt, HostCancellationQuote quote) {
+    private void applyHostPenaltyThresholdActions(HostCancellationQuote quote, HostPenalty penalty) {
         if (!Boolean.TRUE.equals(quote.getWillSuspendListing())) {
             return;
         }
@@ -1266,7 +1441,11 @@ public class BookingService {
                     quote.getListingSuspendedUntil()
             );
         } catch (RuntimeException exception) {
-            log.warn("Failed to suspend listing {} after host penalty threshold", quote.getListingId(), exception);
+            log.warn("Failed to suspend listing {} after host penalty threshold; clearing suspension flag on penalty {}",
+                    quote.getListingId(), penalty != null ? penalty.getPenaltyId() : null, exception);
+            if (penalty != null) {
+                hostPenaltyService.markListingSuspensionFailed(penalty.getPenaltyId());
+            }
         }
     }
 
@@ -1411,18 +1590,12 @@ public class BookingService {
         Jwt jwt = currentJwt();
         UUID userId = UUID.fromString(jwt.getSubject());
 
-        List<Booking> bookings = bookingRepository.findBookingsByType(userId, type.name(), LocalDateTime.now());
+        List<Booking> bookings = bookingRepository.findBookingsByType(userId, type.name(), nowBusiness());
         if (bookings.isEmpty()) {
             return List.of();
         }
 
-        List<UUID> listingIds = bookings.stream().map(Booking::getListingId).distinct().toList();
-        List<ListingResponse> listings = listingClient
-                .getListingsByIds("Bearer " + jwt.getTokenValue(), new ListingBatchRequest(listingIds))
-                .getData();
-
-        Map<UUID, ListingResponse> listingMap = listings.stream()
-                .collect(java.util.stream.Collectors.toMap(ListingResponse::getListingId, listing -> listing));
+        Map<UUID, ListingResponse> listingMap = fetchListingsForBookings(resolveListingReadToken(jwt), bookings);
 
         return bookings.stream()
                 .map(booking -> mapToTripResponse(booking, listingMap.get(booking.getListingId())))
@@ -1443,9 +1616,7 @@ public class BookingService {
         Jwt jwt = currentJwt();
         boolean admin = isAdmin(jwt);
 
-        ListingResponse listing = listingClient
-                .getListingById("Bearer " + jwt.getTokenValue(), listingId)
-                .getData();
+        ListingResponse listing = fetchListingSafely(resolveListingReadToken(jwt), listingId);
 
         if (listing == null) {
             throw BusinessException.notFound("Listing not found");
@@ -1457,7 +1628,7 @@ public class BookingService {
         }
 
         List<Booking> bookings = findReservationsForListing(listingId, admin ? null : hostId, null).stream()
-                .filter(booking -> bookingMatchesStatusFilter(booking, statuses, LocalDateTime.now()))
+                .filter(booking -> bookingMatchesStatusFilter(booking, statuses, nowBusiness()))
                 .toList();
         Map<UUID, PublicUserResponse> guestMap = fetchGuestProfiles(bookings);
         return bookings.stream()
@@ -1494,7 +1665,7 @@ public class BookingService {
         Jwt jwt = currentJwt();
         boolean admin = isAdmin(jwt);
         UUID currentUserId = UUID.fromString(jwt.getSubject());
-        String bearerToken = "Bearer " + jwt.getTokenValue();
+        String bearerToken = resolveListingReadToken(jwt);
 
         UUID queryHostId = listingId != null && admin ? null : currentUserId;
         List<Booking> scopeBookings = bookingRepository.findReservationsForDashboard(
@@ -1582,83 +1753,8 @@ public class BookingService {
 
         ensureCanManageReservation(jwt, booking);
 
-        ListingResponse listing = listingClient
-                .getListingById("Bearer " + jwt.getTokenValue(), booking.getListingId())
-                .getData();
+        ListingResponse listing = fetchListingSafely(resolveListingReadToken(jwt), booking.getListingId());
         return mapToReservationDetailResponse(booking, listing, fetchGuestProfile(booking.getGuestId()));
-    }
-
-    /**
-     * Cập nhật trạng thái reservation từ host/admin.
-     *
-     * Input: reservationId + status/reason.
-     * Xử lý: lock row Booking, kiểm quyền, chặn host set trạng thái thuộc payment flow,
-     * validate transition, set timestamp nghiệp vụ, lưu DB.
-     * Output: ReservationDetailResponse mới nhất để frontend thay thế optimistic state.
-     */
-    public ReservationDetailResponse updateReservationStatus(UUID reservationId, UpdateBookingStatusRequest request) {
-        Jwt jwt = currentJwt();
-        ReservationStatusUpdateResult result = updateReservationStatusInTransaction(jwt, reservationId, request);
-        Booking saved = result.booking();
-
-        if (result.previousStatus() != saved.getStatus()) {
-            publishStatusTransitionEvent(result.previousStatus(), saved);
-        }
-        ListingResponse listing = listingClient
-                .getListingById("Bearer " + jwt.getTokenValue(), saved.getListingId())
-                .getData();
-        return mapToReservationDetailResponse(saved, listing, fetchGuestProfile(saved.getGuestId()));
-    }
-
-    private ReservationStatusUpdateResult updateReservationStatusInTransaction(
-            Jwt jwt,
-            UUID reservationId,
-            UpdateBookingStatusRequest request
-    ) {
-        ReservationStatusUpdateResult result = transactionTemplate.execute(status -> {
-            Booking booking = bookingRepository.findByIdForUpdate(reservationId)
-                    .orElseThrow(() -> BusinessException.notFound("Reservation not found"));
-
-            ensureCanManageReservation(jwt, booking);
-            validateReservationManagementStatus(request.getStatus());
-            if (request.getStatus() == BookingStatus.CANCELLED_BY_HOST) {
-                throw BusinessException.conflict("Host cancellation quote is required");
-            }
-
-            // Only DB mutation stays inside this transaction; enrichment and events run after commit.
-            BookingStatus previousStatus = booking.getStatus();
-            if (booking.getStatus() != request.getStatus()) {
-                validateStatusTransition(booking.getStatus(), request.getStatus());
-                booking.setStatus(request.getStatus());
-            }
-
-            if (request.getPaymentIntentId() != null) {
-                booking.setPaymentIntentId(request.getPaymentIntentId());
-            }
-            if (request.getStatus() == BookingStatus.CHECKED_IN && booking.getCheckedInAt() == null) {
-                booking.setCheckedInAt(LocalDateTime.now());
-            }
-            if ((request.getStatus() == BookingStatus.CHECKED_OUT || request.getStatus() == BookingStatus.COMPLETED)
-                    && booking.getCheckedOutAt() == null) {
-                booking.setCheckedOutAt(LocalDateTime.now());
-            }
-            if (request.getStatus() == BookingStatus.COMPLETED && booking.getCompletedAt() == null) {
-                booking.setCompletedAt(LocalDateTime.now());
-            }
-            if (isCancelledStatus(request.getStatus()) && booking.getCancelledAt() == null) {
-                booking.setCancelledAt(LocalDateTime.now());
-            }
-            if (isCancelledStatus(request.getStatus()) && request.getReason() != null) {
-                booking.setCancellationReason(request.getReason());
-            }
-
-            return new ReservationStatusUpdateResult(bookingRepository.save(booking), previousStatus);
-        });
-
-        if (result == null) {
-            throw new IllegalStateException("Update reservation status transaction completed without a result");
-        }
-        return result;
     }
 
     private List<ListingResponse> resolveReservationScopeListings(
@@ -1749,7 +1845,7 @@ public class BookingService {
                         .arrivalsToday(0)
                         .inHouse(0)
                         .revenue(0)
-                        .currency("USD")
+                        .currency("VND")
                         .build())
                 .statusCounts(Map.of(
                         "ALL", 0L,
@@ -1774,7 +1870,7 @@ public class BookingService {
             int page,
             int size
     ) {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = nowBusiness();
         List<Booking> filteredBookings = scopeBookings.stream()
                 .filter(booking -> bookingMatchesStatusFilter(booking, statuses, now))
                 .toList();
@@ -1898,7 +1994,7 @@ public class BookingService {
             LocalDate dateFrom,
             LocalDate dateTo
     ) {
-        if (!reservationMatchesStatusFilter(reservation, statuses, LocalDateTime.now())) {
+        if (!reservationMatchesStatusFilter(reservation, statuses, nowBusiness())) {
             return false;
         }
 
@@ -1999,8 +2095,8 @@ public class BookingService {
     }
 
     private int reservationPriority(ReservationResponse reservation) {
-        LocalDate today = LocalDate.now();
-        LocalDateTime now = LocalDateTime.now();
+        LocalDate today = todayBusiness();
+        LocalDateTime now = nowBusiness();
 
         if (reservation.getStatus() == BookingStatus.PENDING_PAYMENT) return 0;
         if (reservationMatchesStatusFilter(reservation, BookingStatus.CHECKED_IN, now)) return 1;
@@ -2021,8 +2117,8 @@ public class BookingService {
     }
 
     private int reservationPriority(Booking booking) {
-        LocalDate today = LocalDate.now();
-        LocalDateTime now = LocalDateTime.now();
+        LocalDate today = todayBusiness();
+        LocalDateTime now = nowBusiness();
 
         if (booking.getStatus() == BookingStatus.PENDING_PAYMENT) return 0;
         if (bookingMatchesStatusFilter(booking, BookingStatus.CHECKED_IN, now)) return 1;
@@ -2034,8 +2130,8 @@ public class BookingService {
     }
 
     private HostReservationsPageResponse.ReservationStats buildReservationStats(List<ReservationResponse> scopedReservations) {
-        LocalDate today = LocalDate.now();
-        LocalDateTime now = LocalDateTime.now();
+        LocalDate today = todayBusiness();
+        LocalDateTime now = nowBusiness();
         long revenue = scopedReservations.stream()
                 .filter(reservation -> reservation.getStatus() == BookingStatus.CONFIRMED
                         || reservation.getStatus() == BookingStatus.CHECKED_IN
@@ -2058,7 +2154,7 @@ public class BookingService {
                         .filter(reservation -> reservationMatchesStatusFilter(reservation, BookingStatus.CHECKED_IN, now))
                         .count())
                 .revenue(revenue)
-                .currency(scopedReservations.isEmpty() ? "USD" : scopedReservations.getFirst().getCurrency())
+                .currency(scopedReservations.isEmpty() ? "VND" : scopedReservations.getFirst().getCurrency())
                 .build();
     }
 
@@ -2085,8 +2181,8 @@ public class BookingService {
     }
 
     private HostReservationsPageResponse.ReservationStats buildReservationStatsFromBookings(List<Booking> scopeBookings) {
-        LocalDate today = LocalDate.now();
-        LocalDateTime now = LocalDateTime.now();
+        LocalDate today = todayBusiness();
+        LocalDateTime now = nowBusiness();
         long revenue = scopeBookings.stream()
                 .filter(booking -> booking.getStatus() == BookingStatus.CONFIRMED
                         || booking.getStatus() == BookingStatus.CHECKED_IN
@@ -2109,7 +2205,7 @@ public class BookingService {
                         .filter(booking -> bookingMatchesStatusFilter(booking, BookingStatus.CHECKED_IN, now))
                         .count())
                 .revenue(revenue)
-                .currency(scopeBookings.isEmpty() ? "USD" : scopeBookings.getFirst().getCurrency())
+                .currency(scopeBookings.isEmpty() ? "VND" : scopeBookings.getFirst().getCurrency())
                 .build();
     }
 
@@ -2138,7 +2234,7 @@ public class BookingService {
     }
 
     private long countBookingPhase(List<Booking> bookings, BookingStatus phaseStatus) {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = nowBusiness();
         return bookings.stream()
                 .filter(booking -> bookingMatchesStatusFilter(booking, phaseStatus, now))
                 .count();
@@ -2152,7 +2248,7 @@ public class BookingService {
     }
 
     private long countReservationPhase(List<ReservationResponse> reservations, BookingStatus phaseStatus) {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = nowBusiness();
         return reservations.stream()
                 .filter(reservation -> reservationMatchesStatusFilter(reservation, phaseStatus, now))
                 .count();
@@ -2197,7 +2293,7 @@ public class BookingService {
     }
 
     private List<ReservationResponse> buildNextReservations(List<ReservationResponse> filteredReservations) {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = nowBusiness();
 
         return filteredReservations.stream()
                 .filter(reservation -> !isCancelledStatus(reservation.getStatus())
@@ -2208,7 +2304,7 @@ public class BookingService {
     }
 
     private boolean isNextReservationBooking(Booking booking) {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = nowBusiness();
 
         return !isCancelledStatus(booking.getStatus())
                 && booking.getStatus() != BookingStatus.EXPIRED
@@ -2218,8 +2314,14 @@ public class BookingService {
     private BookingResponse mapToResponse(Booking booking) {
         long secondsUntilExpiry = 0;
         if (booking.getStatus() == BookingStatus.PENDING_PAYMENT && booking.getExpiresAt() != null) {
-            secondsUntilExpiry = Math.max(0, ChronoUnit.SECONDS.between(LocalDateTime.now(), booking.getExpiresAt()));
+            secondsUntilExpiry = Math.max(0, ChronoUnit.SECONDS.between(nowBusiness(), booking.getExpiresAt()));
         }
+
+        long platformFeeAmount = computePlatformFeeAmount(booking);
+        long hostAmount = Math.max(0L, booking.getTotalPrice() - platformFeeAmount);
+        boolean hasOpenComplaint = booking.getBookingId() != null
+                && complaintRepository.existsByBookingIdAndStatusIn(
+                        booking.getBookingId(), OPEN_COMPLAINT_STATUSES);
 
         return BookingResponse.builder()
                 .id(booking.getBookingId())
@@ -2232,6 +2334,9 @@ public class BookingService {
                 .scheduledCheckOutAt(resolveScheduledCheckOutAt(booking))
                 .totalNights(booking.getTotalNights())
                 .totalAmount(booking.getTotalPrice())
+                .platformFeeAmount(platformFeeAmount)
+                .hostAmount(hostAmount)
+                .hasOpenComplaint(hasOpenComplaint)
                 .currency(booking.getCurrency())
                 .status(booking.getStatus())
                 .statusDisplayName(BookingResponse.getStatusDisplayName(booking.getStatus()))
@@ -2247,6 +2352,16 @@ public class BookingService {
                 .guestNotes(booking.getGuestNotes())
                 .secondsUntilExpiry(secondsUntilExpiry)
                 .build();
+    }
+
+    private long computePlatformFeeAmount(Booking booking) {
+        BigDecimal serviceFee = booking.getServiceFee() != null ? booking.getServiceFee() : BigDecimal.ZERO;
+        BigDecimal taxes = booking.getTaxes() != null ? booking.getTaxes() : BigDecimal.ZERO;
+        long totalFee = serviceFee.add(taxes).setScale(0, RoundingMode.HALF_UP).longValue();
+        if (totalFee < 0L) {
+            return 0L;
+        }
+        return Math.min(totalFee, booking.getTotalPrice());
     }
 
     private BookingTripResponse mapToTripResponse(Booking booking, ListingResponse listing) {
@@ -2490,19 +2605,20 @@ public class BookingService {
                 .numInfants(booking.getNumInfants())
                 .numPets(booking.getNumPets())
                 .guestNotes(booking.getGuestNotes())
-                .listing(mapListingSummary(listing))
+                .listing(mapListingSummary(listing, booking.getStatus()))
                 .host(mapHostSummary(booking.getHostId(), host))
-                .accessInfo(buildAccessInfo(listing, accessInfo))
+                .accessInfo(buildAccessInfo(listing, accessInfo, isAccessInfoVisible(booking.getStatus())))
                 .payment(buildPaymentSummary(booking))
                 .cancellationPolicy(buildCancellationPolicy(booking))
                 .reviewSummary(buildReviewSummary(booking))
                 .build();
     }
 
-    private BookingDetailResponse.ListingStaySummary mapListingSummary(ListingResponse listing) {
+    private BookingDetailResponse.ListingStaySummary mapListingSummary(ListingResponse listing, BookingStatus status) {
         if (listing == null) {
             return null;
         }
+        boolean revealExactLocation = isAccessInfoVisible(status);
 
         return BookingDetailResponse.ListingStaySummary.builder()
                 .listingId(listing.getListingId())
@@ -2510,13 +2626,13 @@ public class BookingService {
                 .description(listing.getDescription())
                 .propertyType(listing.getPropertyType())
                 .roomType(listing.getRoomType())
-                .address(listing.getAddress())
+                .address(revealExactLocation ? listing.getAddress() : null)
                 .city(listing.getCity())
                 .state(listing.getState())
                 .country(listing.getCountry())
-                .postalCode(listing.getPostalCode())
-                .latitude(listing.getLatitude())
-                .longitude(listing.getLongitude())
+                .postalCode(revealExactLocation ? listing.getPostalCode() : null)
+                .latitude(revealExactLocation ? listing.getLatitude() : null)
+                .longitude(revealExactLocation ? listing.getLongitude() : null)
                 .maxGuests(listing.getMaxGuests())
                 .numBedrooms(listing.getNumBedrooms())
                 .numBeds(listing.getNumBeds())
@@ -2626,8 +2742,22 @@ public class BookingService {
                 || status == BookingStatus.COMPLETED;
     }
 
+    private boolean isWithinAccessInfoWindow(Booking booking) {
+        if (booking == null || !isAccessInfoVisible(booking.getStatus())) {
+            return false;
+        }
+        if (booking.getStatus() == BookingStatus.COMPLETED || booking.getCompletedAt() != null) {
+            return false;
+        }
+        if (booking.getCheckedOutAt() != null
+                && booking.getCheckedOutAt().plusHours(48).isBefore(nowBusiness())) {
+            return false;
+        }
+        return true;
+    }
+
     private ListingAccessInfoResponse fetchListingAccessInfo(Booking booking) {
-        if (booking == null || booking.getListingId() == null || !isAccessInfoVisible(booking.getStatus())) {
+        if (booking == null || booking.getListingId() == null || !isWithinAccessInfoWindow(booking)) {
             return null;
         }
         try {
@@ -2636,19 +2766,23 @@ public class BookingService {
                     booking.getListingId()
             );
             return response != null ? response.getData() : null;
+        } catch (feign.FeignException.NotFound notFound) {
+            log.debug("No listing access info configured for listing {}", booking.getListingId());
+            return null;
         } catch (RuntimeException exception) {
-            log.debug("No listing access info returned for listing {}: {}", booking.getListingId(), exception.getMessage());
+            log.warn("Failed to fetch listing access info for listing {}: {}", booking.getListingId(), exception.getMessage());
             return null;
         }
     }
 
     private BookingDetailResponse.AccessInfo buildAccessInfo(
             ListingResponse listing,
-            ListingAccessInfoResponse fetchedAccessInfo
+            ListingAccessInfoResponse fetchedAccessInfo,
+            boolean revealExactLocation
     ) {
         ListingAccessInfoResponse listingAccessInfo = fetchedAccessInfo != null
                 ? fetchedAccessInfo
-                : (listing != null ? listing.getAccessInfo() : null);
+                : (revealExactLocation && listing != null ? listing.getAccessInfo() : null);
         if (listingAccessInfo != null) {
             List<BookingDetailResponse.GuideStep> guideSteps = listingAccessInfo.getCheckInGuide() != null
                     && !listingAccessInfo.getCheckInGuide().isEmpty()
@@ -2660,7 +2794,7 @@ public class BookingService {
                             .imageUrl(step.getImageUrl())
                             .build())
                     .toList()
-                    : buildCheckInGuide(listing);
+                    : buildCheckInGuide(listing, revealExactLocation);
 
             return BookingDetailResponse.AccessInfo.builder()
                     .wifiPassword(listingAccessInfo.getWifiPassword())
@@ -2676,11 +2810,11 @@ public class BookingService {
                 .entryCode(null)
                 .smartLockInstructions(null)
                 .keyPickupInstructions(null)
-                .checkInGuide(buildCheckInGuide(listing))
+                .checkInGuide(buildCheckInGuide(listing, revealExactLocation))
                 .build();
     }
 
-    private List<BookingDetailResponse.GuideStep> buildCheckInGuide(ListingResponse listing) {
+    private List<BookingDetailResponse.GuideStep> buildCheckInGuide(ListingResponse listing, boolean revealExactLocation) {
         if (listing == null) {
             return List.of();
         }
@@ -2696,10 +2830,21 @@ public class BookingService {
                 BookingDetailResponse.GuideStep.builder()
                         .stepNumber(2)
                         .title("Use the listing address")
-                        .description(buildFullAddress(listing))
+                        .description(revealExactLocation ? buildFullAddress(listing) : buildApproximateAddress(listing))
                         .imageUrl(null)
                         .build()
         );
+    }
+
+    private String buildApproximateAddress(ListingResponse listing) {
+        String approx = java.util.stream.Stream.of(
+                        listing.getCity(),
+                        listing.getState(),
+                        listing.getCountry()
+                )
+                .filter(value -> value != null && !value.isBlank())
+                .collect(java.util.stream.Collectors.joining(", "));
+        return approx.isBlank() ? "Exact address will be shared after payment is confirmed." : approx;
     }
 
     private BookingDetailResponse.PaymentSummary buildPaymentSummary(Booking booking) {
@@ -2843,7 +2988,7 @@ public class BookingService {
     private String resolveTripLabel(Booking booking) {
         if (isCancelledStatus(booking.getStatus())) return "Cancelled trip";
         if (isPaidConfirmedStatus(booking.getStatus())) {
-            LocalDateTime now = LocalDateTime.now();
+            LocalDateTime now = nowBusiness();
             if (now.isBefore(resolveScheduledCheckInAt(booking))) return "Upcoming trip";
             if (now.isBefore(resolveScheduledCheckOutAt(booking))) return "Ongoing trip";
             return "Past trip";
@@ -2936,7 +3081,7 @@ public class BookingService {
         payload.put("listingName", listingName != null && !listingName.isBlank()
                 ? listingName
                 : "Listing " + listingId);
-        payload.put("suspendedAt", LocalDateTime.now());
+        payload.put("suspendedAt", nowBusiness());
         payload.put("suspendedUntil", suspendedUntil);
         payload.put("content", content != null ? content : "");
 

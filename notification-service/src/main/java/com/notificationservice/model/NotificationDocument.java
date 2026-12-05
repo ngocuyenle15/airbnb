@@ -9,6 +9,7 @@ import lombok.experimental.FieldDefaults;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.index.CompoundIndex;
 import org.springframework.data.mongodb.core.index.CompoundIndexes;
+import org.springframework.data.mongodb.core.index.Indexed;
 import org.springframework.data.mongodb.core.mapping.Document;
 
 import java.time.Instant;
@@ -33,9 +34,12 @@ import java.util.Map;
 public class NotificationDocument {
     public static final String USER_CREATED_INDEX = "user_created_idx";
     public static final String USER_READ_CREATED_INDEX = "user_read_created_idx";
+    public static final String EVENT_ID_INDEX = "idx_notifications_event_id";
 
     @Id
     String id;
+    @Indexed(name = NotificationDocument.EVENT_ID_INDEX, unique = true, sparse = true)
+    String eventId;
     String userId;
     String type;
     String title;

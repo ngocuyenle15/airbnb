@@ -88,4 +88,31 @@ class NotificationKafkaListenerTest {
 
         verifyNoInteractions(notificationStreamService);
     }
+
+    @Test
+    void fansOutAdminRoleNotificationsToAllActiveAdminsWithScopedEventId() {
+        AdminRecipientDirectory adminDirectory = mock(AdminRecipientDirectory.class);
+        when(adminDirectory.getActiveAdminIds()).thenReturn(java.util.List.of("admin-1", "admin-2"));
+        NotificationKafkaListener adminListener = new NotificationKafkaListener(
+                new ObjectMapper(), notificationService, notificationStreamService, adminDirectory);
+
+        NotificationDocument doc1 = NotificationDocument.builder().id("n1").userId("admin-1").type("COMPLAINT_ESCALATED").build();
+        NotificationDocument doc2 = NotificationDocument.builder().id("n2").userId("admin-2").type("COMPLAINT_ESCALATED").build();
+        NotificationResponse res1 = NotificationResponse.builder().id("n1").type("COMPLAINT_ESCALATED").build();
+        NotificationResponse res2 = NotificationResponse.builder().id("n2").type("COMPLAINT_ESCALATED").build();
+
+        when(notificationService.saveEvent(argThat(e -> e != null && "admin-1".equals(e.getRecipientId()) && "evt-9:admin-1".equals(e.getEventId()))))
+                .thenReturn(doc1);
+        when(notificationService.saveEvent(argThat(e -> e != null && "admin-2".equals(e.getRecipientId()) && "evt-9:admin-2".equals(e.getEventId()))))
+                .thenReturn(doc2);
+        when(notificationService.toResponse(doc1)).thenReturn(res1);
+        when(notificationService.toResponse(doc2)).thenReturn(res2);
+
+        adminListener.handle(("""
+                {"eventId":"evt-9","eventType":"COMPLAINT_ESCALATED","recipientRole":"ADMIN","payload":{"bookingId":"b-1"}}
+                """).getBytes());
+
+        verify(notificationStreamService).publish("admin-1", res1);
+        verify(notificationStreamService).publish("admin-2", res2);
+    }
 }

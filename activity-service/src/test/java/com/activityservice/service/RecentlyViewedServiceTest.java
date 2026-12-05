@@ -50,20 +50,10 @@ class RecentlyViewedServiceTest {
   }
 
   @Test
-  void getRecentlyViewedReturnsGlobalRecentViewsForAnonymousUser() {
-    Instant now = Instant.parse("2026-06-28T03:00:00Z");
-    when(userActivityRepository.findByEventTypeOrderByCreatedAtDesc(
-        eq(ActivityEventType.VIEW),
-        any()
-    )).thenReturn(List.of(
-        activity("C", now),
-        activity("D", now.minusSeconds(60))
-    ));
-
-    var result = recentlyViewedService.getRecentlyViewed("__anonymous__", 2);
-
-    assertThat(result).hasSize(2);
-    assertThat(result).extracting(item -> item.listingId()).containsExactly("C", "D");
+  void getRecentlyViewedReturnsEmptyListForAnonymousOrBlankUser() {
+    assertThat(recentlyViewedService.getRecentlyViewed("__anonymous__", 2)).isEmpty();
+    assertThat(recentlyViewedService.getRecentlyViewed("   ", 2)).isEmpty();
+    assertThat(recentlyViewedService.getRecentlyViewed(null, 2)).isEmpty();
   }
 
   private static UserActivity activity(String listingId, Instant createdAt) {

@@ -7,8 +7,9 @@ import com.wishlistservice.dto.request.UpdateWishlistCategoryRequest;
 import com.wishlistservice.dto.response.WishlistCategoryResponse;
 import com.wishlistservice.entity.WishlistCategory;
 import com.wishlistservice.repository.WishlistCategoryRepository;
+import com.wishlistservice.repository.WishlistItemRepository;
 import com.wishlistservice.service.IWishlistCategoryService;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -17,12 +18,25 @@ import java.util.List;
 import java.util.UUID;
 
 @Service
-@RequiredArgsConstructor
 @Transactional
 public class WishlistCategoryServiceImpl implements IWishlistCategoryService {
   private static final int MAX_COLLECTIONS_PER_USER = 50;
   private static final String USER_NAME_CONSTRAINT = "uq_wishlist_category_user_name";
   private final WishlistCategoryRepository categoryRepository;
+  private final WishlistItemRepository itemRepository;
+
+  public WishlistCategoryServiceImpl(WishlistCategoryRepository categoryRepository) {
+    this(categoryRepository, null);
+  }
+
+  @Autowired
+  public WishlistCategoryServiceImpl(
+      WishlistCategoryRepository categoryRepository,
+      WishlistItemRepository itemRepository
+  ) {
+    this.categoryRepository = categoryRepository;
+    this.itemRepository = itemRepository;
+  }
 
   @Override
   public WishlistCategoryResponse createCategory(String userId, CreateWishlistCategoryRequest request) {
@@ -76,7 +90,10 @@ public class WishlistCategoryServiceImpl implements IWishlistCategoryService {
     category.setDescription(request.getDescription());
 
     category = saveCategory(category);
-    return toResponse(category, (long) category.getItems().size());
+    long itemCount = itemRepository != null
+        ? itemRepository.countByCategoryCategoryId(category.getCategoryId())
+        : category.getItems().size();
+    return toResponse(category, itemCount);
   }
 
   @Override

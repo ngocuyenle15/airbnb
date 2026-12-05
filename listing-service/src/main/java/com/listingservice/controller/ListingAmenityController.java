@@ -2,6 +2,7 @@ package com.listingservice.controller;
 
 import com.listingservice.dto.response.AmenityResponse;
 import com.listingservice.security.CanManageListing;
+import com.listingservice.security.ListingAuthorizationService;
 import com.listingservice.dto.response.ApiResponse;
 import com.listingservice.service.IListingAmenityService;
 import lombok.AccessLevel;
@@ -9,7 +10,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -23,6 +24,7 @@ import java.util.UUID;
 public class ListingAmenityController {
 
     IListingAmenityService listingAmenityService;
+    ListingAuthorizationService listingAuthorizationService;
 
     @CanManageListing
     @PostMapping("/{amenityId}")
@@ -54,8 +56,10 @@ public class ListingAmenityController {
 
     @GetMapping
     public ResponseEntity<ApiResponse<List<AmenityResponse>>> getListingAmenities(
-            @PathVariable UUID listingId) {
+            @PathVariable UUID listingId,
+            Authentication authentication) {
         log.info("REST request to get amenities for listing ID: {}", listingId);
+        listingAuthorizationService.assertCanReadListing(listingId, authentication);
         List<AmenityResponse> response = listingAmenityService.getListingAmenities(listingId);
         return ResponseEntity.ok(
                 ApiResponse.<List<AmenityResponse>>builder()

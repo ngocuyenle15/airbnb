@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ClipboardList,
   Home,
+  Landmark,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -59,6 +60,12 @@ const navItems = [
     label: "Users",
     description: "Accounts and hosts",
     icon: User,
+  },
+  {
+    href: "/admin/payout-accounts",
+    label: "Payout accounts",
+    description: "Verify host bank details",
+    icon: Landmark,
   },
   {
     href: "/admin/listings",

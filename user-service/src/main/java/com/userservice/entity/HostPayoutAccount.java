@@ -20,6 +20,10 @@ public class HostPayoutAccount {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
+    @Version
+    @Column(nullable = false)
+    private Long version;
+
     @Column(name = "host_id", nullable = false)
     private UUID hostId;
 

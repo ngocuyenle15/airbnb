@@ -1,29 +1,31 @@
 package com.bookingservice.service;
 
 import com.bookingservice.dto.request.BookingRefundRequest;
+import com.bookingservice.dto.response.RefundResponse;
 import com.bookingservice.entity.RefundOutbox;
 import com.bookingservice.exception.BusinessException;
 import com.bookingservice.repository.RefundOutboxRepository;
 import com.bookingservice.repository.client.PaymentClient;
 import com.bookingservice.security.ServiceTokenProvider;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
 
 /**
  * Sends refunds to payment-service AFTER the cancellation transaction has committed (A1).
  */
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class RefundOutboxService {
 
@@ -35,6 +37,36 @@ public class RefundOutboxService {
     private final RefundOutboxRepository repository;
     private final PaymentClient paymentClient;
     private final ServiceTokenProvider serviceTokenProvider;
+    private final TransactionTemplate transactionTemplate;
+
+    public RefundOutboxService(
+            RefundOutboxRepository repository,
+            PaymentClient paymentClient,
+            ServiceTokenProvider serviceTokenProvider
+    ) {
+        this(repository, paymentClient, serviceTokenProvider, null);
+    }
+
+    @Autowired
+    public RefundOutboxService(
+            RefundOutboxRepository repository,
+            PaymentClient paymentClient,
+            ServiceTokenProvider serviceTokenProvider,
+            TransactionTemplate transactionTemplate
+    ) {
+        this.repository = repository;
+        this.paymentClient = paymentClient;
+        this.serviceTokenProvider = serviceTokenProvider;
+        this.transactionTemplate = transactionTemplate;
+    }
+
+    @Transactional(readOnly = true)
+    public List<RefundOutbox> findByBookingId(UUID bookingId) {
+        if (bookingId == null) {
+            return List.of();
+        }
+        return repository.findByBookingIdOrderByCreatedAtDesc(bookingId);
+    }
 
     /**
      * Must join the caller's transaction: the refund is recorded only if the cancellation commits.
@@ -48,7 +80,7 @@ public class RefundOutboxService {
         if (repository.existsByBusinessCauseAndBusinessCauseId(businessCause, businessCauseId)) {
             return;
         }
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(BookingService.BUSINESS_ZONE);
         repository.save(RefundOutbox.builder()
                 .bookingId(bookingId)
                 .amount(amount)
@@ -61,23 +93,54 @@ public class RefundOutboxService {
                 .build());
     }
 
-    /** Sends due refunds. Returns how many rows reached SENT. */
-    @Transactional
+    /**
+     * Sends due refunds WITHOUT holding a single DB transaction across remote HTTP calls.
+     * Each due row is claimed (pushed forward temporarily) in a short DB transaction, dispatched
+     * to payment-service outside any DB transaction, and persisted in its own short DB transaction.
+     * Returns how many rows reached SENT.
+     */
     public int sendDue(LocalDateTime now) {
+        List<RefundOutbox> dueRows = claimDueRows(now);
         int sent = 0;
-        for (RefundOutbox row : repository.findDueForUpdate(now, PageRequest.of(0, BATCH_SIZE))) {
-            if (send(row, now)) {
+        for (RefundOutbox row : dueRows) {
+            if (dispatchAndRecord(row, now)) {
                 sent++;
             }
-            repository.save(row);
         }
         return sent;
+    }
+
+    private List<RefundOutbox> claimDueRows(LocalDateTime now) {
+        if (transactionTemplate == null) {
+            return repository.findDueForUpdate(now, PageRequest.of(0, BATCH_SIZE));
+        }
+        List<RefundOutbox> claimed = transactionTemplate.execute(status -> {
+            List<RefundOutbox> rows = repository.findDueForUpdate(now, PageRequest.of(0, BATCH_SIZE));
+            // Lease each claimed row for 2 minutes so another replica does not pick it up while HTTP is in flight.
+            LocalDateTime leaseUntil = now.plusMinutes(2);
+            for (RefundOutbox row : rows) {
+                row.setNextAttemptAt(leaseUntil);
+                repository.save(row);
+            }
+            return rows;
+        });
+        return claimed == null ? List.of() : claimed;
+    }
+
+    private boolean dispatchAndRecord(RefundOutbox row, LocalDateTime now) {
+        boolean reachedSent = send(row, now);
+        if (transactionTemplate == null) {
+            repository.save(row);
+        } else {
+            transactionTemplate.executeWithoutResult(status -> repository.save(row));
+        }
+        return reachedSent;
     }
 
     private boolean send(RefundOutbox row, LocalDateTime now) {
         row.setAttempts(row.getAttempts() + 1);
         try {
-            paymentClient.createBookingRefund(
+            RefundResponse response = paymentClient.createBookingRefund(
                     serviceTokenProvider.bearerToken(),
                     row.getBookingId(),
                     BookingRefundRequest.builder()
@@ -87,6 +150,13 @@ public class RefundOutboxService {
                             .businessCause(row.getBusinessCause())
                             .businessCauseId(row.getBusinessCauseId())
                             .build());
+            if (response != null && "FAILED".equalsIgnoreCase(response.getStatus())) {
+                String reason = response.getFailureReason() != null && !response.getFailureReason().isBlank()
+                        ? response.getFailureReason()
+                        : "payment-service reported refund FAILED";
+                retryLater(row, now, reason);
+                return false;
+            }
             markSent(row, now, null);
             return true;
         } catch (BusinessException exception) {

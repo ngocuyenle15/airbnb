@@ -79,4 +79,12 @@ export const ratingAPI = {
       publicRequest,
     );
   },
+  getListingSummary: (
+    listingId: string,
+  ): Promise<AxiosResponse<{ overallRating?: number; reviewCount?: number }>> => {
+    return apiClient.get(
+      `${prefix}/ratings/listing/${encodeURIComponent(listingId)}/summary`,
+      publicRequest,
+    );
+  },
 };

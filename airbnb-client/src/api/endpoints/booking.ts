@@ -17,7 +17,6 @@ import type {
   HostReservationsPageResponse,
   HostReservationsQuery,
   PaymentLifecycleStatus,
-  UpdateReservationStatusRequest,
 } from "@/types/booking.type";
 import apiClient from "../client";
 
@@ -301,43 +300,6 @@ export async function getHostReservationDetail(
   );
 
   return res.data;
-}
-
-export interface BookingResponse {
-  bookingId: string;
-  reservationCode?: string;
-  listingId: string;
-  guestId: string;
-  hostId?: string | null;
-  checkInDate: string;
-  checkOutDate: string;
-  totalNights: number;
-  totalAmount: number;
-  currency: string;
-  status: BookingStatus;
-  statusDisplayName?: string;
-  createdAt?: string;
-  updatedAt?: string;
-}
-
-export async function updateHostReservationStatus(
-  token: string | null,
-  reservationId: string,
-  data: UpdateReservationStatusRequest,
-): Promise<BookingResponse> {
-  const res = await apiClient.post<
-    ApiResponse<BookingResponse> | BookingResponse
-  >(
-    `${prefix}/bookings/${encodeURIComponent(reservationId)}/status`,
-    data,
-    authConfig(token),
-  );
-
-  const body = res.data;
-  if (body && typeof body === "object" && "data" in body && body.data) {
-    return body.data;
-  }
-  return body as BookingResponse;
 }
 
 export async function requestHostCancellationQuote(

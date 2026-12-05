@@ -1,31 +1,32 @@
 package com.paymentservice.controller;
 
 import com.paymentservice.dto.ApiResponse;
+import com.paymentservice.dto.request.ManualRefundCompleteRequest;
+import com.paymentservice.dto.request.MarkPayoutSettledRequest;
+import com.paymentservice.dto.request.ResolvePayoutAdjustmentRequest;
 import com.paymentservice.dto.response.AdminPaymentOverviewResponse;
 import com.paymentservice.dto.response.AdminRefundRecordResponse;
 import com.paymentservice.dto.response.AdminTransactionRecordResponse;
 import com.paymentservice.dto.response.AdminHostPayableResponse;
-import com.paymentservice.dto.request.MarkPayoutSettledRequest;
+import com.paymentservice.dto.response.RefundResponse;
 import com.paymentservice.entity.PayoutStatus;
-import jakarta.validation.Valid;
-import com.paymentservice.exception.BusinessException;
+import com.paymentservice.security.CallerIdentity;
 import com.paymentservice.service.PaymentAdminService;
+import com.paymentservice.service.RefundService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
 
-import java.util.Collection;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 @RestController
@@ -33,10 +34,11 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class PaymentAdminController {
     private final PaymentAdminService paymentAdminService;
+    private final RefundService refundService;
 
     @GetMapping("/overview")
-    public ResponseEntity<ApiResponse<AdminPaymentOverviewResponse>> overview() {
-        requireAdmin();
+    public ResponseEntity<ApiResponse<AdminPaymentOverviewResponse>> overview(@AuthenticationPrincipal Jwt jwt) {
+        CallerIdentity.requireAdmin(jwt);
         return ResponseEntity.ok(ApiResponse.<AdminPaymentOverviewResponse>builder()
                 .success(true)
                 .message("Get payment admin overview success")
@@ -45,8 +47,8 @@ public class PaymentAdminController {
     }
 
     @GetMapping("/refunds")
-    public ResponseEntity<ApiResponse<List<AdminRefundRecordResponse>>> refunds() {
-        requireAdmin();
+    public ResponseEntity<ApiResponse<List<AdminRefundRecordResponse>>> refunds(@AuthenticationPrincipal Jwt jwt) {
+        CallerIdentity.requireAdmin(jwt);
         return ResponseEntity.ok(ApiResponse.<List<AdminRefundRecordResponse>>builder()
                 .success(true)
                 .message("Get admin refunds success")
@@ -54,9 +56,36 @@ public class PaymentAdminController {
                 .build());
     }
 
+    @PostMapping("/refunds/{refundId}/retry")
+    public ResponseEntity<ApiResponse<RefundResponse>> retryRefund(
+            @PathVariable UUID refundId,
+            @AuthenticationPrincipal Jwt jwt) {
+        CallerIdentity.requireAdmin(jwt);
+        return ResponseEntity.ok(ApiResponse.<RefundResponse>builder()
+                .success(true)
+                .message("Refund retry processed")
+                .data(refundService.retryFailedRefund(refundId))
+                .build());
+    }
+
+    @PostMapping("/refunds/{refundId}/mark-completed")
+    public ResponseEntity<ApiResponse<RefundResponse>> markRefundCompleted(
+            @PathVariable UUID refundId,
+            @Valid @RequestBody ManualRefundCompleteRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+        CallerIdentity.requireAdmin(jwt);
+        UUID adminId = CallerIdentity.requireUserId(jwt);
+        return ResponseEntity.ok(ApiResponse.<RefundResponse>builder()
+                .success(true)
+                .message("Refund marked as completed manually")
+                .data(refundService.markRefundCompletedManually(
+                        refundId, adminId, request.externalReference(), request.note()))
+                .build());
+    }
+
     @GetMapping("/transactions")
-    public ResponseEntity<ApiResponse<List<AdminTransactionRecordResponse>>> transactions() {
-        requireAdmin();
+    public ResponseEntity<ApiResponse<List<AdminTransactionRecordResponse>>> transactions(@AuthenticationPrincipal Jwt jwt) {
+        CallerIdentity.requireAdmin(jwt);
         return ResponseEntity.ok(ApiResponse.<List<AdminTransactionRecordResponse>>builder()
                 .success(true)
                 .message("Get admin transactions success")
@@ -66,8 +95,9 @@ public class PaymentAdminController {
 
     @GetMapping("/host-payables")
     public ResponseEntity<ApiResponse<List<AdminHostPayableResponse>>> hostPayables(
-            @RequestParam(required = false) PayoutStatus status) {
-        requireAdmin();
+            @RequestParam(required = false) PayoutStatus status,
+            @AuthenticationPrincipal Jwt jwt) {
+        CallerIdentity.requireAdmin(jwt);
         return ResponseEntity.ok(ApiResponse.<List<AdminHostPayableResponse>>builder()
                 .success(true).message("Get host payables success")
                 .data(paymentAdminService.getHostPayables(status)).build());
@@ -76,31 +106,24 @@ public class PaymentAdminController {
     @PostMapping("/host-payables/{payoutId}/mark-settled")
     public ResponseEntity<ApiResponse<AdminHostPayableResponse>> markSettled(
             @PathVariable UUID payoutId,
-            @Valid @RequestBody MarkPayoutSettledRequest request) {
-        UUID adminId = requireAdmin();
+            @Valid @RequestBody MarkPayoutSettledRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+        CallerIdentity.requireAdmin(jwt);
+        UUID adminId = CallerIdentity.requireUserId(jwt);
         return ResponseEntity.ok(ApiResponse.<AdminHostPayableResponse>builder()
                 .success(true).message("Host payable marked as settled")
                 .data(paymentAdminService.markSettled(payoutId, adminId, request)).build());
     }
 
-    private UUID requireAdmin() {
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication == null || !(authentication.getPrincipal() instanceof Jwt jwt)) {
-            throw BusinessException.unauthenticated("Authentication is required");
-        }
-
-        Object realmAccess = jwt.getClaim("realm_access");
-        if (!(realmAccess instanceof Map<?, ?> realmAccessMap)) {
-            throw BusinessException.forbidden("Admin role is required");
-        }
-
-        Object roles = realmAccessMap.get("roles");
-        if (!(roles instanceof Collection<?> roleCollection)
-                || roleCollection.stream()
-                .map(String::valueOf)
-                .noneMatch(role -> role.equals("ADMIN") || role.equals("ROLE_ADMIN"))) {
-            throw BusinessException.forbidden("Admin role is required");
-        }
-        return UUID.fromString(jwt.getSubject());
+    @PostMapping("/host-payables/{payoutId}/resolve-adjustment")
+    public ResponseEntity<ApiResponse<AdminHostPayableResponse>> resolveAdjustment(
+            @PathVariable UUID payoutId,
+            @Valid @RequestBody ResolvePayoutAdjustmentRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+        CallerIdentity.requireAdmin(jwt);
+        UUID adminId = CallerIdentity.requireUserId(jwt);
+        return ResponseEntity.ok(ApiResponse.<AdminHostPayableResponse>builder()
+                .success(true).message("Host payable adjustment resolved")
+                .data(paymentAdminService.resolveAdjustment(payoutId, adminId, request)).build());
     }
 }

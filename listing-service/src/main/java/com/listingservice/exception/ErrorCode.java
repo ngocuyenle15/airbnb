@@ -120,6 +120,17 @@ public enum ErrorCode {
     // Photo validation errors
     PHOTO_URL_REQUIRED(2661, "Photo URL is required", HttpStatus.BAD_REQUEST),
     CAPTION_TOO_LONG(2662, "Caption is too long", HttpStatus.BAD_REQUEST),
+    WIFI_PASSWORD_TOO_LONG(2663, "Wi-Fi password is too long", HttpStatus.BAD_REQUEST),
+    ENTRY_CODE_TOO_LONG(2664, "Entry code is too long", HttpStatus.BAD_REQUEST),
+    GUIDE_STEP_TITLE_TOO_LONG(2665, "Guide step title is too long", HttpStatus.BAD_REQUEST),
+    INVALID_IMAGE_URL(2666, "Image URL must be a valid HTTPS URL", HttpStatus.BAD_REQUEST),
+    KEYWORD_TOO_LONG(2667, "Search keyword is too long", HttpStatus.BAD_REQUEST),
+    GUESTS_INVALID(2668, "Guest count is invalid", HttpStatus.BAD_REQUEST),
+    PRICE_RANGE_INVALID(2669, "Invalid price range", HttpStatus.BAD_REQUEST),
+    DATE_RANGE_INVALID(2670, "Invalid date range", HttpStatus.BAD_REQUEST),
+    COORDINATES_INVALID(2671, "Invalid coordinates or radius", HttpStatus.BAD_REQUEST),
+    DATA_CONFLICT(2672, "Resource was modified concurrently or violates a uniqueness constraint", HttpStatus.CONFLICT),
+    CANNOT_DELETE_REQUIRED_ACTIVE_LISTING_DATA(2673, "Deactivate the listing before removing its required pricing, house rules, or last photo", HttpStatus.CONFLICT),
     ;
 
     ErrorCode(int code, String message, HttpStatusCode statusCode) {

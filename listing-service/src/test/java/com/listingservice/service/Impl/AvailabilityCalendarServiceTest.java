@@ -2,6 +2,8 @@ package com.listingservice.service.Impl;
 
 import com.listingservice.entity.AvailabilityCalendar;
 import com.listingservice.entity.Listing;
+import com.listingservice.exception.AppException;
+import com.listingservice.exception.ErrorCode;
 import com.listingservice.mapper.IAvailabilityCalendarMapper;
 import com.listingservice.repository.AvailabilityCalendarRepository;
 import com.listingservice.repository.ListingRepository;
@@ -17,6 +19,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -38,7 +41,7 @@ class AvailabilityCalendarServiceTest {
   private AvailabilityCalendarService availabilityCalendarService;
 
   @Test
-  void getAvailability_shouldReturnMissingDatesAsUnavailable() {
+  void getAvailability_shouldReturnMissingDatesAsAvailableByDefault() {
     UUID listingId = UUID.randomUUID();
     LocalDate startDate = LocalDate.of(2026, 7, 1);
     LocalDate endDate = LocalDate.of(2026, 7, 3);
@@ -48,7 +51,7 @@ class AvailabilityCalendarServiceTest {
         .availabilityId(UUID.randomUUID())
         .listing(listing)
         .date(LocalDate.of(2026, 7, 1))
-        .isAvailable(true)
+        .isAvailable(false)
         .build();
 
     when(listingRepository.existsById(listingId)).thenReturn(true);
@@ -67,10 +70,23 @@ class AvailabilityCalendarServiceTest {
 
     assertThat(response).hasSize(3);
     assertThat(response.get(0).getDate()).isEqualTo(LocalDate.of(2026, 7, 1));
-    assertThat(response.get(0).getIsAvailable()).isTrue();
+    assertThat(response.get(0).getIsAvailable()).isFalse();
     assertThat(response.get(1).getDate()).isEqualTo(LocalDate.of(2026, 7, 2));
-    assertThat(response.get(1).getIsAvailable()).isFalse();
+    assertThat(response.get(1).getIsAvailable()).isTrue();
+    assertThat(response.get(1).getMinNights()).isEqualTo(1);
     assertThat(response.get(2).getDate()).isEqualTo(LocalDate.of(2026, 7, 3));
-    assertThat(response.get(2).getIsAvailable()).isFalse();
+    assertThat(response.get(2).getIsAvailable()).isTrue();
+  }
+
+  @Test
+  void getAvailability_shouldRejectRangeExceeding366Days() {
+    UUID listingId = UUID.randomUUID();
+    LocalDate startDate = LocalDate.of(2026, 1, 1);
+    LocalDate endDate = LocalDate.of(2027, 2, 1);
+
+    assertThatThrownBy(() -> availabilityCalendarService.getAvailability(listingId, startDate, endDate))
+        .isInstanceOf(AppException.class)
+        .extracting(ex -> ((AppException) ex).getErrorCode())
+        .isEqualTo(ErrorCode.INVALID_DATE_RANGE);
   }
 }

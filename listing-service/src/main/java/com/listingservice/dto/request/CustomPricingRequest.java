@@ -1,5 +1,6 @@
 package com.listingservice.dto.request;
 
+import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotNull;
 import lombok.*;
@@ -20,5 +21,6 @@ public class CustomPricingRequest {
     
     @NotNull(message = "PRICE_REQUIRED")
     @DecimalMin(value = "0.0", inclusive = false, message = "PRICE_INVALID")
+    @DecimalMax(value = "999999999999.99", message = "PRICE_INVALID")
     BigDecimal price;
 }

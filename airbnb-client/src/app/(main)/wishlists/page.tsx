@@ -122,42 +122,47 @@ export default function WishlistsPage() {
       }
 
       const nextPreviewMap: Record<string, CollectionPreviewImage[]> = {};
-
-      await Promise.all(
-        collections.map(async (collection) => {
-          const categoryItems = items[collection.categoryId] || [];
-          const topFour = categoryItems.slice(0, 4);
-
-          const previews = await Promise.all(
-            topFour.map(async (item) => {
-              try {
-                const res = await listingAPI.getRoomById(item.listingId);
-                const listing = unwrapApiData(res.data);
-
-                const imageFromRoom = resolveListingImageUrl(
-                  listing?.photos?.find((photo) => photo.isCover)?.photoUrl ||
-                    listing?.photos?.[0]?.photoUrl,
-                  placeholderImage,
-                );
-
-                return {
-                  listingId: item.listingId,
-                  title: listing?.title || "Listing",
-                  coverImageUrl: imageFromRoom,
-                };
-              } catch {
-                return {
-                  listingId: item.listingId,
-                  title: "Listing",
-                  coverImageUrl: placeholderImage,
-                };
-              }
-            }),
-          );
-
-          nextPreviewMap[collection.categoryId] = previews;
-        }),
+      const allIds = Array.from(
+        new Set(
+          collections.flatMap((collection) =>
+            (items[collection.categoryId] || [])
+              .slice(0, 4)
+              .map((item) => item.listingId),
+          ),
+        ),
       );
+
+      const listingsById = new Map<string, { title?: string; photos?: Array<{ photoUrl?: string; isCover?: boolean }> }>();
+      if (allIds.length > 0) {
+        try {
+          const res = await listingAPI.getListingsByIds(allIds);
+          const batchListings = unwrapApiData(res.data) ?? [];
+          for (const listing of batchListings) {
+            if (listing?.listingId) {
+              listingsById.set(listing.listingId, listing);
+            }
+          }
+        } catch {
+          // Fall back to placeholder cards when batch lookup fails.
+        }
+      }
+
+      for (const collection of collections) {
+        const topFour = (items[collection.categoryId] || []).slice(0, 4);
+        nextPreviewMap[collection.categoryId] = topFour.map((item) => {
+          const listing = listingsById.get(item.listingId);
+          const imageFromRoom = resolveListingImageUrl(
+            listing?.photos?.find((photo) => photo.isCover)?.photoUrl ||
+              listing?.photos?.[0]?.photoUrl,
+            placeholderImage,
+          );
+          return {
+            listingId: item.listingId,
+            title: listing?.title || "Listing",
+            coverImageUrl: imageFromRoom,
+          };
+        });
+      }
 
       if (!cancelled) {
         setPreviewMap(nextPreviewMap);
@@ -284,7 +289,7 @@ export default function WishlistsPage() {
     );
   }
 
-  if (error) {
+  if (error && collections.length === 0) {
     return (
       <div className="mx-auto w-full max-w-7xl px-4 pb-10 sm:px-8">
         <h1 className="text-4xl font-semibold tracking-tight text-neutral-900">

@@ -102,4 +102,4 @@ payout:
 payment:
   reconciliation:
     enabled: ${PAYMENT_RECONCILIATION_ENABLED:true}
-    delay-ms: ${PAYMENT_RECONCILIATION_DELAY_MS:3600000}
+    delay-ms: ${PAYMENT_RECONCILIATION_DELAY_MS:180000}
