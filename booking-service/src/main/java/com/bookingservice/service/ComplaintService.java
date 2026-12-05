@@ -21,9 +21,10 @@ import com.bookingservice.exception.BusinessException;
 import com.bookingservice.repository.BookingComplaintRepository;
 import com.bookingservice.repository.BookingRepository;
 import com.bookingservice.repository.client.ListingClient;
+import com.bookingservice.security.ServiceTokenProvider;
 import jakarta.validation.Valid;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -43,7 +44,6 @@ import java.util.Map;
 import java.util.UUID;
 
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class ComplaintService {
     private static final int COMPLAINT_WINDOW_HOURS = 24;
@@ -92,6 +92,35 @@ public class ComplaintService {
     private final ListingClient listingClient;
     private final NotificationEventPublisher notificationEventPublisher;
     private final RefundOutboxService refundOutboxService;
+    private final ServiceTokenProvider serviceTokenProvider;
+
+    public ComplaintService(
+            BookingComplaintRepository complaintRepository,
+            BookingRepository bookingRepository,
+            ListingClient listingClient,
+            NotificationEventPublisher notificationEventPublisher,
+            RefundOutboxService refundOutboxService
+    ) {
+        this(complaintRepository, bookingRepository, listingClient,
+                notificationEventPublisher, refundOutboxService, null);
+    }
+
+    @Autowired
+    public ComplaintService(
+            BookingComplaintRepository complaintRepository,
+            BookingRepository bookingRepository,
+            ListingClient listingClient,
+            NotificationEventPublisher notificationEventPublisher,
+            RefundOutboxService refundOutboxService,
+            ServiceTokenProvider serviceTokenProvider
+    ) {
+        this.complaintRepository = complaintRepository;
+        this.bookingRepository = bookingRepository;
+        this.listingClient = listingClient;
+        this.notificationEventPublisher = notificationEventPublisher;
+        this.refundOutboxService = refundOutboxService;
+        this.serviceTokenProvider = serviceTokenProvider;
+    }
 
     @Transactional
     public ComplaintResponse createComplaint(UUID bookingId, CreateComplaintRequest request) {
@@ -251,6 +280,7 @@ public class ComplaintService {
                     // B1: payment-service transfers whole currency units only (VND has no decimals).
                     throw BusinessException.badRequest("Refund amount has more decimals than " + booking.getCurrency() + " allows");
                 }
+                assertRefundWithinRemainingTotal(booking, amount);
                 complaint.setRefundAmount(money(amount));
                 createRefund(jwt, booking, money(amount), "COMPLAINT_PARTIAL_REFUND", "Complaint decision " + complaintId,
                         "COMPLAINT_DECISION", complaintId);
@@ -260,7 +290,10 @@ public class ComplaintService {
                 publishComplaintEvent("COMPLAINT_RESOLVED", complaint, true, true, false);
             }
             case FULL_REFUND -> {
-                BigDecimal amount = totalAmount(booking);
+                BigDecimal amount = remainingRefundableAmount(booking);
+                if (amount.compareTo(BigDecimal.ZERO) <= 0) {
+                    throw BusinessException.conflict("Booking has already been fully refunded or queued for full refund");
+                }
                 complaint.setRefundAmount(amount);
                 createRefund(jwt, booking, amount, "COMPLAINT_FULL_REFUND", "Complaint decision " + complaintId,
                         "COMPLAINT_DECISION", complaintId);
@@ -277,7 +310,7 @@ public class ComplaintService {
                 publishComplaintEvent("COMPLAINT_RESOLVED", complaint, true, true, false);
             }
             case SUSPEND_LISTING -> {
-                listingClient.suspendListing("Bearer " + jwt.getTokenValue(), complaint.getListingId(),
+                listingClient.suspendListing(serviceBearerOrAdmin(jwt), complaint.getListingId(),
                         ListingSuspensionRequest.builder()
                                 .suspendedUntil(now.plusDays(7))
                                 .reason("Admin complaint decision: " + request.getAdminNote().trim())
@@ -316,6 +349,7 @@ public class ComplaintService {
             if (!com.bookingservice.constant.CurrencyAmounts.isWholeUnits(refundAmount, booking.getCurrency())) {
                 throw BusinessException.badRequest("Refund amount has more decimals than " + booking.getCurrency() + " allows");
             }
+            assertRefundWithinRemainingTotal(booking, refundAmount);
         }
 
         LocalDateTime now = LocalDateTime.now(BookingService.BUSINESS_ZONE);
@@ -366,7 +400,9 @@ public class ComplaintService {
         requireAdmin(jwt);
         ListingNotificationContext listingContext =
                 resolveListingNotificationContext("Bearer " + jwt.getTokenValue(), listingId);
-        listingClient.suspendListing("Bearer " + jwt.getTokenValue(), listingId,
+        // Use SERVICE_BOOKING token so listing-service's ListingNotificationPublisher does not duplicate
+        // the LISTING_SUSPENDED event that booking-service publishes below.
+        listingClient.suspendListing(serviceBearerOrAdmin(jwt), listingId,
                 ListingSuspensionRequest.builder()
                         .suspendedUntil(request.getSuspendedUntil())
                         .reason(request.getReason())
@@ -385,7 +421,7 @@ public class ComplaintService {
         requireAdmin(jwt);
         ListingNotificationContext listingContext =
                 resolveListingNotificationContext("Bearer " + jwt.getTokenValue(), listingId);
-        listingClient.unsuspendListing("Bearer " + jwt.getTokenValue(), listingId,
+        listingClient.unsuspendListing(serviceBearerOrAdmin(jwt), listingId,
                 ListingUnsuspensionRequest.builder()
                         .reason(request.getReason())
                         .build());
@@ -397,6 +433,37 @@ public class ComplaintService {
                 request.getReason(),
                 null
         );
+    }
+
+    private String serviceBearerOrAdmin(Jwt jwt) {
+        if (serviceTokenProvider != null) {
+            try {
+                String token = serviceTokenProvider.bearerToken();
+                if (token != null && !token.isBlank()) {
+                    return token;
+                }
+            } catch (RuntimeException ex) {
+                log.warn("Could not obtain SERVICE_BOOKING token; falling back to admin JWT: {}", ex.getMessage());
+            }
+        }
+        return "Bearer " + jwt.getTokenValue();
+    }
+
+    private BigDecimal remainingRefundableAmount(Booking booking) {
+        BigDecimal total = totalAmount(booking);
+        BigDecimal alreadyQueued = refundOutboxService.sumActiveRefundAmountByBookingId(booking.getBookingId());
+        if (alreadyQueued == null) {
+            alreadyQueued = BigDecimal.ZERO;
+        }
+        return money(total.subtract(alreadyQueued).max(BigDecimal.ZERO));
+    }
+
+    private void assertRefundWithinRemainingTotal(Booking booking, BigDecimal requested) {
+        BigDecimal remaining = remainingRefundableAmount(booking);
+        if (requested.compareTo(remaining) > 0) {
+            throw BusinessException.conflict(
+                    "Requested refund exceeds remaining refundable booking amount (" + remaining + ")");
+        }
     }
 
     @Scheduled(fixedDelayString = "${booking.complaints.auto-escalate-delay-ms:60000}")

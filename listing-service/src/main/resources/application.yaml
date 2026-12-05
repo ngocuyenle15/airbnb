@@ -42,6 +42,10 @@ spring:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
 
+kafka:
+  topics:
+    notifications: ${KAFKA_NOTIFICATION_TOPIC:notification.events}
+
 
 # B3: guest service fee (% of the nightly subtotal) is a platform setting, not a host field.
 # Changing it realigns every listing's stored pricing on the next startup.

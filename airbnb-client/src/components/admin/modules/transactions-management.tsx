@@ -117,22 +117,20 @@ function rowTypeMatches(item: AdminTransactionRecord, tab: TransactionTab) {
 }
 
 function countRowsByStatus(rows: AdminTransactionRecord[], statuses: string[]) {
-  const normalizedStatuses = statuses.map((status) => status.toUpperCase());
+  const normalizedStatuses = new Set(
+    statuses.map((status) => status.toUpperCase()),
+  );
   return rows.filter((item) =>
-    normalizedStatuses.some((status) =>
-      item.status.toUpperCase().includes(status),
-    ),
+    normalizedStatuses.has(item.status.toUpperCase()),
   ).length;
 }
 
 function sumRowsByStatus(rows: AdminTransactionRecord[], statuses: string[]) {
-  const normalizedStatuses = statuses.map((status) => status.toUpperCase());
+  const normalizedStatuses = new Set(
+    statuses.map((status) => status.toUpperCase()),
+  );
   return rows
-    .filter((item) =>
-      normalizedStatuses.some((status) =>
-        item.status.toUpperCase().includes(status),
-      ),
-    )
+    .filter((item) => normalizedStatuses.has(item.status.toUpperCase()))
     .reduce((sum, item) => sum + (item.amount ?? 0), 0);
 }
 
@@ -215,7 +213,14 @@ function buildSummaryCards(
       ),
     },
     { label: "Refunded", value: overview.summary.refundCount },
-    { label: "Failed", value: countRowsByStatus(rows, ["FAILED"]) },
+    {
+      label: "Failed",
+      value: countRowsByStatus(rows, [
+        "PAYMENT_FAILED",
+        "FAILED",
+        "PAYMENT_CANCELLED",
+      ]),
+    },
   ];
 }
 

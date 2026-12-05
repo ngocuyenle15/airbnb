@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  addDays,
   addMonths,
   endOfMonth,
   format,
@@ -395,21 +396,42 @@ export default function CheckoutContent({
         const rangeEnd = endOfMonth(addMonths(rangeStart, 11));
         const token =
           typeof window === "undefined" ? null : authStorage.getAccessToken();
-        const response = await getListingUnavailableDates(
-          token,
-          room.listingId,
-          {
+        const [bookingResult, hostCalendarResult] = await Promise.allSettled([
+          getListingUnavailableDates(token, room.listingId, {
             checkIn: format(rangeStart, "yyyy-MM-dd"),
-            checkOut: format(rangeEnd, "yyyy-MM-dd"),
-          },
-        );
+            // Checkout-exclusive range so the final night of the 12-month window is included.
+            checkOut: format(addDays(rangeEnd, 1), "yyyy-MM-dd"),
+          }),
+          listingAPI.getAvailability(room.listingId, {
+            startDate: format(rangeStart, "yyyy-MM-dd"),
+            endDate: format(rangeEnd, "yyyy-MM-dd"),
+          }),
+        ]);
         if (cancelled) return;
-        const rows = unwrapApiData(response.data)?.unavailableDates ?? [];
-        const parsed = rows
-          .filter(
-            (date): date is string =>
-              typeof date === "string" && date.length > 0,
-          )
+        const blockedIso = new Set<string>();
+        if (bookingResult.status === "fulfilled") {
+          const rows =
+            unwrapApiData(bookingResult.value.data)?.unavailableDates ?? [];
+          for (const date of rows) {
+            if (typeof date === "string" && date.length > 0) {
+              blockedIso.add(date);
+            }
+          }
+        }
+        if (hostCalendarResult.status === "fulfilled") {
+          const rows = unwrapApiData(hostCalendarResult.value.data) ?? [];
+          for (const row of rows) {
+            if (
+              row &&
+              row.isAvailable === false &&
+              typeof row.date === "string" &&
+              row.date.length > 0
+            ) {
+              blockedIso.add(row.date);
+            }
+          }
+        }
+        const parsed = Array.from(blockedIso)
           .map((date) => parseISO(date))
           .filter((date) => !Number.isNaN(date.getTime()));
         setUnavailableDates(parsed);

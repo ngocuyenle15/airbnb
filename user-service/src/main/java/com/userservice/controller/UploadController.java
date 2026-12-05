@@ -31,11 +31,13 @@ public class UploadController {
             @AuthenticationPrincipal Jwt jwt,
             @RequestParam("file") MultipartFile file,
             @RequestParam(value = "folder", defaultValue = "airbnb/listings/photos") String folder) {
-        if ("airbnb/listings/photos".equals(folder == null ? "" : folder.trim())
+        // Resolve blank/default folder FIRST so folder="" cannot bypass the HOST/ADMIN check.
+        String resolvedFolder = CloudinaryService.resolveUploadFolder(folder);
+        if ("airbnb/listings/photos".equals(resolvedFolder)
                 && !hasAnyRole(jwt, "HOST", "ROLE_HOST", "ADMIN", "ROLE_ADMIN")) {
             throw new AccessDeniedException("Host or admin role is required to upload listing images");
         }
-        ImageUploadResponse uploadedImage = cloudinaryService.uploadImage(file, folder);
+        ImageUploadResponse uploadedImage = cloudinaryService.uploadImage(file, resolvedFolder);
         return ResponseEntity.ok(ApiResponse.<ImageUploadResponse>builder()
                 .success(true)
                 .message("Image uploaded")
@@ -47,10 +49,20 @@ public class UploadController {
     public ResponseEntity<ApiResponse<Void>> deleteImage(
             @AuthenticationPrincipal Jwt jwt,
             @RequestParam("publicId") String publicId) {
-        if (!hasAnyRole(jwt, "ADMIN", "ROLE_ADMIN", "HOST", "ROLE_HOST", "SERVICE_RATING", "SERVICE_LISTING")) {
+        String normalized = publicId == null ? "" : publicId.trim();
+        boolean isAdmin = hasAnyRole(jwt, "ADMIN", "ROLE_ADMIN");
+        boolean isReviewCleaner = hasAnyRole(jwt, "SERVICE_RATING", "ROLE_SERVICE_RATING",
+                "SERVICE_BOOKING", "ROLE_SERVICE_BOOKING");
+        boolean isListingCleaner = hasAnyRole(jwt, "SERVICE_LISTING", "ROLE_SERVICE_LISTING");
+
+        // Regular HOSTs must never delete arbitrary Cloudinary assets by publicId (IDOR).
+        boolean authorized = isAdmin
+                || (isReviewCleaner && normalized.startsWith("airbnb/reviews/photos/"))
+                || (isListingCleaner && normalized.startsWith("airbnb/listings/photos/"));
+        if (!authorized) {
             throw new AccessDeniedException("Not authorized to delete uploaded images");
         }
-        cloudinaryService.deleteImage(publicId);
+        cloudinaryService.deleteImage(normalized);
         return ResponseEntity.ok(ApiResponse.<Void>builder()
                 .success(true)
                 .message("Image deleted")

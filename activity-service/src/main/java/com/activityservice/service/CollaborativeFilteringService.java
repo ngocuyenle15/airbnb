@@ -69,7 +69,10 @@ public class CollaborativeFilteringService {
             clock.instant().minus(CACHE_TTL));
 
     if (!cachedRecommendations.isEmpty()) {
+      // Deduplicate by listingId preserving rank order in case concurrent cache-miss recomputations raced.
+      Set<String> seenCached = new HashSet<>();
       return cachedRecommendations.stream()
+          .filter(entry -> entry.getListingId() != null && seenCached.add(entry.getListingId()))
           .limit(safeLimit)
           .map(entry -> new RecommendationItemResponse(entry.getListingId(), round(entry.getScore()), entry.getSource()))
           .toList();

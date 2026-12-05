@@ -22,6 +22,7 @@ interface GuestSelectorProps {
   onChange: (value: GuestCounts) => void;
   maxGuests?: number;
   petsAllowed?: boolean;
+  childrenAllowed?: boolean;
   variant?: "popover" | "inline";
 }
 
@@ -117,12 +118,14 @@ export default function GuestSelector({
   onChange,
   maxGuests = 4,
   petsAllowed = false,
+  childrenAllowed = true,
   variant = "popover",
 }: GuestSelectorProps) {
   const [open, setOpen] = useState(false);
 
   const change = (key: keyof GuestCounts, delta: number) => {
     const next = { ...value, [key]: value[key] + delta };
+    if (key === "children" && !childrenAllowed && next.children > 0) return;
     if (
       (key === "adults" || key === "children") &&
       next.adults + next.children > maxGuests
@@ -163,10 +166,11 @@ export default function GuestSelector({
       />
       <GuestRow
         label="Children"
-        sublabel="Ages 2 - 12"
+        sublabel={childrenAllowed ? "Ages 2 - 12" : "Not allowed for this stay"}
         value={value.children}
         min={0}
-        max={maxGuests - value.adults}
+        max={childrenAllowed ? maxGuests - value.adults : 0}
+        disabled={!childrenAllowed}
         onDecrease={() => change("children", -1)}
         onIncrease={() => change("children", 1)}
       />

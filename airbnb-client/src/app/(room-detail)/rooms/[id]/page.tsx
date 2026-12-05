@@ -1038,6 +1038,7 @@ export default function RoomDetail() {
                 <ListingRatingPanel
                   averageRating={averageRating}
                   ratings={ratings}
+                  totalReviewCount={reviewCount}
                 />
               </section>
             </div>

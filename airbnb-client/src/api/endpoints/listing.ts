@@ -370,14 +370,55 @@ export const listingAPI = {
     );
   },
 
-  getListingsByIds: (
+  getListingsByIds: async (
     listingIds: string[],
   ): Promise<AxiosResponse<ApiResponse<ListingResponse[]>>> => {
-    return apiClient.post(
-      `${prefix}/listings/batch`,
-      { listingIds },
-      publicRequest,
+    const uniqueIds = Array.from(
+      new Set(listingIds.map((id) => id?.trim()).filter(Boolean) as string[]),
     );
+    if (uniqueIds.length <= 100) {
+      return apiClient.post(
+        `${prefix}/listings/batch`,
+        { listingIds: uniqueIds },
+        publicRequest,
+      );
+    }
+    const chunks: string[][] = [];
+    for (let i = 0; i < uniqueIds.length; i += 100) {
+      chunks.push(uniqueIds.slice(i, i + 100));
+    }
+    const settled = await Promise.allSettled(
+      chunks.map((chunk) =>
+        apiClient.post<ApiResponse<ListingResponse[]>>(
+          `${prefix}/listings/batch`,
+          { listingIds: chunk },
+          publicRequest,
+        ),
+      ),
+    );
+    const merged: ListingResponse[] = [];
+    let firstSuccess: AxiosResponse<ApiResponse<ListingResponse[]>> | null =
+      null;
+    for (const result of settled) {
+      if (result.status === "fulfilled") {
+        if (!firstSuccess) firstSuccess = result.value;
+        const rows = unwrapApiData(result.value.data);
+        if (Array.isArray(rows)) merged.push(...rows);
+      }
+    }
+    if (!firstSuccess) {
+      const firstRejection = settled.find((r) => r.status === "rejected");
+      throw firstRejection?.status === "rejected"
+        ? firstRejection.reason
+        : new Error("Failed to load listings batch");
+    }
+    return {
+      ...firstSuccess,
+      data: {
+        ...firstSuccess.data,
+        data: merged,
+      },
+    };
   },
 
   getAllListings: (): Promise<
@@ -666,13 +707,19 @@ export const listingAPI = {
       startDate: string;
       endDate: string;
     },
+    token?: string | null,
   ): Promise<AxiosResponse<ApiResponse<AvailabilityResponse[]>>> => {
     return apiClient.get(
       `${prefix}/listings/${encodeURIComponent(listingId)}/availability`,
-      {
-        params,
-        ...publicRequest,
-      },
+      token
+        ? {
+            params,
+            ...withAuth(token),
+          }
+        : {
+            params,
+            ...publicRequest,
+          },
     );
   },
 };

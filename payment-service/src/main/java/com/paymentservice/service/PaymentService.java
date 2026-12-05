@@ -1,5 +1,6 @@
 package com.paymentservice.service;
 
+import com.paymentservice.config.ClockConfig;
 import com.paymentservice.dto.request.BookingStatus;
 import com.paymentservice.dto.request.CheckoutRequest;
 import com.paymentservice.dto.request.CreateBookingRequest;
@@ -114,7 +115,7 @@ public class PaymentService {
             long platformFee = resolvePlatformFee(booking, amount);
             long hostAmount = Math.max(0L, amount - platformFee);
             String transactionRef = UUID.randomUUID().toString().replace("-", "");
-            LocalDateTime now = LocalDateTime.now();
+            LocalDateTime now = LocalDateTime.now(ClockConfig.DEFAULT_BUSINESS_ZONE);
             LocalDateTime holdExpiresAt = booking.getExpiresAt() == null
                     ? now.plusMinutes(15) : booking.getExpiresAt();
             // B2: the VNPAY link must expire before the booking hold, otherwise the guest can pay
@@ -219,7 +220,8 @@ public class PaymentService {
             throw BusinessException.conflict("This booking is not awaiting payment");
         }
         if (payment.getPaymentUrl() == null || payment.getPaymentUrl().isBlank()
-                || payment.getExpiresAt() == null || !payment.getExpiresAt().isAfter(LocalDateTime.now())) {
+                || payment.getExpiresAt() == null
+                || !payment.getExpiresAt().isAfter(LocalDateTime.now(ClockConfig.DEFAULT_BUSINESS_ZONE))) {
             throw BusinessException.conflict("The payment link for this booking has expired");
         }
         CheckoutResponse response = toCheckoutResponse(payment);
@@ -285,6 +287,7 @@ public class PaymentService {
                     + ", transactionStatus=" + params.get("vnp_TransactionStatus"));
             paymentRepository.save(payment);
             cancelPayoutsForUnpaidPayment(payment.getBookingId(), "Payment failed on VNPAY");
+            releaseHeldBooking(payment.getBookingId(), "VNPAY payment failed");
             return Map.of("RspCode", "00", "Message", "Confirm success");
         }
 
@@ -323,9 +326,10 @@ public class PaymentService {
      * (IPN retry) or the next reconciliation run tries again.
      */
     private void recordSuccessfulPayment(Payment payment) {
+        LocalDateTime now = LocalDateTime.now(ClockConfig.DEFAULT_BUSINESS_ZONE);
         String transactionRef = payment.getMerchantTransactionRef();
         payment.setStatus(PaymentStatus.PAID);
-        payment.setSucceededAt(LocalDateTime.now());
+        payment.setSucceededAt(now);
         paymentRepository.save(payment);
 
         Transaction transaction = transactionRepository.findByGatewayTransactionId(transactionRef)
@@ -339,8 +343,8 @@ public class PaymentService {
                         .status("COMPLETED")
                         .gatewayTransactionId(transactionRef)
                         .description("VNPAY payment for booking " + payment.getBookingId())
-                        .completedAt(LocalDateTime.now())
-                        .createdAt(LocalDateTime.now())
+                        .completedAt(now)
+                        .createdAt(now)
                         .build()));
 
         BookingResponse confirmed = confirmBookingIfPending(payment.getBookingId(), transactionRef);
@@ -354,7 +358,7 @@ public class PaymentService {
         eventPublisher.paymentSucceeded(payment.getBookingId().toString(), new PaymentSucceededEvent(
                 payment.getId(), payment.getBookingId(), payment.getGuestId(), payment.getHostId(),
                 transactionRef, payment.getAmount(), payment.getPlatformFeeAmount(), payment.getHostAmount(),
-                "VND", LocalDateTime.now()));
+                "VND", now));
     }
 
     @Transactional
@@ -535,12 +539,13 @@ public class PaymentService {
     }
 
     private LocalDateTime resolvePayoutEligibilityAt(BookingResponse booking) {
+        LocalDateTime now = LocalDateTime.now(ClockConfig.DEFAULT_BUSINESS_ZONE);
         if (booking == null) {
-            return LocalDateTime.now().plusHours(24);
+            return now.plusHours(24);
         }
         LocalDateTime scheduledCheckInAt = booking.getScheduledCheckInAt() != null
                 ? booking.getScheduledCheckInAt()
-                : (booking.getCheckInDate() != null ? booking.getCheckInDate().atStartOfDay() : LocalDateTime.now());
+                : (booking.getCheckInDate() != null ? booking.getCheckInDate().atStartOfDay() : now);
         return scheduledCheckInAt.plusHours(24);
     }
 

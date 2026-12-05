@@ -24,6 +24,8 @@ public class AdminRefundRecordResponse {
     private String businessCause;
     private String paymentStatus;
     private String providerRefundId;
+    private String failureReason;
+    private String refundDetails;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 }

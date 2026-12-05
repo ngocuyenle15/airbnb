@@ -48,8 +48,16 @@ public class NotificationIndexInitializer {
     static int ensureIndexes(MongoTemplate template, Class<?> documentType) {
         List<IndexDefinition> definitions = resolveIndexes(template.getConverter().getMappingContext(), documentType);
         IndexOperations indexOps = template.indexOps(documentType);
-        definitions.forEach(indexOps::createIndex);
-        return definitions.size();
+        int ensured = 0;
+        for (IndexDefinition definition : definitions) {
+            try {
+                indexOps.createIndex(definition);
+                ensured++;
+            } catch (RuntimeException ex) {
+                log.warn("Could not ensure MongoDB index {} on {}", definition.getIndexKeys(), documentType.getSimpleName(), ex);
+            }
+        }
+        return ensured;
     }
 
     static List<IndexDefinition> resolveIndexes(

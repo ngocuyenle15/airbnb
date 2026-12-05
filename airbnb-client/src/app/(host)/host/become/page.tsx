@@ -141,8 +141,10 @@ export default function BecomeHostPage() {
     try {
       const result = await dispatch(refreshThunk());
       if (refreshThunk.fulfilled.match(result)) {
-        const payload = result.payload as { accessToken?: string } | undefined;
-        const nextToken = payload?.accessToken;
+        const payload = result.payload as
+          | { access_token?: string; accessToken?: string }
+          | undefined;
+        const nextToken = payload?.access_token ?? payload?.accessToken;
         if (nextToken && hasRealmRole(nextToken, "HOST")) {
           router.push("/host/listings");
           return;

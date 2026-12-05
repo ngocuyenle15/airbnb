@@ -8,17 +8,20 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 
 /**
  * L-3: {@code suspendedUntil} used to be informational only; nothing ever lifted a suspension.
  * This job restores expired suspensions (same rule as the admin unsuspend endpoint).
- * Times are server-local {@link LocalDateTime}, the same clock the suspension request is stored with.
+ * Times use the platform business zone (Asia/Ho_Chi_Minh) so Docker/UTC JVMs never drift 7 hours.
  */
 @Slf4j
 @Component
 @RequiredArgsConstructor
 @ConditionalOnProperty(name = "listing.suspension.expiry-job.enabled", havingValue = "true", matchIfMissing = true)
 public class ListingSuspensionExpiryJob {
+
+    public static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
 
     private final IListingService listingService;
 
@@ -28,7 +31,7 @@ public class ListingSuspensionExpiryJob {
     )
     public void liftExpiredSuspensions() {
         try {
-            int lifted = listingService.liftExpiredSuspensions(LocalDateTime.now());
+            int lifted = listingService.liftExpiredSuspensions(LocalDateTime.now(BUSINESS_ZONE));
             if (lifted > 0) {
                 log.info("Lifted {} expired listing suspension(s)", lifted);
             }

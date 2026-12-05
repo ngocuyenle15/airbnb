@@ -34,7 +34,10 @@ public class AdminRecipientDirectory {
             try {
                 String bearer = serviceTokenProvider.bearerToken();
                 if (bearer == null || bearer.isBlank()) {
-                    return cachedAdminIds;
+                    if (!cachedAdminIds.isEmpty()) {
+                        return cachedAdminIds;
+                    }
+                    throw new IllegalStateException("Service token unavailable for admin recipient lookup");
                 }
                 UserAdminClient.AdminIdsResponse response = userAdminClient.getActiveAdminIds(bearer);
                 List<String> ids = response != null && response.data() != null
@@ -48,9 +51,12 @@ public class AdminRecipientDirectory {
                 this.cacheExpiresAt = now.plus(CACHE_TTL);
                 return ids;
             } catch (RuntimeException ex) {
-                log.warn("Failed to refresh active admin recipient IDs from user-service; using cached list (size={})",
-                        cachedAdminIds.size(), ex);
-                return cachedAdminIds;
+                if (!cachedAdminIds.isEmpty()) {
+                    log.warn("Failed to refresh active admin recipient IDs from user-service; using cached list (size={})",
+                            cachedAdminIds.size(), ex);
+                    return cachedAdminIds;
+                }
+                throw ex;
             }
         }
     }

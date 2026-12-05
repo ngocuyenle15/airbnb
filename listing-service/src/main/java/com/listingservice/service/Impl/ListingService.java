@@ -171,7 +171,7 @@ public class ListingService implements IListingService {
         // L-4: soft delete. Wishlists, ratings, activity and past bookings in other services keep
         // pointing at this id, so the row stays. deletedAt hides it from every JPA query
         // (@SQLRestriction on Listing); INACTIVE additionally keeps it out of status-based native queries.
-        listing.setDeletedAt(LocalDateTime.now());
+        listing.setDeletedAt(LocalDateTime.now(com.listingservice.scheduling.ListingSuspensionExpiryJob.BUSINESS_ZONE));
         listing.setStatus(ListingStatus.INACTIVE);
         listingRepository.save(listing);
         log.info("Listing soft-deleted: {}", listingId);

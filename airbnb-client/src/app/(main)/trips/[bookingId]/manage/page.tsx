@@ -570,9 +570,9 @@ export default function ManageReservationPage() {
   })();
 
   const complaintCanRespond =
-    complaint != null &&
-    (complaint.status === "WAITING_HOST_RESPONSE" ||
-      complaint.status === "OPEN");
+    complaint != null && complaint.status === "OPEN";
+  const complaintCanEscalate =
+    complaint != null && complaint.status === "OPEN";
   const complaintDeadlineLabel = complaint?.hostResponseDeadline
     ? (() => {
         const ms = parseBackendInstant(complaint.hostResponseDeadline);
@@ -979,14 +979,16 @@ export default function ManageReservationPage() {
                       Accept resolution
                     </button>
                   ) : null}
-                  <button
-                    type="button"
-                    onClick={() => void handleEscalateComplaint()}
-                    disabled={complaintActionFlight.pending}
-                    className="flex-1 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm font-medium text-amber-800 transition hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    Escalate to admin
-                  </button>
+                  {complaintCanEscalate ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleEscalateComplaint()}
+                      disabled={complaintActionFlight.pending}
+                      className="flex-1 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm font-medium text-amber-800 transition hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      Escalate to admin
+                    </button>
+                  ) : null}
                 </div>
               ) : null}
 

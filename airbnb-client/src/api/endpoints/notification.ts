@@ -155,6 +155,12 @@ export const notificationAPI = {
     );
   },
 
+  deleteNotification: (id: string): Promise<AxiosResponse<{ ok: boolean }>> => {
+    return apiClient.delete<{ ok: boolean }>(
+      `${prefix}/notifications/${encodeURIComponent(id)}`,
+    );
+  },
+
   stream: async (options: NotificationStreamOptions): Promise<void> => {
     let token = authStorage.getAccessToken();
     if (!token) throw new Error("Notification stream requires authentication.");

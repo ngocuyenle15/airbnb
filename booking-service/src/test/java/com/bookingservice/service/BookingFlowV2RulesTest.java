@@ -120,6 +120,10 @@ class BookingFlowV2RulesTest {
         when(bookingRepository.tryAcquireListingBookingLock(LISTING_ID.toString())).thenReturn(true);
         when(listingClient.getListingById("Bearer token", LISTING_ID))
                 .thenReturn(ApiResponse.<ListingResponse>builder().data(activeListing()).build());
+        when(listingClient.checkBookableAvailability(eq("Bearer token"), eq(LISTING_ID), eq(request.getCheckInDate()), eq(request.getCheckOutDate())))
+                .thenReturn(ApiResponse.<com.bookingservice.dto.response.ListingAvailabilityCheckResponse>builder()
+                        .data(com.bookingservice.dto.response.ListingAvailabilityCheckResponse.builder().available(true).build())
+                        .build());
         // B5: 2 nights quoted at 300 (weekend/custom prices) with a 30 discount, not basePrice x nights.
         when(listingClient.getPriceQuote(eq("Bearer token"), eq(LISTING_ID), eq(request.getCheckInDate()), eq(request.getCheckOutDate())))
                 .thenReturn(com.bookingservice.dto.response.ListingPriceQuoteResponse.builder()
@@ -160,6 +164,10 @@ class BookingFlowV2RulesTest {
                 .build();
         when(listingClient.getListingById("Bearer token", LISTING_ID))
                 .thenReturn(ApiResponse.<ListingResponse>builder().data(activeListing()).build());
+        when(listingClient.checkBookableAvailability(eq("Bearer token"), eq(LISTING_ID), eq(request.getCheckInDate()), eq(request.getCheckOutDate())))
+                .thenReturn(ApiResponse.<com.bookingservice.dto.response.ListingAvailabilityCheckResponse>builder()
+                        .data(com.bookingservice.dto.response.ListingAvailabilityCheckResponse.builder().available(true).build())
+                        .build());
         when(listingClient.getPriceQuote(any(), eq(LISTING_ID), any(), any()))
                 .thenReturn(com.bookingservice.dto.response.ListingPriceQuoteResponse.builder()
                         .basePrice(new java.math.BigDecimal("200")).discount(java.math.BigDecimal.ZERO)

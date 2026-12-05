@@ -238,6 +238,10 @@ public class UserService {
       throw new IllegalArgumentException("Admin cannot block their own account");
     }
 
+    User targetUser = userRepository.findByKeycloakUserId(keycloakUserId)
+        .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+    boolean previousEnabled = !Boolean.FALSE.equals(targetUser.getAccountEnabled());
+
     String bearerToken = getClientBearerToken();
     identityClient.updateUser(
         bearerToken,
@@ -259,10 +263,26 @@ public class UserService {
       user.setAccountEnabled(!blocked);
       userRepository.save(user);
     });
-    if (transactionTemplate != null) {
-      transactionTemplate.executeWithoutResult(status -> persistFlag.run());
-    } else {
-      persistFlag.run();
+    try {
+      if (transactionTemplate != null) {
+        transactionTemplate.executeWithoutResult(status -> persistFlag.run());
+      } else {
+        persistFlag.run();
+      }
+    } catch (RuntimeException dbFailure) {
+      try {
+        identityClient.updateUser(
+            bearerToken,
+            keycloakUserId,
+            KeycloakUserUpdateRequest.builder()
+                .enabled(previousEnabled)
+                .build()
+        );
+      } catch (RuntimeException compensationFailure) {
+        log.error("Failed to compensate Keycloak enabled flag for user {} after DB error",
+            keycloakUserId, compensationFailure);
+      }
+      throw dbFailure;
     }
   }
 
@@ -487,7 +507,7 @@ public class UserService {
   }
 
   private void sendWelcomeEmailBestEffort(User profile, RegistrationRequest request) {
-    Runnable dispatch = () -> {
+    Runnable dispatch = () -> java.util.concurrent.CompletableFuture.runAsync(() -> {
       try {
         NotificationEvent event = NotificationEvent.builder()
                 .eventType("USER_REGISTERED")
@@ -507,7 +527,7 @@ public class UserService {
       } catch (Exception ex) {
         log.warn("Failed to enqueue welcome email for user {}: {}", profile.getKeycloakUserId(), ex.getMessage());
       }
-    };
+    });
     if (TransactionSynchronizationManager.isSynchronizationActive()) {
       TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
         @Override

@@ -349,7 +349,9 @@ public class NotificationService {
         if (eventType.startsWith("COMPLAINT_")) {
             return switch (role) {
                 case "ADMIN" -> "/admin/complaints";
-                case "HOST" -> "/host/complaints";
+                case "HOST" -> bookingId != null && !bookingId.isBlank()
+                        ? "/host/reservations/" + bookingId
+                        : "/host/reservations";
                 default -> bookingId != null && !bookingId.isBlank() ? "/trips/" + bookingId + "/manage" : "/trips";
             };
         }

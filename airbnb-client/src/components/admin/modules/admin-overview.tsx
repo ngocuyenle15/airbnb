@@ -354,7 +354,7 @@ export function AdminOverviewModule() {
     };
   }, [token]);
 
-  const currency = payment.summary.currency || "USD";
+  const currency = payment.summary.currency || "VND";
   const revenueFlow = useMemo(
     () =>
       payment.paymentFlow.map((item) => ({

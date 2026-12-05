@@ -602,10 +602,14 @@ function EditListingPageContent() {
     let active = true;
     const targetDate = availability.date;
     listingAPI
-      .getAvailability(listingId, {
-        startDate: targetDate,
-        endDate: targetDate,
-      })
+      .getAvailability(
+        listingId,
+        {
+          startDate: targetDate,
+          endDate: targetDate,
+        },
+        tokenRef.current,
+      )
       .then((response) => {
         if (!active) return;
         const rows = unwrapApiData(response.data);

@@ -68,6 +68,15 @@ public class RefundOutboxService {
         return repository.findByBookingIdOrderByCreatedAtDesc(bookingId);
     }
 
+    @Transactional(readOnly = true)
+    public BigDecimal sumActiveRefundAmountByBookingId(UUID bookingId) {
+        if (bookingId == null) {
+            return BigDecimal.ZERO;
+        }
+        BigDecimal sum = repository.sumActiveRefundAmountByBookingId(bookingId);
+        return sum == null ? BigDecimal.ZERO : sum;
+    }
+
     /**
      * Must join the caller's transaction: the refund is recorded only if the cancellation commits.
      */

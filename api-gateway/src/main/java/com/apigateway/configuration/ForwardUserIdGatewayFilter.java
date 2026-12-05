@@ -30,7 +30,7 @@ public class ForwardUserIdGatewayFilter implements GlobalFilter, Ordered {
         ServerWebExchange sanitizedExchange = stripUntrustedIdentityHeaders(exchange);
 
         return ReactiveSecurityContextHolder.getContext()
-                .flatMap(securityContext -> {
+                .map(securityContext -> {
                     var authentication = securityContext.getAuthentication();
                     if (authentication != null && authentication.getPrincipal() instanceof Jwt jwt) {
                         ServerHttpRequest request = sanitizedExchange.getRequest().mutate()
@@ -40,13 +40,12 @@ public class ForwardUserIdGatewayFilter implements GlobalFilter, Ordered {
                                     headers.set(GATEWAY_AUTH_HEADER, "true");
                                 })
                                 .build();
-
-                        return chain.filter(sanitizedExchange.mutate().request(request).build());
+                        return sanitizedExchange.mutate().request(request).build();
                     }
-
-                    return chain.filter(sanitizedExchange);
+                    return sanitizedExchange;
                 })
-                .switchIfEmpty(chain.filter(sanitizedExchange));
+                .defaultIfEmpty(sanitizedExchange)
+                .flatMap(chain::filter);
     }
 
     private ServerWebExchange stripUntrustedIdentityHeaders(ServerWebExchange exchange) {

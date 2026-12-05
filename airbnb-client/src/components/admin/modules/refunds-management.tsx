@@ -233,6 +233,14 @@ export function RefundsManagementModule() {
                           <TextStatusPill tone={refundTone(item.status)}>
                             {item.status}
                           </TextStatusPill>
+                          {item.failureReason ? (
+                            <p
+                              className="mt-1 max-w-[260px] text-xs text-red-600"
+                              title={item.failureReason}
+                            >
+                              {item.failureReason}
+                            </p>
+                          ) : null}
                         </TableCell>
                         <TableCell>
                           {item.businessCause.replaceAll("_", " ")}

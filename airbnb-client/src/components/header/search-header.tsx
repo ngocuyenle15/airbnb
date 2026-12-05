@@ -216,8 +216,7 @@ const PRICE_STEP = FILTER_PRICE_STEP;
 
 const QUICK_FILTERS = [
   { label: "Washer", type: "amenity", value: "Washer" },
-  { label: "Wi-Fi", type: "amenity", value: "Wifi" },
-  { label: "Instant Book", type: "instantBook", value: "true" },
+  { label: "Wi-Fi", type: "amenity", value: "Wi-Fi" },
   { label: "Free parking", type: "amenity", value: "Free parking on premises" },
   { label: "Air conditioning", type: "amenity", value: "Air conditioning" },
   { label: "TV", type: "amenity", value: "TV" },

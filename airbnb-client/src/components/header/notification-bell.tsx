@@ -447,6 +447,35 @@ export default function NotificationBell() {
     [pageSize, refreshNotifications, writeCache],
   );
 
+  const handleDeleteNotification = useCallback(
+    async (
+      event: React.MouseEvent<HTMLButtonElement>,
+      notification: NotificationItem,
+    ) => {
+      event.preventDefault();
+      event.stopPropagation();
+
+      const nextItems = itemsRef.current.filter(
+        (item) => item.id !== notification.id,
+      );
+      const nextUnread = notification.read
+        ? unreadRef.current
+        : Math.max(0, unreadRef.current - 1);
+      itemsRef.current = nextItems;
+      unreadRef.current = nextUnread;
+      setItems(nextItems);
+      setUnreadCount(nextUnread);
+      writeCache(nextItems, nextUnread);
+
+      try {
+        await notificationAPI.deleteNotification(notification.id);
+      } catch {
+        void refreshNotifications(pageSize);
+      }
+    },
+    [pageSize, refreshNotifications, writeCache],
+  );
+
   const renderNotificationItem = useCallback(
     (notification: NotificationItem) => {
       const containerClass = cn(
@@ -504,7 +533,7 @@ export default function NotificationBell() {
         </>
       );
 
-      return resolveNotificationHref(notification) ? (
+      const rowContent = resolveNotificationHref(notification) ? (
         <Link
           href={resolveNotificationHref(notification) as string}
           onClick={() => void handleNotificationClick(notification)}
@@ -521,8 +550,25 @@ export default function NotificationBell() {
           {bodyNode}
         </button>
       );
+
+      return (
+        <div className="group relative flex items-stretch">
+          <div className="min-w-0 flex-1">{rowContent}</div>
+          <button
+            type="button"
+            onClick={(event) => void handleDeleteNotification(event, notification)}
+            aria-label="Delete notification"
+            title="Delete notification"
+            className="flex shrink-0 items-center justify-center px-2.5 text-zinc-400 opacity-70 transition hover:bg-zinc-100 hover:text-rose-600 group-hover:opacity-100"
+          >
+            <span aria-hidden="true" className="text-sm font-semibold leading-none">
+              ×
+            </span>
+          </button>
+        </div>
+      );
     },
-    [handleNotificationClick],
+    [handleDeleteNotification, handleNotificationClick],
   );
 
   const [mounted, setMounted] = useState(false);

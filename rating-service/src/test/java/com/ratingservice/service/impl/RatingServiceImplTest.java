@@ -72,7 +72,7 @@ class RatingServiceImplTest {
     rating.setReviewerFullName("Nguyen Van A");
     rating.setReviewerAvatarUrl("https://img.example/avatar.png");
 
-    when(ratingRepository.save(org.mockito.ArgumentMatchers.any(Rating.class))).thenReturn(rating);
+    when(ratingRepository.saveAndFlush(org.mockito.ArgumentMatchers.any(Rating.class))).thenReturn(rating);
     when(ratingRepository.existsByBookingId(bookingId)).thenReturn(false);
     ApiResponse<BookingReviewContextDTO> contextResponse = new ApiResponse<>();
     contextResponse.setData(new BookingReviewContextDTO(

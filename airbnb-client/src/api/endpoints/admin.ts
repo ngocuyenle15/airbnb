@@ -12,7 +12,12 @@ import type { ListingResponse } from "./listing";
 
 const prefix = process.env.NEXT_PUBLIC_PREFIX as string;
 
-export type RefundStatus = "PENDING" | "PROCESSING" | "COMPLETED" | "FAILED";
+export type RefundStatus =
+  | "PENDING"
+  | "PROCESSING"
+  | "COMPLETED"
+  | "SENT"
+  | "FAILED";
 export type RefundBusinessCause =
   | "CANCELLATION_QUOTE"
   | "ADMIN_FORCE_CANCELLATION"
@@ -125,6 +130,8 @@ export interface AdminRefundRecord {
   businessCause: RefundBusinessCause;
   paymentStatus?: PaymentLifecycleStatus | null;
   providerRefundId?: string | null;
+  failureReason?: string | null;
+  refundDetails?: string | null;
   createdAt: string;
   updatedAt?: string | null;
 }

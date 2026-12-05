@@ -15,7 +15,7 @@ public class BookingExpirationScheduler {
 
     @Scheduled(fixedDelayString = "${booking.refund-outbox-delay-ms:30000}")
     public void sendPendingRefunds() {
-        int sent = refundOutboxService.sendDue(java.time.LocalDateTime.now());
+        int sent = refundOutboxService.sendDue(java.time.LocalDateTime.now(BookingService.BUSINESS_ZONE));
         if (sent > 0) {
             log.info("Sent {} refunds from outbox", sent);
         }

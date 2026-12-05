@@ -31,5 +31,15 @@ public interface RefundOutboxRepository extends JpaRepository<RefundOutbox, UUID
 
     List<RefundOutbox> findByBookingIdOrderByCreatedAtDesc(UUID bookingId);
 
+    @Query("""
+            SELECT COALESCE(SUM(r.amount), 0) FROM RefundOutbox r
+            WHERE r.bookingId = :bookingId
+            AND r.status IN (
+                com.bookingservice.entity.RefundOutbox.Status.PENDING,
+                com.bookingservice.entity.RefundOutbox.Status.SENT
+            )
+            """)
+    java.math.BigDecimal sumActiveRefundAmountByBookingId(@Param("bookingId") UUID bookingId);
+
     List<RefundOutbox> findByStatusOrderByCreatedAtDesc(RefundOutbox.Status status);
 }

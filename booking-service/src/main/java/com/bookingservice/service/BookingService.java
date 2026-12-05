@@ -661,9 +661,13 @@ public class BookingService {
         ApiResponse<ListingAvailabilityCheckResponse> response = listingClient.checkBookableAvailability(
                 bearerToken, listingId, checkIn, checkOut);
         ListingAvailabilityCheckResponse availability = response != null ? response.getData() : null;
-        if (availability != null && !availability.isAvailable()) {
-            String message = availability.getReason() != null && !availability.getReason().isBlank()
-                    ? availability.getReason()
+        if (availability == null) {
+            throw BusinessException.conflict("Unable to verify listing availability for the selected dates");
+        }
+        if (!availability.isAvailable()) {
+            String resolved = availability.resolvedReasonMessage();
+            String message = resolved != null && !resolved.isBlank()
+                    ? resolved
                     : "Listing is not available for the selected dates";
             throw BusinessException.conflict(message);
         }
@@ -745,15 +749,13 @@ public class BookingService {
         LocalDateTime now = nowBusiness();
 
         if (previousStatus == BookingStatus.PENDING_PAYMENT && request.getStatus() == BookingStatus.CONFIRMED) {
-            if (booking.getExpiresAt() != null && booking.getExpiresAt().isBefore(now)) {
-                booking.setStatus(BookingStatus.EXPIRED);
-                Booking expired = bookingRepository.save(booking);
-                publishBookingEvent("BOOKING_EXPIRED", expired, true, false, false);
+            if (booking.getExpiresAt() != null && !booking.getExpiresAt().isAfter(now)) {
+                persistExpiredHoldIndependently(booking);
                 throw BusinessException.conflict("Booking has expired before payment confirmation");
             }
-            if (Boolean.FALSE.equals(bookingRepository.tryAcquireListingBookingLock(booking.getListingId().toString()))) {
-                throw BusinessException.conflict("Another booking is being processed for this listing. Please try again.");
-            }
+            // Blocking advisory lock serializes payment confirmation with concurrent bookings on the same
+            // listing instead of rejecting a valid VNPay callback with a spurious 409.
+            bookingRepository.acquireAdvisoryTransactionLock(booking.getListingId().toString());
             List<Booking> conflicts = bookingRepository.findConflictingBookings(
                     booking.getListingId(), booking.getCheckInDate(), booking.getCheckOutDate(), now);
             boolean hasOtherConflict = conflicts != null && conflicts.stream()
@@ -794,6 +796,34 @@ public class BookingService {
             emitBookingActivityAfterCommit(saved);
         }
         return mapToResponse(saved);
+    }
+
+    /**
+     * Persists an expired PENDING_PAYMENT hold in a separate REQUIRES_NEW transaction so that
+     * throwing BusinessException.conflict(...) does not roll back the EXPIRED transition.
+     */
+    private void persistExpiredHoldIndependently(Booking booking) {
+        if (transactionTemplate != null && transactionTemplate.getTransactionManager() != null
+                && booking.getBookingId() != null) {
+            TransactionTemplate requiresNew = new TransactionTemplate(transactionTemplate.getTransactionManager());
+            requiresNew.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            Booking expired = requiresNew.execute(status -> {
+                Booking fresh = bookingRepository.findByIdForUpdate(booking.getBookingId()).orElse(null);
+                if (fresh == null || fresh.getStatus() != BookingStatus.PENDING_PAYMENT) {
+                    return null;
+                }
+                fresh.setStatus(BookingStatus.EXPIRED);
+                return bookingRepository.save(fresh);
+            });
+            if (expired != null) {
+                booking.setStatus(BookingStatus.EXPIRED);
+                publishBookingEvent("BOOKING_EXPIRED", expired, true, false, false);
+            }
+            return;
+        }
+        booking.setStatus(BookingStatus.EXPIRED);
+        Booking expired = bookingRepository.save(booking);
+        publishBookingEvent("BOOKING_EXPIRED", expired, true, false, false);
     }
 
     private void emitBookingActivityAfterCommit(Booking booking) {
@@ -1071,6 +1101,10 @@ public class BookingService {
                 throw BusinessException.conflict("Cancellation quote has expired");
             }
 
+            // Serialize concurrent host cancellations for the same host so penalty threshold counts never race.
+            if (booking.getHostId() != null) {
+                bookingRepository.acquireAdvisoryTransactionLock("host-cancel:" + booking.getHostId());
+            }
             HostPenaltyService.ThresholdPreview liveThreshold = hostPenaltyService.previewThresholds(booking, now);
             if (liveThreshold != null) {
                 quote.setListingActivePenaltyCount(liveThreshold.listingActivePenaltyCount());
@@ -1547,7 +1581,7 @@ public class BookingService {
         if (listingCurrency != null) {
             return listingCurrency;
         }
-        return requestedCurrency != null ? requestedCurrency : "USD";
+        return requestedCurrency != null ? requestedCurrency : "VND";
     }
 
     private String normalizeCurrency(String currency) {
@@ -1590,7 +1624,8 @@ public class BookingService {
         Jwt jwt = currentJwt();
         UUID userId = UUID.fromString(jwt.getSubject());
 
-        List<Booking> bookings = bookingRepository.findBookingsByType(userId, type.name(), nowBusiness());
+        LocalDateTime now = nowBusiness();
+        List<Booking> bookings = bookingRepository.findBookingsByType(userId, type.name(), now, now.toLocalDate());
         if (bookings.isEmpty()) {
             return List.of();
         }
@@ -2387,7 +2422,7 @@ public class BookingService {
                 .title(listing != null ? listing.getTitle() : null)
                 .city(listing != null ? listing.getCity() : null)
                 .country(listing != null ? listing.getCountry() : null)
-                .basePrice(listing != null && listing.getPricing() != null
+                .basePrice(listing != null && listing.getPricing() != null && listing.getPricing().getBasePrice() != null
                         ? listing.getPricing().getBasePrice().longValue()
                         : null)
                 .coverImageUrl(resolveCoverImage(listing))

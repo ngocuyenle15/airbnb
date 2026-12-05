@@ -56,6 +56,10 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
     @Query(value = "SELECT pg_try_advisory_xact_lock(hashtext(:listingId))", nativeQuery = true)
     Boolean tryAcquireListingBookingLock(@Param("listingId") String listingId);
 
+    /** Blocking transaction-scoped advisory lock (used on payment confirmation & host penalty counters). */
+    @Query(value = "SELECT pg_advisory_xact_lock(hashtext(:lockKey))", nativeQuery = true)
+    void acquireAdvisoryTransactionLock(@Param("lockKey") String lockKey);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT b FROM Booking b WHERE b.bookingId = :bookingId")
     java.util.Optional<Booking> findByIdForUpdate(@Param("bookingId") UUID bookingId);
@@ -193,7 +197,7 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
                     )
                     AND (
                         (b.scheduledCheckOutAt IS NOT NULL AND b.scheduledCheckOutAt > :now)
-                        OR (b.scheduledCheckOutAt IS NULL AND b.checkOutDate >= CURRENT_DATE)
+                        OR (b.scheduledCheckOutAt IS NULL AND b.checkOutDate >= :today)
                     )
                 )
 
@@ -214,16 +218,17 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
             )
             AND (
                 (b.scheduledCheckOutAt IS NOT NULL AND b.scheduledCheckOutAt <= :now)
-                OR (b.scheduledCheckOutAt IS NULL AND b.checkOutDate < CURRENT_DATE)
+                OR (b.scheduledCheckOutAt IS NULL AND b.checkOutDate < :today)
             )
         )
     )
     ORDER BY b.createdAt DESC
 """)
     List<Booking> findBookingsByType(
-            UUID guestId,
-            String type,
-            LocalDateTime now
+            @Param("guestId") UUID guestId,
+            @Param("type") String type,
+            @Param("now") LocalDateTime now,
+            @Param("today") LocalDate today
     );
 
     @Query("""

@@ -1,14 +1,9 @@
 /**
  * Helpers for `<input type="datetime-local">` values that the backend stores as a zone-less
- * java.time.LocalDateTime.
- *
- * listing-service compares `suspendedUntil` against `LocalDateTime.now()` (ListingSuspensionExpiryJob),
- * i.e. the JVM default zone. The Docker images (eclipse-temurin alpine, no TZ set) run in UTC, so a
- * raw browser value like "2026-11-30T10:00" typed in Vietnam (UTC+7) would expire 7h late. We
- * therefore re-express the admin's browser-local instant as wall-clock time in the backend zone.
+ * java.time.LocalDateTime in the platform business zone (Asia/Ho_Chi_Minh by default).
  */
 export const BACKEND_TIME_ZONE =
-  process.env.NEXT_PUBLIC_BACKEND_TIME_ZONE?.trim() || "UTC";
+  process.env.NEXT_PUBLIC_BACKEND_TIME_ZONE?.trim() || "Asia/Ho_Chi_Minh";
 
 const DATETIME_LOCAL_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/;
 

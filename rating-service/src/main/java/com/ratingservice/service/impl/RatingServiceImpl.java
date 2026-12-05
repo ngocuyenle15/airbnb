@@ -1,4 +1,4 @@
-package com.ratingservice.service.impl;
+  package com.ratingservice.service.impl;
 
 import com.ratingservice.client.BookingReviewClient;
 import com.ratingservice.client.UserProfileClient;
@@ -11,6 +11,7 @@ import com.ratingservice.entity.Rating;
 import com.ratingservice.entity.RatingPhoto;
 import com.ratingservice.repository.RatingRepository;
 import com.ratingservice.service.RatingService;
+import com.ratingservice.service.RatingServiceTokenProvider;
 import com.ratingservice.service.ReviewNotificationPublisher;
 import feign.FeignException;
 import lombok.extern.slf4j.Slf4j;
@@ -59,6 +60,7 @@ public class RatingServiceImpl implements RatingService {
   private final BookingReviewClient bookingReviewClient;
   private final UserUploadClient userUploadClient;
   private final ReviewNotificationPublisher reviewNotificationPublisher;
+  private final RatingServiceTokenProvider serviceTokenProvider;
   private final String allowedCloudName;
 
   public RatingServiceImpl(
@@ -66,7 +68,19 @@ public class RatingServiceImpl implements RatingService {
       UserProfileClient userProfileClient,
       BookingReviewClient bookingReviewClient
   ) {
-    this(ratingRepository, userProfileClient, bookingReviewClient, null, null, null);
+    this(ratingRepository, userProfileClient, bookingReviewClient, null, null, null, null);
+  }
+
+  public RatingServiceImpl(
+      RatingRepository ratingRepository,
+      UserProfileClient userProfileClient,
+      BookingReviewClient bookingReviewClient,
+      UserUploadClient userUploadClient,
+      ReviewNotificationPublisher reviewNotificationPublisher,
+      String allowedCloudName
+  ) {
+    this(ratingRepository, userProfileClient, bookingReviewClient, userUploadClient,
+        reviewNotificationPublisher, null, allowedCloudName);
   }
 
   @Autowired
@@ -76,6 +90,7 @@ public class RatingServiceImpl implements RatingService {
       BookingReviewClient bookingReviewClient,
       @Autowired(required = false) UserUploadClient userUploadClient,
       @Autowired(required = false) ReviewNotificationPublisher reviewNotificationPublisher,
+      @Autowired(required = false) RatingServiceTokenProvider serviceTokenProvider,
       @Value("${cloudinary.cloud-name:}") String allowedCloudName
   ) {
     this.ratingRepository = ratingRepository;
@@ -83,6 +98,7 @@ public class RatingServiceImpl implements RatingService {
     this.bookingReviewClient = bookingReviewClient;
     this.userUploadClient = userUploadClient;
     this.reviewNotificationPublisher = reviewNotificationPublisher;
+    this.serviceTokenProvider = serviceTokenProvider;
     this.allowedCloudName = allowedCloudName != null && !allowedCloudName.isBlank() ? allowedCloudName.trim() : null;
   }
 
@@ -129,7 +145,9 @@ public class RatingServiceImpl implements RatingService {
     rating.replacePhotos(toPhotoEntities(ratingDTO.getPhotos()));
 
     try {
-      Rating savedRating = ratingRepository.save(rating);
+      // Flush immediately so a concurrent duplicate bookingId triggers DataIntegrityViolationException
+      // inside this try/catch (HTTP 409) instead of escaping at commit time as HTTP 500.
+      Rating savedRating = ratingRepository.saveAndFlush(rating);
       if (reviewNotificationPublisher != null) {
         reviewNotificationPublisher.publishReviewCreated(
             savedRating.getHostId(),
@@ -431,12 +449,13 @@ public class RatingServiceImpl implements RatingService {
     if (userUploadClient == null || publicIds == null || publicIds.isEmpty()) {
       return;
     }
-    String bearer = currentBearerOrNull();
-    if (bearer == null) {
-      return;
-    }
+    String fallbackBearer = currentBearerOrNull();
     List<String> snapshot = List.copyOf(new HashSet<>(publicIds));
     Runnable deleteTask = () -> CompletableFuture.runAsync(() -> {
+      String bearer = resolveCleanupBearer(fallbackBearer);
+      if (bearer == null) {
+        return;
+      }
       for (String publicId : snapshot) {
         try {
           userUploadClient.deleteImage(bearer, publicId);
@@ -455,6 +474,20 @@ public class RatingServiceImpl implements RatingService {
     } else {
       deleteTask.run();
     }
+  }
+
+  private String resolveCleanupBearer(String fallbackBearer) {
+    if (serviceTokenProvider != null) {
+      try {
+        String serviceBearer = serviceTokenProvider.bearerToken();
+        if (serviceBearer != null && !serviceBearer.isBlank()) {
+          return serviceBearer;
+        }
+      } catch (RuntimeException ex) {
+        log.warn("Could not obtain service token for review photo cleanup: {}", ex.getMessage());
+      }
+    }
+    return fallbackBearer;
   }
 
   private String currentBearerOrNull() {

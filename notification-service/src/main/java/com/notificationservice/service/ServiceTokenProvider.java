@@ -4,17 +4,21 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 
+import java.time.Duration;
 import java.time.Instant;
 
 @Service
 @Slf4j
 public class ServiceTokenProvider {
     private static final long EXPIRY_SKEW_SECONDS = 30;
+    private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(2);
+    private static final Duration READ_TIMEOUT = Duration.ofSeconds(5);
 
     private final RestClient restClient;
     private final String tokenUrl;
@@ -29,7 +33,10 @@ public class ServiceTokenProvider {
             @Value("${idp.client-id:booking_service}") String clientId,
             @Value("${idp.client-secret:}") String clientSecret
     ) {
-        this.restClient = RestClient.builder().build();
+        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
+        requestFactory.setConnectTimeout(CONNECT_TIMEOUT);
+        requestFactory.setReadTimeout(READ_TIMEOUT);
+        this.restClient = RestClient.builder().requestFactory(requestFactory).build();
         this.tokenUrl = idpUrl.replaceAll("/+$", "") + "/realms/airbnb/protocol/openid-connect/token";
         this.clientId = clientId;
         this.clientSecret = clientSecret;

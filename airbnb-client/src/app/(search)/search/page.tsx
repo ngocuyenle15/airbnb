@@ -205,7 +205,17 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
       limit: SEARCH_FETCH_LIMIT,
     });
     const raw = unwrapApiData(response.data);
-    listings = Array.isArray(raw) ? raw : [];
+    let loaded = Array.isArray(raw) ? raw : [];
+    if (query.petsAllowed === "true") {
+      loaded = loaded.filter((item) => item.houseRules?.petsAllowed === true);
+    }
+    if (query.freeCancellation === "true") {
+      loaded = loaded.filter((item) => {
+        const code = (item.cancellationPolicyCode ?? "").toUpperCase();
+        return code === "FLEXIBLE" || code === "MODERATE";
+      });
+    }
+    listings = loaded;
   } catch {
     errorMessage = "Unable to load search results.";
   }

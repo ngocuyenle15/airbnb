@@ -107,9 +107,9 @@ public class ListingPhotoService implements IListingPhotoService {
         boolean wasCover = Boolean.TRUE.equals(photo.getIsCover());
         
         listingPhotoRepository.deleteById(photoId);
-        
-        // If deleted photo was cover, set first remaining photo as cover
+        // Flush DELETE before promoting a replacement cover photo so uq_listing_cover_photo is never violated.
         if (wasCover) {
+            listingPhotoRepository.flush();
             List<ListingPhoto> remainingPhotos = listingPhotoRepository
                     .findByListingListingIdOrderByDisplayOrderAsc(listingId);
             
@@ -153,17 +153,22 @@ public class ListingPhotoService implements IListingPhotoService {
         
         // Ownership is verified BEFORE the current cover is touched.
         ListingPhoto newCover = findPhotoOfListing(listingId, photoId);
+        if (Boolean.TRUE.equals(newCover.getIsCover())) {
+            log.info("Photo {} is already the cover photo for listing: {}", photoId, listingId);
+            return;
+        }
         
-        // Remove current cover
+        // Remove current cover and flush immediately before promoting newCover so uq_listing_cover_photo
+        // (partial unique index WHERE is_cover = true) is never violated by Hibernate flush ordering.
         listingPhotoRepository.findByListingListingIdAndIsCoverTrue(listingId)
                 .ifPresent(currentCover -> {
                     currentCover.setIsCover(false);
-                    listingPhotoRepository.save(currentCover);
+                    listingPhotoRepository.saveAndFlush(currentCover);
                 });
         
         // Set new cover
         newCover.setIsCover(true);
-        listingPhotoRepository.save(newCover);
+        listingPhotoRepository.saveAndFlush(newCover);
         
         log.info("Cover photo set for listing: {}", listingId);
     }

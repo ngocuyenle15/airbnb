@@ -108,7 +108,7 @@ public class CloudinaryService {
         }
     }
 
-    static String resolveUploadFolder(String folder) {
+    public static String resolveUploadFolder(String folder) {
         String requestedFolder = folder == null || folder.isBlank()
                 ? DEFAULT_UPLOAD_FOLDER
                 : folder.trim();

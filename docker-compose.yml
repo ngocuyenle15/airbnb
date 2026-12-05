@@ -14,7 +14,7 @@ x-service: &service
   restart: unless-stopped
   depends_on: *service-depends
   environment: &service-env
-    TZ: ${TZ:-UTC}
+    TZ: ${TZ:-Asia/Ho_Chi_Minh}
     EUREKA_DEFAULT_ZONE: http://${EUREKA_USERNAME:?}:${EUREKA_PASSWORD:?}@discovery-service:8761/eureka/
     KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:-http://localhost:8080/realms/airbnb}
     KEYCLOAK_JWK_SET_URI: ${KEYCLOAK_JWK_SET_URI:-http://keycloak:8080/realms/airbnb/protocol/openid-connect/certs}
@@ -59,7 +59,7 @@ services:
     restart: unless-stopped
     command: ["start-dev", "--import-realm"]
     environment:
-      TZ: ${TZ:-UTC}
+      TZ: ${TZ:-Asia/Ho_Chi_Minh}
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME:?set KEYCLOAK_ADMIN_USERNAME in .env}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set KEYCLOAK_ADMIN_PASSWORD in .env}
       KC_DB: postgres
@@ -94,7 +94,7 @@ services:
       args: { SERVICE: discovery-service }
     restart: unless-stopped
     environment:
-      TZ: ${TZ:-UTC}
+      TZ: ${TZ:-Asia/Ho_Chi_Minh}
       EUREKA_USERNAME: ${EUREKA_USERNAME:?}
       EUREKA_PASSWORD: ${EUREKA_PASSWORD:?}
     ports:
@@ -138,12 +138,16 @@ services:
       context: .
       dockerfile: Dockerfile
       args: { SERVICE: listing-service }
+    depends_on:
+      <<: *service-depends
+      kafka:
+        condition: service_healthy
     environment:
       <<: *service-env
       LISTING_DB_URL: ${LISTING_DB_URL:?}
       LISTING_DB_USERNAME: ${LISTING_DB_USERNAME:?}
       LISTING_DB_PASSWORD: ${LISTING_DB_PASSWORD:?}
-      GUEST_SERVICE_FEE_PERCENTAGE: ${GUEST_SERVICE_FEE_PERCENTAGE:-5}
+      GUEST_SERVICE_FEE_PERCENTAGE: ${GUEST_SERVICE_FEE_PERCENTAGE:-15}
       RATING_SERVICE_BASE_URL: http://api-gateway:8888
       BOOKING_SERVICE_BASE_URL: http://booking-service:8086/bookings
     ports:
@@ -155,11 +159,17 @@ services:
       context: .
       dockerfile: Dockerfile
       args: { SERVICE: rating-service }
+    depends_on:
+      <<: *service-depends
+      kafka:
+        condition: service_healthy
     environment:
       <<: *service-env
       RATING_DB_URL: ${RATING_DB_URL:?}
       RATING_DB_USERNAME: ${RATING_DB_USERNAME:?}
       RATING_DB_PASSWORD: ${RATING_DB_PASSWORD:?}
+      CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:?}
+      BOOKING_SERVICE_IDP_CLIENT_SECRET: ${BOOKING_SERVICE_IDP_CLIENT_SECRET:?}
       APP_GATEWAY_BASE_URL: http://api-gateway:8888/api/v1
       APP_CORS_ALLOWED_ORIGIN_PATTERNS: ${APP_CORS_ALLOWED_ORIGIN_PATTERNS:-http://localhost:3000}
     ports:
@@ -218,7 +228,7 @@ services:
       PAYMENT_SERVICE_IDP_CLIENT_SECRET: ${PAYMENT_SERVICE_IDP_CLIENT_SECRET:?}
       VNPAY_TMN_CODE: ${VNPAY_TMN_CODE:?}
       VNPAY_HASH_SECRET: ${VNPAY_HASH_SECRET:?}
-      VNPAY_RETURN_URL: ${VNPAY_RETURN_URL:-https://swept-crusher-faucet.ngrok-free.dev/payments/vnpay/return}
+      VNPAY_RETURN_URL: ${VNPAY_RETURN_URL:-http://localhost:8888/api/v1/payments/vnpay/return}
       VNPAY_FRONTEND_RESULT_URL: ${VNPAY_FRONTEND_RESULT_URL:-http://localhost:3000/payment/result}
       PAYOUT_MANUAL_ONLY: ${PAYOUT_MANUAL_ONLY:-true}
     ports:
@@ -251,6 +261,7 @@ services:
     environment:
       <<: *service-env
       NOTIFICATION_MONGODB_URI: ${NOTIFICATION_MONGODB_URI:?}
+      BOOKING_SERVICE_IDP_CLIENT_SECRET: ${BOOKING_SERVICE_IDP_CLIENT_SECRET:?}
       MAIL_USERNAME: ${MAIL_USERNAME:?}
       MAIL_PASSWORD: ${MAIL_PASSWORD:?}
       APP_CORS_ALLOWED_ORIGIN_PATTERNS: ${APP_CORS_ALLOWED_ORIGIN_PATTERNS:-http://localhost:3000}

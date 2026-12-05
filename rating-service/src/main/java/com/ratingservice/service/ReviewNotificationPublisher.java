@@ -29,17 +29,31 @@ public class ReviewNotificationPublisher {
   }
 
   public void publishReviewCreated(String hostId, String ratingId, String listingId, String bookingId, Double overallRating) {
+    publishReviewCreated(hostId, ratingId, listingId, null, bookingId, overallRating);
+  }
+
+  public void publishReviewCreated(
+      String hostId,
+      String ratingId,
+      String listingId,
+      String listingName,
+      String bookingId,
+      Double overallRating
+  ) {
     if (hostId == null || hostId.isBlank()) {
       return;
     }
     KafkaTemplate<String, Object> kafkaTemplate = kafkaTemplateProvider.getIfAvailable();
     if (kafkaTemplate == null) {
+      log.warn("KafkaTemplate bean unavailable; dropping REVIEW_CREATED notification for hostId={} ratingId={}",
+          hostId, ratingId);
       return;
     }
 
     Map<String, Object> payload = new LinkedHashMap<>();
     if (ratingId != null) payload.put("ratingId", ratingId);
     if (listingId != null) payload.put("listingId", listingId);
+    if (listingName != null && !listingName.isBlank()) payload.put("listingName", listingName.trim());
     if (bookingId != null) payload.put("bookingId", bookingId);
     if (overallRating != null) payload.put("overallRating", overallRating);
 
@@ -55,7 +69,14 @@ public class ReviewNotificationPublisher {
 
     Runnable send = () -> java.util.concurrent.CompletableFuture.runAsync(() -> {
       try {
-        kafkaTemplate.send(notificationsTopic, "REVIEW_CREATED:" + hostId, event);
+        var future = kafkaTemplate.send(notificationsTopic, "REVIEW_CREATED:" + hostId, event);
+        if (future != null) {
+          future.whenComplete((result, ex) -> {
+            if (ex != null) {
+              log.warn("Async Kafka send failed for REVIEW_CREATED hostId={} ratingId={}", hostId, ratingId, ex);
+            }
+          });
+        }
       } catch (RuntimeException ex) {
         log.warn("Failed to publish REVIEW_CREATED notification for hostId={} ratingId={}", hostId, ratingId, ex);
       }

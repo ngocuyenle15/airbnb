@@ -39,6 +39,15 @@ spring:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
 
+kafka:
+  topics:
+    notifications: ${KAFKA_NOTIFICATION_TOPIC:notification.events}
+
+idp:
+  url: ${IDP_URL:http://localhost:8080}
+  client-id: ${RATING_SERVICE_IDP_CLIENT_ID:booking_service}
+  client-secret: ${RATING_SERVICE_IDP_CLIENT_SECRET:${BOOKING_SERVICE_IDP_CLIENT_SECRET:}}
+
 cloudinary:
   cloud-name: ${CLOUDINARY_CLOUD_NAME:}
 

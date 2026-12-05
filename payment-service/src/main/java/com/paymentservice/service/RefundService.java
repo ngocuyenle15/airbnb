@@ -1,5 +1,6 @@
 package com.paymentservice.service;
 
+import com.paymentservice.config.ClockConfig;
 import com.paymentservice.dto.request.BookingRefundRequest;
 import com.paymentservice.dto.response.RefundResponse;
 import com.paymentservice.entity.Payment;
@@ -24,6 +25,7 @@ import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.ResourceAccessException;
 
 import java.math.BigDecimal;
@@ -89,13 +91,20 @@ public class RefundService {
     }
 
     private boolean matchesReconciledRefundAmount(java.util.Map<String, Object> response, Refund refund, Payment payment) {
+        long bookingRefundCount = refundRepository.countByBookingId(payment.getBookingId());
+        boolean multiRefundBooking = bookingRefundCount > 1;
         Object rawAmount = response.get("vnp_Amount");
         if (rawAmount == null || String.valueOf(rawAmount).isBlank()) {
-            return true;
+            // Single-refund legacy querydr mocks may omit vnp_Amount, but multi-partial-refund bookings
+            // must explicitly prove the reconciled amount to avoid completing refund #2 from refund #1's status.
+            return !multiRefundBooking;
         }
         try {
-            long queryAmountMinor = Long.parseLong(String.valueOf(rawAmount));
+            long queryAmountMinor = Long.parseLong(String.valueOf(rawAmount).trim());
             long expectedRefundMinor = Math.multiplyExact(refund.getRefundAmount().longValue(), 100L);
+            if (multiRefundBooking) {
+                return queryAmountMinor == expectedRefundMinor;
+            }
             long expectedPaymentMinor = Math.multiplyExact(payment.getAmount(), 100L);
             return queryAmountMinor == expectedRefundMinor || queryAmountMinor == expectedPaymentMinor;
         } catch (NumberFormatException | ArithmeticException ex) {
@@ -160,52 +169,87 @@ public class RefundService {
     }
 
     private void completeReconciledRefund(Refund refund, Payment payment) {
+        LocalDateTime now = nowBusiness();
         long refundAmount = refund.getRefundAmount().longValue();
         refund.setStatus(RefundStatus.COMPLETED);
-        refund.setCompletedAt(LocalDateTime.now());
+        refund.setCompletedAt(now);
         if (refund.getRefundTransaction() != null) {
             refund.getRefundTransaction().setStatus(RefundStatus.COMPLETED.name());
-            refund.getRefundTransaction().setCompletedAt(LocalDateTime.now());
+            refund.getRefundTransaction().setCompletedAt(now);
             transactionRepository.save(refund.getRefundTransaction());
         }
-        payment.setRefundedAmount(payment.getRefundedAmount() + refundAmount);
-        payment.setStatus(payment.getRefundedAmount().equals(payment.getAmount())
-                ? PaymentStatus.REFUNDED : PaymentStatus.PARTIALLY_REFUNDED);
-        paymentRepository.save(payment);
-        adjustManualPayableAfterRefund(payment, refundAmount, true);
         refundRepository.save(refund);
+        payment.setRefundedAmount(payment.getRefundedAmount() + refundAmount);
+        boolean stillInFlight = hasInFlightRefunds(payment.getBookingId());
+        payment.setStatus(resolvePaymentStatusAfterRefund(payment, stillInFlight));
+        paymentRepository.save(payment);
+        adjustManualPayableAfterRefund(payment, refundAmount, !stillInFlight);
         eventPublisher.refundCompleted(payment.getBookingId().toString(), new RefundCompletedEvent(
                 refund.getRefundId(), payment.getBookingId(), payment.getId(), refundAmount,
-                payment.getCurrency(), refund.getGatewayRefundId(), LocalDateTime.now()));
+                payment.getCurrency(), refund.getGatewayRefundId(), now));
         publishRefundNotification("REFUND_COMPLETED", payment, refund, refundAmount, null);
     }
 
     private void failReconciledRefund(Refund refund, Payment payment, String reason) {
+        LocalDateTime now = nowBusiness();
         refund.setStatus(RefundStatus.FAILED);
         refund.setFailureReason(reason);
-        refund.setCompletedAt(LocalDateTime.now());
+        refund.setCompletedAt(now);
         if (refund.getRefundTransaction() != null) {
             refund.getRefundTransaction().setStatus(RefundStatus.FAILED.name());
             refund.getRefundTransaction().setFailureReason(reason);
             transactionRepository.save(refund.getRefundTransaction());
         }
+        refundRepository.save(refund);
         restorePaymentStatusAfterRefundFailure(payment);
         paymentRepository.save(payment);
-        refundRepository.save(refund);
         releasePayoutHoldIfNoInFlightRefunds(payment);
         eventPublisher.refundFailed(payment.getBookingId().toString(), new RefundFailedEvent(
                 refund.getRefundId(), payment.getBookingId(), payment.getId(),
-                refund.getRefundAmount().longValue(), payment.getCurrency(), reason, LocalDateTime.now()));
+                refund.getRefundAmount().longValue(), payment.getCurrency(), reason, now));
         publishRefundNotification("REFUND_FAILED", payment, refund, refund.getRefundAmount().longValue(), reason);
     }
 
     private void restorePaymentStatusAfterRefundFailure(Payment payment) {
+        if (hasInFlightRefunds(payment.getBookingId())) {
+            payment.setStatus(PaymentStatus.REFUND_PENDING);
+            return;
+        }
         if (payment.getRefundedAmount() != null && payment.getRefundedAmount() > 0L) {
-            payment.setStatus(payment.getRefundedAmount().equals(payment.getAmount())
+            payment.setStatus(payment.getRefundedAmount() >= payment.getAmount()
                     ? PaymentStatus.REFUNDED : PaymentStatus.PARTIALLY_REFUNDED);
         } else {
             payment.setStatus(PaymentStatus.REFUND_FAILED);
         }
+    }
+
+    private PaymentStatus resolvePaymentStatusAfterRefund(Payment payment, boolean stillInFlight) {
+        if (payment.getRefundedAmount() != null && payment.getRefundedAmount() >= payment.getAmount()) {
+            return PaymentStatus.REFUNDED;
+        }
+        if (stillInFlight) {
+            return PaymentStatus.REFUND_PENDING;
+        }
+        return PaymentStatus.PARTIALLY_REFUNDED;
+    }
+
+    private boolean hasInFlightRefunds(UUID bookingId) {
+        return sumRefunds(bookingId, IN_FLIGHT_REFUND_STATUSES) > 0L;
+    }
+
+    private static LocalDateTime nowBusiness() {
+        return LocalDateTime.now(ClockConfig.DEFAULT_BUSINESS_ZONE);
+    }
+
+    private static String sanitizeProviderRef(Object rawValue, String fallback) {
+        if (rawValue == null) {
+            return fallback;
+        }
+        String text = String.valueOf(rawValue).trim();
+        if (text.isBlank() || "null".equalsIgnoreCase(text)) {
+            return fallback;
+        }
+        return text;
     }
 
     private void releasePayoutHoldIfNoInFlightRefunds(Payment payment) {
@@ -280,8 +324,8 @@ public class RefundService {
                 .currency(originalTransaction.getCurrency())
                 .status(RefundStatus.PENDING.name())
                 .description("Refund for transaction: " + originalTransaction.getTransactionId())
-                .initiatedAt(LocalDateTime.now())
-                .createdAt(LocalDateTime.now())
+                .initiatedAt(nowBusiness())
+                .createdAt(nowBusiness())
                 .build());
 
         Refund refund;
@@ -296,7 +340,7 @@ public class RefundService {
                     .status(RefundStatus.PENDING)
                     .businessCause(businessCause)
                     .businessCauseId(businessCauseId)
-                    .initiatedAt(LocalDateTime.now())
+                    .initiatedAt(nowBusiness())
                     .build());
         } catch (DataIntegrityViolationException duplicate) {
             throw BusinessException.conflict("Refund already exists for business cause");
@@ -326,7 +370,9 @@ public class RefundService {
             transactionRepository.save(refundTransaction);
             refundRepository.save(refund);
 
-            String requestId = refund.getRefundId().toString().replace("-", "");
+            // Always generate a fresh vnp_RequestId per attempt so retrying a FAILED refund does not
+            // collide with VNPAY's duplicate-request rejection code (94).
+            String requestId = UUID.randomUUID().toString().replace("-", "");
             String transactionType = refundAmount == payment.getAmount() ? "02" : "03";
             java.util.Map<String, Object> response = vnpayService.requestRefund(
                     requestId, transactionType, payment.getMerchantTransactionRef(), refundAmount,
@@ -336,39 +382,43 @@ public class RefundService {
                     "127.0.0.1", "Hoan tien booking " + payment.getBookingId());
 
             String responseCode = String.valueOf(response.getOrDefault("vnp_ResponseCode", "99"));
-            String providerRefundId = String.valueOf(response.getOrDefault("vnp_TransactionNo", requestId));
+            String providerRefundId = sanitizeProviderRef(response.get("vnp_TransactionNo"), requestId);
             refund.setGatewayRefundId(providerRefundId);
             refundTransaction.setGatewayTransactionId(providerRefundId);
 
             if (!"00".equals(responseCode) && !"94".equals(responseCode)) {
+                LocalDateTime now = nowBusiness();
                 String reason = "VNPAY refund rejected: " + responseCode + " "
                         + response.getOrDefault("vnp_Message", "Unknown error");
                 refund.setStatus(RefundStatus.FAILED);
                 refund.setFailureReason(reason);
-                refund.setCompletedAt(LocalDateTime.now());
+                refund.setCompletedAt(now);
                 refundTransaction.setStatus(RefundStatus.FAILED.name());
                 refundTransaction.setFailureReason(reason);
+                refundRepository.save(refund);
                 restorePaymentStatusAfterRefundFailure(payment);
                 releasePayoutHoldIfNoInFlightRefunds(payment);
                 eventPublisher.refundFailed(payment.getBookingId().toString(), new RefundFailedEvent(
                         refund.getRefundId(), payment.getBookingId(), payment.getId(), refundAmount,
-                        payment.getCurrency(), reason, LocalDateTime.now()));
+                        payment.getCurrency(), reason, now));
                 publishRefundNotification("REFUND_FAILED", payment, refund, refundAmount, reason);
             } else {
                 String transactionStatus = String.valueOf(
                         response.getOrDefault("vnp_TransactionStatus", "05"));
                 if ("00".equals(transactionStatus)) {
+                    LocalDateTime now = nowBusiness();
                     refund.setStatus(RefundStatus.COMPLETED);
-                    refund.setCompletedAt(LocalDateTime.now());
+                    refund.setCompletedAt(now);
                     refundTransaction.setStatus(RefundStatus.COMPLETED.name());
-                    refundTransaction.setCompletedAt(LocalDateTime.now());
+                    refundTransaction.setCompletedAt(now);
+                    refundRepository.save(refund);
                     payment.setRefundedAmount(alreadyRefunded + refundAmount);
-                    payment.setStatus(payment.getRefundedAmount().equals(payment.getAmount())
-                            ? PaymentStatus.REFUNDED : PaymentStatus.PARTIALLY_REFUNDED);
-                    adjustManualPayableAfterRefund(payment, refundAmount, true);
+                    boolean stillInFlight = hasInFlightRefunds(payment.getBookingId());
+                    payment.setStatus(resolvePaymentStatusAfterRefund(payment, stillInFlight));
+                    adjustManualPayableAfterRefund(payment, refundAmount, !stillInFlight);
                     eventPublisher.refundCompleted(payment.getBookingId().toString(), new RefundCompletedEvent(
                             refund.getRefundId(), payment.getBookingId(), payment.getId(), refundAmount,
-                            payment.getCurrency(), providerRefundId, LocalDateTime.now()));
+                            payment.getCurrency(), providerRefundId, now));
                     publishRefundNotification("REFUND_COMPLETED", payment, refund, refundAmount, null);
                 } else {
                     // VNPAY accepted the request. Reconciliation keeps tracking it.
@@ -380,32 +430,34 @@ public class RefundService {
             paymentRepository.save(payment);
             transactionRepository.save(refundTransaction);
             return refundMapper.toResponse(refundRepository.save(refund));
-        } catch (ResourceAccessException transportException) {
-            // Ambiguous network/timeout outcome: keep PROCESSING so reconciliation resolves via querydr
+        } catch (ResourceAccessException | HttpServerErrorException ambiguousException) {
+            // Ambiguous network/timeout/5xx outcome: keep PROCESSING so reconciliation resolves via querydr
             // without risking a double refund.
-            log.warn("VNPAY refund transport/timeout error for refundId={}; keeping PROCESSING for reconciliation",
-                    refund.getRefundId(), transportException);
+            log.warn("VNPAY refund ambiguous transport/5xx error for refundId={}; keeping PROCESSING for reconciliation",
+                    refund.getRefundId(), ambiguousException);
             refund.setStatus(RefundStatus.PROCESSING);
-            refund.setFailureReason("Pending reconciliation after transport error: " + transportException.getMessage());
+            refund.setFailureReason("Pending reconciliation after transport/5xx error: " + ambiguousException.getMessage());
             refundTransaction.setStatus(RefundStatus.PROCESSING.name());
             adjustManualPayableAfterRefund(payment, refundAmount, false);
             paymentRepository.save(payment);
             transactionRepository.save(refundTransaction);
             return refundMapper.toResponse(refundRepository.save(refund));
         } catch (RuntimeException exception) {
+            LocalDateTime now = nowBusiness();
             String reason = exception.getMessage() == null ? "VNPAY refund failed" : exception.getMessage();
             refund.setStatus(RefundStatus.FAILED);
             refund.setFailureReason(reason);
-            refund.setCompletedAt(LocalDateTime.now());
+            refund.setCompletedAt(now);
             refundTransaction.setStatus(RefundStatus.FAILED.name());
             refundTransaction.setFailureReason(reason);
+            refundRepository.save(refund);
             restorePaymentStatusAfterRefundFailure(payment);
             releasePayoutHoldIfNoInFlightRefunds(payment);
             paymentRepository.save(payment);
             transactionRepository.save(refundTransaction);
             eventPublisher.refundFailed(payment.getBookingId().toString(), new RefundFailedEvent(
                     refund.getRefundId(), payment.getBookingId(), payment.getId(), refundAmount,
-                    payment.getCurrency(), reason, LocalDateTime.now()));
+                    payment.getCurrency(), reason, now));
             publishRefundNotification("REFUND_FAILED", payment, refund, refundAmount, reason);
             return refundMapper.toResponse(refundRepository.save(refund));
         }
@@ -414,11 +466,15 @@ public class RefundService {
     private void adjustManualPayableAfterRefund(Payment payment, long refundAmount, boolean completed) {
         payoutRepository.findByBookingId(payment.getBookingId()).forEach(payout -> {
             if (payout.getStatus() == PayoutStatus.SETTLED_EXTERNALLY
-                    || payout.getStatus() == PayoutStatus.COMPLETED) {
+                    || payout.getStatus() == PayoutStatus.COMPLETED
+                    || payout.getStatus() == PayoutStatus.ADJUSTMENT_REQUIRED
+                    || payout.getStatus() == PayoutStatus.REVERSED) {
+                // Never resurrect an already-settled or adjustment-pending payout back to PENDING_CHECKIN
+                // on a subsequent partial refund (prevents double payout).
                 payout.setStatus(PayoutStatus.ADJUSTMENT_REQUIRED);
             } else if (!completed) {
                 payout.setStatus(PayoutStatus.ON_HOLD);
-            } else if (payment.getRefundedAmount().equals(payment.getAmount())) {
+            } else if (payment.getRefundedAmount() >= payment.getAmount()) {
                 payout.setStatus(PayoutStatus.CANCELLED);
                 payout.setHostEarnings(BigDecimal.ZERO);
                 payout.setPlatformFee(BigDecimal.ZERO);
@@ -464,6 +520,7 @@ public class RefundService {
         payload.put("bookingId", payment.getBookingId().toString());
         payload.put("paymentId", payment.getId().toString());
         payload.put("amount", amount);
+        payload.put("refundAmount", amount);
         payload.put("currency", payment.getCurrency());
         payload.put("status", refund.getStatus().name());
         if (failureReason != null && !failureReason.isBlank()) {
@@ -479,20 +536,35 @@ public class RefundService {
     @Transactional
     @CacheEvict(cacheNames = {"transaction", "bookingTransactions", "userPaymentTransactions", "userPayoutTransactions"}, allEntries = true)
     public RefundResponse retryFailedRefund(UUID refundId) {
+        Refund lookup = refundRepository.findById(refundId)
+                .orElseThrow(() -> BusinessException.notFound("Refund not found"));
+        Transaction original = lookup.getOriginalTransaction();
+        if (original == null) {
+            throw BusinessException.notFound("Original payment transaction not found for refund");
+        }
+        // Acquire the payment row lock FIRST, then reload Refund to avoid stale-read races.
+        Payment payment = paymentRepository.findByBookingIdForUpdate(original.getBookingId())
+                .orElseThrow(() -> BusinessException.notFound("Payment not found for booking"));
         Refund existing = refundRepository.findById(refundId)
                 .orElseThrow(() -> BusinessException.notFound("Refund not found"));
         if (existing.getStatus() != RefundStatus.FAILED) {
             throw BusinessException.conflict("Only FAILED refunds can be retried");
         }
-        Transaction original = existing.getOriginalTransaction();
-        Payment payment = paymentRepository.findByBookingIdForUpdate(original.getBookingId())
-                .orElseThrow(() -> BusinessException.notFound("Payment not found for booking"));
-        return retryExistingFailedRefund(payment, original, existing);
+        return retryExistingFailedRefund(payment, existing.getOriginalTransaction(), existing);
     }
 
     @Transactional
     @CacheEvict(cacheNames = {"transaction", "bookingTransactions", "userPaymentTransactions", "userPayoutTransactions"}, allEntries = true)
     public RefundResponse markRefundCompletedManually(UUID refundId, UUID adminId, String externalReference, String note) {
+        Refund lookup = refundRepository.findById(refundId)
+                .orElseThrow(() -> BusinessException.notFound("Refund not found"));
+        Transaction original = lookup.getOriginalTransaction();
+        if (original == null) {
+            throw BusinessException.notFound("Original payment transaction not found for refund");
+        }
+        // Acquire the payment row lock FIRST, then reload Refund to serialize against concurrent refunds/retries.
+        Payment payment = paymentRepository.findByBookingIdForUpdate(original.getBookingId())
+                .orElseThrow(() -> BusinessException.notFound("Payment not found for booking"));
         Refund refund = refundRepository.findById(refundId)
                 .orElseThrow(() -> BusinessException.notFound("Refund not found"));
         if (refund.getStatus() == RefundStatus.COMPLETED) {
@@ -501,20 +573,23 @@ public class RefundService {
         if (refund.getStatus() != RefundStatus.FAILED && refund.getStatus() != RefundStatus.PROCESSING) {
             throw BusinessException.conflict("Only FAILED or PROCESSING refunds can be manually completed");
         }
-        Transaction original = refund.getOriginalTransaction();
-        Payment payment = paymentRepository.findByBookingIdForUpdate(original.getBookingId())
-                .orElseThrow(() -> BusinessException.notFound("Payment not found for booking"));
         long refundAmount = refund.getRefundAmount().longValue();
-        long remainingRefundable = payment.getAmount() - Math.max(payment.getRefundedAmount(),
+        long completedSoFar = Math.max(payment.getRefundedAmount(),
                 sumRefunds(payment.getBookingId(), List.of(RefundStatus.COMPLETED)));
+        long inFlightSum = sumRefunds(payment.getBookingId(), IN_FLIGHT_REFUND_STATUSES);
+        long otherInFlight = refund.getStatus() == RefundStatus.PROCESSING
+                ? Math.max(0L, inFlightSum - refundAmount)
+                : inFlightSum;
+        long remainingRefundable = payment.getAmount() - completedSoFar - otherInFlight;
         if (refundAmount > remainingRefundable) {
             throw BusinessException.unprocessable("Manual refund amount exceeds remaining refundable paid amount");
         }
+        LocalDateTime now = nowBusiness();
         String trimmedRef = externalReference.trim();
         refund.setStatus(RefundStatus.COMPLETED);
         refund.setGatewayRefundId(trimmedRef);
         refund.setFailureReason(null);
-        refund.setCompletedAt(LocalDateTime.now());
+        refund.setCompletedAt(now);
         String manualDetail = "Manually completed by admin " + adminId + " (ref=" + trimmedRef + ")"
                 + (note != null && !note.isBlank() ? ": " + note.trim() : "");
         refund.setRefundDetails(appendDetail(refund.getRefundDetails(), manualDetail));
@@ -522,18 +597,18 @@ public class RefundService {
             refund.getRefundTransaction().setStatus(RefundStatus.COMPLETED.name());
             refund.getRefundTransaction().setGatewayTransactionId(trimmedRef);
             refund.getRefundTransaction().setFailureReason(null);
-            refund.getRefundTransaction().setCompletedAt(LocalDateTime.now());
+            refund.getRefundTransaction().setCompletedAt(now);
             transactionRepository.save(refund.getRefundTransaction());
         }
-        payment.setRefundedAmount(payment.getRefundedAmount() + refundAmount);
-        payment.setStatus(payment.getRefundedAmount().equals(payment.getAmount())
-                ? PaymentStatus.REFUNDED : PaymentStatus.PARTIALLY_REFUNDED);
-        paymentRepository.save(payment);
-        adjustManualPayableAfterRefund(payment, refundAmount, true);
         Refund saved = refundRepository.save(refund);
+        payment.setRefundedAmount(payment.getRefundedAmount() + refundAmount);
+        boolean stillInFlight = otherInFlight > 0L || hasInFlightRefunds(payment.getBookingId());
+        payment.setStatus(resolvePaymentStatusAfterRefund(payment, stillInFlight));
+        paymentRepository.save(payment);
+        adjustManualPayableAfterRefund(payment, refundAmount, !stillInFlight);
         eventPublisher.refundCompleted(payment.getBookingId().toString(), new RefundCompletedEvent(
                 saved.getRefundId(), payment.getBookingId(), payment.getId(), refundAmount,
-                payment.getCurrency(), trimmedRef, LocalDateTime.now()));
+                payment.getCurrency(), trimmedRef, now));
         publishRefundNotification("REFUND_COMPLETED", payment, saved, refundAmount, null);
         return refundMapper.toResponse(saved);
     }
@@ -546,6 +621,7 @@ public class RefundService {
         }
         Transaction refundTx = existing.getRefundTransaction();
         if (refundTx == null) {
+            LocalDateTime now = nowBusiness();
             refundTx = transactionRepository.save(Transaction.builder()
                     .bookingId(originalTransaction.getBookingId())
                     .payerId(originalTransaction.getPayeeId())
@@ -555,8 +631,8 @@ public class RefundService {
                     .currency(originalTransaction.getCurrency())
                     .status(RefundStatus.PENDING.name())
                     .description("Refund retry for transaction: " + originalTransaction.getTransactionId())
-                    .initiatedAt(LocalDateTime.now())
-                    .createdAt(LocalDateTime.now())
+                    .initiatedAt(now)
+                    .createdAt(now)
                     .build());
             existing.setRefundTransaction(refundTx);
         }

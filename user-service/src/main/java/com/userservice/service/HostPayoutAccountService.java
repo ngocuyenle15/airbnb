@@ -7,14 +7,14 @@ import com.userservice.exception.BusinessConflictException;
 import com.userservice.exception.ResourceNotFoundException;
 import com.userservice.repository.HostPayoutAccountRepository;
 import com.userservice.repository.UserRepository;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import java.util.List;
 import java.util.UUID;
 
 @Service
-@RequiredArgsConstructor
 public class HostPayoutAccountService {
     static final int MAX_PENDING_ACCOUNTS_PER_HOST = 2;
 
@@ -22,6 +22,31 @@ public class HostPayoutAccountService {
     private final UserRepository userRepository;
     private final PayoutAccountCrypto crypto;
     private final UserService userService;
+    private final TransactionTemplate transactionTemplate;
+
+    public HostPayoutAccountService(
+            HostPayoutAccountRepository repository,
+            UserRepository userRepository,
+            PayoutAccountCrypto crypto,
+            UserService userService
+    ) {
+        this(repository, userRepository, crypto, userService, null);
+    }
+
+    @Autowired
+    public HostPayoutAccountService(
+            HostPayoutAccountRepository repository,
+            UserRepository userRepository,
+            PayoutAccountCrypto crypto,
+            UserService userService,
+            TransactionTemplate transactionTemplate
+    ) {
+        this.repository = repository;
+        this.userRepository = userRepository;
+        this.crypto = crypto;
+        this.userService = userService;
+        this.transactionTemplate = transactionTemplate;
+    }
 
     /**
      * Saves bank details only. A new account starts PENDING_VERIFICATION and the user does NOT become a
@@ -45,6 +70,8 @@ public class HostPayoutAccountService {
         if (makeDefault) {
             existing.forEach(account -> account.setDefaultAccount(false));
             repository.saveAll(existing);
+            // Flush UPDATEs before INSERTing the new default row so uq_host_payout_accounts_default is never violated.
+            repository.flush();
         }
 
         String accountNumber = request.accountNumber().trim();
@@ -142,41 +169,55 @@ public class HostPayoutAccountService {
     }
 
     /**
-     * Admin verification. Locks the host's user row to serialize concurrent verify/default changes,
-     * marks the account VERIFIED, promotes to default if none exists, flushes DB state, and then
-     * grants the HOST realm role in Keycloak.
+     * Admin verification. Persists VERIFIED + default status inside a short DB transaction (holding
+     * the host user row lock only for DB writes), then grants the HOST realm role in Keycloak
+     * OUTSIDE the DB transaction so Hikari connections are never held across Keycloak HTTP calls.
      */
-    @Transactional
     public HostPayoutAccountResponse verify(UUID accountId) {
-        HostPayoutAccount account = findAccount(accountId);
-        String keycloakUserId = account.getHostId().toString();
-        User user = lockOrFindUser(keycloakUserId);
-        if (account.getStatus() != HostPayoutAccountStatus.PENDING_VERIFICATION) {
-            throw new BusinessConflictException("Only accounts pending verification can be verified");
-        }
-        List<HostPayoutAccount> others = repository.findByHostIdOrderByCreatedAtDesc(account.getHostId()).stream()
-                .filter(other -> !other.getId().equals(account.getId()))
-                .toList();
-        if (others.stream().noneMatch(HostPayoutAccountService::isVerifiedDefault)) {
-            others.forEach(other -> other.setDefaultAccount(false));
-            repository.saveAll(others);
-            repository.flush();
-            account.setDefaultAccount(true);
-        }
-        account.setStatus(HostPayoutAccountStatus.VERIFIED);
-        HostPayoutAccount saved = repository.save(account);
-        repository.flush();
+        record VerifyResult(HostPayoutAccount saved, String keycloakUserId, boolean needsHostRole) {}
 
-        if (user.getAccountRole() != UserRole.HOST && user.getAccountRole() != UserRole.ADMIN) {
-            userService.becomeHost(keycloakUserId);
+        java.util.function.Supplier<VerifyResult> dbStep = () -> {
+            HostPayoutAccount lookup = findAccount(accountId);
+            String keycloakUserId = lookup.getHostId().toString();
+            User user = lockOrFindUser(keycloakUserId);
+            // Reload after acquiring the user row lock so status check never reads stale L1 state.
+            HostPayoutAccount account = findAccount(accountId);
+            if (account.getStatus() != HostPayoutAccountStatus.PENDING_VERIFICATION) {
+                throw new BusinessConflictException("Only accounts pending verification can be verified");
+            }
+            List<HostPayoutAccount> others = repository.findByHostIdOrderByCreatedAtDesc(account.getHostId()).stream()
+                    .filter(other -> !other.getId().equals(account.getId()))
+                    .toList();
+            if (others.stream().noneMatch(HostPayoutAccountService::isVerifiedDefault)) {
+                others.forEach(other -> other.setDefaultAccount(false));
+                repository.saveAll(others);
+                repository.flush();
+                account.setDefaultAccount(true);
+            }
+            account.setStatus(HostPayoutAccountStatus.VERIFIED);
+            HostPayoutAccount saved = repository.save(account);
+            repository.flush();
+            boolean needsHostRole = user.getAccountRole() != UserRole.HOST && user.getAccountRole() != UserRole.ADMIN;
+            return new VerifyResult(saved, keycloakUserId, needsHostRole);
+        };
+
+        VerifyResult result = transactionTemplate != null
+                ? transactionTemplate.execute(status -> dbStep.get())
+                : dbStep.get();
+        if (result == null) {
+            throw new IllegalStateException("Payout account verification transaction returned no result");
         }
-        return toResponse(saved, false);
+        if (result.needsHostRole()) {
+            userService.becomeHost(result.keycloakUserId());
+        }
+        return toResponse(result.saved(), false);
     }
 
     @Transactional
     public HostPayoutAccountResponse reject(UUID accountId) {
+        HostPayoutAccount lookup = findAccount(accountId);
+        lockOrFindUser(lookup.getHostId().toString());
         HostPayoutAccount account = findAccount(accountId);
-        lockOrFindUser(account.getHostId().toString());
         if (account.getStatus() != HostPayoutAccountStatus.PENDING_VERIFICATION) {
             throw new BusinessConflictException("Only accounts pending verification can be rejected");
         }

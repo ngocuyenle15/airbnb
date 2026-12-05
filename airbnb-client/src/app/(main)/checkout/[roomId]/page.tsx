@@ -72,9 +72,9 @@ export default async function CheckoutPage({
       photos: listing.photos ?? [],
       pricing: listing.pricing ?? {
         basePrice: 0,
-        currency: "USD",
+        currency: "VND",
         cleaningFee: 0,
-        serviceFeePercentage: 0,
+        serviceFeePercentage: 15,
       },
     };
   } catch {

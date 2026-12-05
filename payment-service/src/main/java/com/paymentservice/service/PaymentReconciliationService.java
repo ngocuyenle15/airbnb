@@ -87,8 +87,12 @@ public class PaymentReconciliationService {
             String responseCode = String.valueOf(response.getOrDefault("vnp_ResponseCode", "99"));
             String transactionStatus = String.valueOf(response.getOrDefault("vnp_TransactionStatus", ""));
             if ("00".equals(responseCode) && "00".equals(transactionStatus)) {
-                paymentService.applyReconciledVnpayPayment(payment.getId(), responseCode, transactionStatus,
-                        String.valueOf(response.get("vnp_TransactionNo")));
+                Object rawTxnNo = response.get("vnp_TransactionNo");
+                String txnNo = rawTxnNo == null ? null : String.valueOf(rawTxnNo).trim();
+                if (txnNo != null && (txnNo.isBlank() || "null".equalsIgnoreCase(txnNo))) {
+                    txnNo = null;
+                }
+                paymentService.applyReconciledVnpayPayment(payment.getId(), responseCode, transactionStatus, txnNo);
                 return;
             }
             if (isExpiredBeyondGrace(payment) && isDefinitiveUnpaidResponse(responseCode, transactionStatus)) {
@@ -103,7 +107,8 @@ public class PaymentReconciliationService {
     }
 
     private static boolean isExpiredBeyondGrace(Payment payment) {
-        java.time.LocalDateTime cutoff = java.time.LocalDateTime.now().minusMinutes(30);
+        java.time.LocalDateTime cutoff = java.time.LocalDateTime.now(
+                com.paymentservice.config.ClockConfig.DEFAULT_BUSINESS_ZONE).minusMinutes(30);
         if (payment.getExpiresAt() != null) {
             return payment.getExpiresAt().isBefore(cutoff);
         }

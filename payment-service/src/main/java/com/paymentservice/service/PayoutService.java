@@ -1,5 +1,6 @@
 package com.paymentservice.service;
 
+import com.paymentservice.config.ClockConfig;
 import com.paymentservice.dto.request.BookingStatus;
 import com.paymentservice.dto.response.BookingResponse;
 import com.paymentservice.dto.response.HostIncomeTransactionResponse;
@@ -7,27 +8,62 @@ import com.paymentservice.entity.Payment;
 import com.paymentservice.entity.PaymentStatus;
 import com.paymentservice.entity.Payout;
 import com.paymentservice.entity.PayoutStatus;
+import com.paymentservice.entity.RefundStatus;
 import com.paymentservice.repository.PaymentRepository;
 import com.paymentservice.repository.PayoutRepository;
+import com.paymentservice.repository.RefundRepository;
 import com.paymentservice.repository.client.BookingClient;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class PayoutService {
+    private static final List<RefundStatus> IN_FLIGHT_REFUND_STATUSES =
+            List.of(RefundStatus.PENDING, RefundStatus.PROCESSING);
+
     private final PayoutRepository payoutRepository;
     private final PaymentRepository paymentRepository;
     private final BookingClient bookingClient;
     private final ServiceTokenProvider serviceTokenProvider;
+    private final RefundRepository refundRepository;
+    private final Clock clock;
+
+    public PayoutService(
+            PayoutRepository payoutRepository,
+            PaymentRepository paymentRepository,
+            BookingClient bookingClient,
+            ServiceTokenProvider serviceTokenProvider
+    ) {
+        this(payoutRepository, paymentRepository, bookingClient, serviceTokenProvider,
+                null, Clock.system(ClockConfig.DEFAULT_BUSINESS_ZONE));
+    }
+
+    @Autowired
+    public PayoutService(
+            PayoutRepository payoutRepository,
+            PaymentRepository paymentRepository,
+            BookingClient bookingClient,
+            ServiceTokenProvider serviceTokenProvider,
+            RefundRepository refundRepository,
+            Clock clock
+    ) {
+        this.payoutRepository = payoutRepository;
+        this.paymentRepository = paymentRepository;
+        this.bookingClient = bookingClient;
+        this.serviceTokenProvider = serviceTokenProvider;
+        this.refundRepository = refundRepository;
+        this.clock = clock == null ? Clock.system(ClockConfig.DEFAULT_BUSINESS_ZONE) : clock;
+    }
 
     @Transactional(readOnly = true)
     public List<HostIncomeTransactionResponse> getHostIncomeTransactions(UUID hostId) {
@@ -66,7 +102,7 @@ public class PayoutService {
      */
     @Transactional
     public void processDuePayouts() {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(clock);
         payoutRepository.findDueForProcessing(now, org.springframework.data.domain.PageRequest.of(0, batchSize))
                 .forEach(payout -> {
                     try {
@@ -100,6 +136,13 @@ public class PayoutService {
         if (!isPaymentEligibleForPayout(payout, now)) {
             return;
         }
+        if (hasInFlightRefunds(payout.getBookingId())) {
+            payout.setStatus(PayoutStatus.ON_HOLD);
+            payout.setScheduledAt(now.plusMinutes(30));
+            payout.setFailureReason("Payout held while refund is in flight");
+            payoutRepository.save(payout);
+            return;
+        }
         if (booking.isHasOpenComplaint()) {
             payout.setStatus(PayoutStatus.ON_HOLD);
             payout.setScheduledAt(now.plusMinutes(30));
@@ -115,7 +158,7 @@ public class PayoutService {
             return;
         }
 
-        LocalDateTime eligibleAt = resolvePayoutEligibilityAt(booking);
+        LocalDateTime eligibleAt = resolvePayoutEligibilityAt(booking, now);
         if (now.isBefore(eligibleAt)) {
             payout.setStatus(PayoutStatus.SCHEDULED);
             payout.setScheduledAt(eligibleAt);
@@ -192,10 +235,18 @@ public class PayoutService {
         return null;
     }
 
-    private LocalDateTime resolvePayoutEligibilityAt(BookingResponse booking) {
+    private boolean hasInFlightRefunds(UUID bookingId) {
+        if (refundRepository == null || bookingId == null) {
+            return false;
+        }
+        BigDecimal sum = refundRepository.sumRefundAmountByBookingIdAndStatusIn(bookingId, IN_FLIGHT_REFUND_STATUSES);
+        return sum != null && sum.signum() > 0;
+    }
+
+    private LocalDateTime resolvePayoutEligibilityAt(BookingResponse booking, LocalDateTime now) {
         LocalDateTime scheduledCheckInAt = booking.getScheduledCheckInAt() != null
                 ? booking.getScheduledCheckInAt()
-                : booking.getCheckInDate().atStartOfDay();
+                : (booking.getCheckInDate() != null ? booking.getCheckInDate().atStartOfDay() : now);
         return scheduledCheckInAt.plusHours(24);
     }
 }

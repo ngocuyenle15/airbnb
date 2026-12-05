@@ -120,9 +120,11 @@ function InlineRatingStars({ value }: { value: number }) {
 export function ListingRatingPanel({
   averageRating,
   ratings,
+  totalReviewCount,
 }: {
   averageRating: number;
   ratings: RatingRecord[];
+  totalReviewCount?: number;
 }) {
   const [showAllReviews, setShowAllReviews] = useState(false);
   const [lightbox, setLightbox] = useState<{
@@ -134,7 +136,10 @@ export function ListingRatingPanel({
   const computedAverage =
     averageRating > 0 ? averageRating : getAverage(ratings, "overallRating");
   const hasRating = computedAverage > 0;
-  const totalReviews = ratings.length;
+  const totalReviews =
+    typeof totalReviewCount === "number" && totalReviewCount >= ratings.length
+      ? totalReviewCount
+      : ratings.length;
   const writtenReviews = ratings.filter(
     (rating) =>
       typeof rating.review === "string" && rating.review.trim().length > 0,

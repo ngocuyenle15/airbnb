@@ -44,7 +44,12 @@ public class ListingNotificationPublisher {
             return;
         }
         KafkaTemplate<String, Object> kafkaTemplate = kafkaTemplateProvider.getIfAvailable();
-        if (kafkaTemplate == null || hostId == null || hostId.isBlank()) {
+        if (kafkaTemplate == null) {
+            log.warn("KafkaTemplate bean unavailable; dropping {} notification for listingId={} hostId={}",
+                    eventType, listingId, hostId);
+            return;
+        }
+        if (hostId == null || hostId.isBlank()) {
             return;
         }
 
@@ -70,7 +75,14 @@ public class ListingNotificationPublisher {
 
         Runnable send = () -> java.util.concurrent.CompletableFuture.runAsync(() -> {
             try {
-                kafkaTemplate.send(notificationsTopic, eventType + ":" + hostId, event);
+                var future = kafkaTemplate.send(notificationsTopic, eventType + ":" + hostId, event);
+                if (future != null) {
+                    future.whenComplete((result, ex) -> {
+                        if (ex != null) {
+                            log.warn("Async Kafka send failed for {} listingId={} hostId={}", eventType, listingId, hostId, ex);
+                        }
+                    });
+                }
             } catch (RuntimeException ex) {
                 log.warn("Failed to publish {} notification for listingId={} hostId={}", eventType, listingId, hostId, ex);
             }

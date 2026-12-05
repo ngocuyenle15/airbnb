@@ -39,7 +39,8 @@ public interface PayoutRepository extends JpaRepository<Payout, UUID> {
             WHERE p.status IN (
                 com.paymentservice.entity.PayoutStatus.PENDING_CHECKIN,
                 com.paymentservice.entity.PayoutStatus.SCHEDULED,
-                com.paymentservice.entity.PayoutStatus.RETRY
+                com.paymentservice.entity.PayoutStatus.RETRY,
+                com.paymentservice.entity.PayoutStatus.ON_HOLD
             )
             AND p.scheduledAt <= :now
             AND (p.nextRetryAt IS NULL OR p.nextRetryAt <= :now)

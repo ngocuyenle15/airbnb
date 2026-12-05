@@ -46,6 +46,18 @@
         "description": "Held only by the booking_service service account",
         "composite": false,
         "clientRole": false
+      },
+      {
+        "name": "SERVICE_RATING",
+        "description": "Held by rating-service for review photo cleanup",
+        "composite": false,
+        "clientRole": false
+      },
+      {
+        "name": "SERVICE_NOTIFICATION",
+        "description": "Held by notification-service for admin fan-out lookup",
+        "composite": false,
+        "clientRole": false
       }
     ]
   },

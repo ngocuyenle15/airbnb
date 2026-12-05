@@ -296,10 +296,10 @@ export function ReservationsManagementModule() {
 
   const parsedForceCancelRefund = (() => {
     const trimmed = forceCancelRefundAmount.trim();
-    if (!trimmed) return Number.NaN;
+    if (!trimmed) return 0;
     if (!/^\d+$/.test(trimmed)) return Number.NaN;
     const amount = Number(trimmed);
-    return Number.isSafeInteger(amount) && amount > 0 ? amount : Number.NaN;
+    return Number.isSafeInteger(amount) && amount >= 0 ? amount : Number.NaN;
   })();
   const forceCancelRefundInvalid = Number.isNaN(parsedForceCancelRefund);
 
@@ -750,7 +750,8 @@ export function ReservationsManagementModule() {
                               </p>
                               <TextStatusPill
                                 tone={
-                                  refund.status === "COMPLETED"
+                                  refund.status === "COMPLETED" ||
+                                  refund.status === "SENT"
                                     ? "success"
                                     : refund.status === "FAILED"
                                       ? "danger"

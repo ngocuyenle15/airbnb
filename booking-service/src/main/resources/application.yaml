@@ -62,7 +62,7 @@ kafka:
     payment-completed: payment-completed
     payment-failed: payment-failed
     payout-completed: payout-completed
-    notifications: notification.events
+    notifications: ${KAFKA_NOTIFICATION_TOPIC:notification.events}
 
 idp:
   url: ${IDP_URL:http://localhost:8080}

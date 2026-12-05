@@ -110,7 +110,7 @@ public class ListingFilterRequest {
         }
         return checkIn != null
                 && checkOut != null
-                && !checkIn.isBefore(LocalDate.now())
+                && !checkIn.isBefore(LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")))
                 && checkOut.isAfter(checkIn);
     }
 

@@ -1,9 +1,12 @@
 package com.paymentservice.service;
 
+import com.paymentservice.config.ClockConfig;
+import com.paymentservice.dto.request.BookingStatus;
 import com.paymentservice.dto.response.AdminPaymentOverviewResponse;
 import com.paymentservice.dto.response.AdminRefundRecordResponse;
 import com.paymentservice.dto.response.AdminTransactionRecordResponse;
 import com.paymentservice.dto.response.AdminHostPayableResponse;
+import com.paymentservice.dto.response.BookingResponse;
 import com.paymentservice.dto.response.HostPayoutAccountResponse;
 import com.paymentservice.dto.request.MarkPayoutSettledRequest;
 import com.paymentservice.dto.request.ResolvePayoutAdjustmentRequest;
@@ -19,6 +22,7 @@ import com.paymentservice.repository.PaymentRepository;
 import com.paymentservice.repository.PayoutRepository;
 import com.paymentservice.repository.RefundRepository;
 import com.paymentservice.repository.TransactionRepository;
+import com.paymentservice.repository.client.BookingClient;
 import com.paymentservice.repository.client.UserClient;
 import com.paymentservice.exception.BusinessException;
 import lombok.extern.slf4j.Slf4j;
@@ -28,6 +32,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
@@ -60,6 +65,28 @@ public class PaymentAdminService {
             PaymentStatus.REFUND_FAILED
     );
 
+    private static final List<RefundStatus> IN_FLIGHT_REFUND_STATUSES =
+            List.of(RefundStatus.PENDING, RefundStatus.PROCESSING);
+
+    private static final List<PayoutStatus> QUEUE_PAYOUT_STATUSES = List.of(
+            PayoutStatus.PENDING_CHECKIN,
+            PayoutStatus.SCHEDULED,
+            PayoutStatus.PROCESSING,
+            PayoutStatus.RETRY,
+            PayoutStatus.READY_FOR_SETTLEMENT,
+            PayoutStatus.ON_HOLD,
+            PayoutStatus.ADJUSTMENT_REQUIRED,
+            PayoutStatus.FAILED
+    );
+
+    private static final Set<BookingStatus> PAYABLE_BOOKING_STATUSES = Set.of(
+            BookingStatus.CONFIRMED,
+            BookingStatus.CHECKED_IN,
+            BookingStatus.CHECKED_OUT,
+            BookingStatus.COMPLETED,
+            BookingStatus.CANCELLED_BY_GUEST
+    );
+
     private final PaymentRepository paymentRepository;
     private final TransactionRepository transactionRepository;
     private final RefundRepository refundRepository;
@@ -68,6 +95,8 @@ public class PaymentAdminService {
     private final ServiceTokenProvider serviceTokenProvider;
     private final PaymentEventPublisher eventPublisher;
     private final NotificationEventPublisher notificationEventPublisher;
+    private final BookingClient bookingClient;
+    private final Clock clock;
 
     public PaymentAdminService(
             PaymentRepository paymentRepository,
@@ -78,7 +107,23 @@ public class PaymentAdminService {
             ServiceTokenProvider serviceTokenProvider
     ) {
         this(paymentRepository, transactionRepository, refundRepository, payoutRepository,
-                userClient, serviceTokenProvider, null, null);
+                userClient, serviceTokenProvider, null, null, null,
+                Clock.system(ClockConfig.DEFAULT_BUSINESS_ZONE));
+    }
+
+    public PaymentAdminService(
+            PaymentRepository paymentRepository,
+            TransactionRepository transactionRepository,
+            RefundRepository refundRepository,
+            PayoutRepository payoutRepository,
+            UserClient userClient,
+            ServiceTokenProvider serviceTokenProvider,
+            PaymentEventPublisher eventPublisher,
+            NotificationEventPublisher notificationEventPublisher
+    ) {
+        this(paymentRepository, transactionRepository, refundRepository, payoutRepository,
+                userClient, serviceTokenProvider, eventPublisher, notificationEventPublisher, null,
+                Clock.system(ClockConfig.DEFAULT_BUSINESS_ZONE));
     }
 
     @Autowired
@@ -90,7 +135,9 @@ public class PaymentAdminService {
             UserClient userClient,
             ServiceTokenProvider serviceTokenProvider,
             PaymentEventPublisher eventPublisher,
-            NotificationEventPublisher notificationEventPublisher
+            NotificationEventPublisher notificationEventPublisher,
+            BookingClient bookingClient,
+            Clock clock
     ) {
         this.paymentRepository = paymentRepository;
         this.transactionRepository = transactionRepository;
@@ -100,15 +147,18 @@ public class PaymentAdminService {
         this.serviceTokenProvider = serviceTokenProvider;
         this.eventPublisher = eventPublisher;
         this.notificationEventPublisher = notificationEventPublisher;
+        this.bookingClient = bookingClient;
+        this.clock = clock == null ? Clock.system(ClockConfig.DEFAULT_BUSINESS_ZONE) : clock;
     }
 
-    @Transactional(readOnly = true)
+    // Deliberately NOT @Transactional so Feign calls to user-service do not hold Hikari connections open.
     public List<AdminHostPayableResponse> getHostPayables(PayoutStatus status) {
         List<Payout> payouts = status == null ? payoutRepository.findAll() : payoutRepository.findByStatus(status);
+        Map<String, HostPayoutAccountResponse> accountCache = new HashMap<>();
         return payouts.stream()
                 .sorted(Comparator.comparing(Payout::getScheduledAt,
                         Comparator.nullsLast(Comparator.reverseOrder())))
-                .map(this::toHostPayableResponse)
+                .map(payout -> toHostPayableResponse(payout, accountCache))
                 .toList();
     }
 
@@ -121,16 +171,45 @@ public class PaymentAdminService {
         if (payout.getStatus() != PayoutStatus.READY_FOR_SETTLEMENT) {
             throw BusinessException.conflict("Host payable is not ready for settlement");
         }
+        if (payout.getHostEarnings() == null || payout.getHostEarnings().signum() <= 0) {
+            throw BusinessException.conflict("Host payable has no remaining host earnings to settle");
+        }
+        BigDecimal inFlightRefunds = refundRepository.sumRefundAmountByBookingIdAndStatusIn(
+                payout.getBookingId(), IN_FLIGHT_REFUND_STATUSES);
+        if (inFlightRefunds != null && inFlightRefunds.signum() > 0) {
+            throw BusinessException.conflict("Cannot settle payout while a refund is still in flight");
+        }
+        if (bookingClient != null) {
+            BookingResponse booking = bookingClient.getBooking(
+                    serviceTokenProvider.bearerToken(), payout.getBookingId());
+            if (booking == null) {
+                throw BusinessException.conflict("Booking could not be verified for payout settlement");
+            }
+            if (booking.isHasOpenComplaint()) {
+                throw BusinessException.conflict("Cannot settle payout while booking has an open guest complaint");
+            }
+            if (booking.getStatus() == null || !PAYABLE_BOOKING_STATUSES.contains(booking.getStatus())) {
+                throw BusinessException.conflict("Booking status is not eligible for payout settlement: " + booking.getStatus());
+            }
+        }
+        HostPayoutAccountResponse verifiedAccount = resolveVerifiedPayoutAccount(payout);
+        if (verifiedAccount != null && verifiedAccount.getStatus() != null
+                && !"VERIFIED".equalsIgnoreCase(verifiedAccount.getStatus())) {
+            throw BusinessException.conflict("Host payout account is not VERIFIED (status=" + verifiedAccount.getStatus() + ")");
+        }
         String bankReference = request.bankTransactionReference().trim();
         if (payoutRepository.existsByBankTransactionReference(bankReference)) {
             throw BusinessException.conflict("Bank transaction reference is already in use");
         }
-        LocalDateTime settledAt = request.settledAt() == null ? LocalDateTime.now() : request.settledAt();
+        LocalDateTime settledAt = request.settledAt() == null ? LocalDateTime.now(clock) : request.settledAt();
         payout.setStatus(PayoutStatus.SETTLED_EXTERNALLY);
         payout.setSettledBy(adminId);
         payout.setProcessedAt(settledAt);
         payout.setBankTransactionReference(bankReference);
         payout.setSettlementNote(request.note());
+        if (verifiedAccount != null && verifiedAccount.getId() != null) {
+            payout.setPayoutAccountId(verifiedAccount.getId());
+        }
         Payout saved = payoutRepository.save(payout);
 
         transactionRepository.save(Transaction.builder()
@@ -160,15 +239,17 @@ public class PaymentAdminService {
             ));
         }
         if (notificationEventPublisher != null) {
+            long hostEarnings = saved.getHostEarnings() == null ? 0L : saved.getHostEarnings().longValue();
             Map<String, Object> payload = new HashMap<>();
             payload.put("payoutId", saved.getPayoutId().toString());
             payload.put("bookingId", saved.getBookingId().toString());
-            payload.put("amount", saved.getHostEarnings() == null ? 0L : saved.getHostEarnings().longValue());
+            payload.put("amount", hostEarnings);
+            payload.put("hostEarnings", hostEarnings);
             payload.put("currency", normalizeCurrency(saved.getCurrency()));
             payload.put("bankTransactionReference", bankReference);
             notificationEventPublisher.publish("PAYOUT_COMPLETED", saved.getHostId(), "HOST", payload);
         }
-        return toHostPayableResponse(saved);
+        return toHostPayableResponse(saved, verifiedAccount);
     }
 
     @Transactional
@@ -179,7 +260,7 @@ public class PaymentAdminService {
             throw BusinessException.conflict("Only ADJUSTMENT_REQUIRED payables can be resolved");
         }
         String existingNote = payout.getSettlementNote();
-        String resolution = "Adjustment resolved by admin " + adminId + " at " + LocalDateTime.now() + ": " + request.note().trim();
+        String resolution = "Adjustment resolved by admin " + adminId + " at " + LocalDateTime.now(clock) + ": " + request.note().trim();
         payout.setSettlementNote(existingNote == null || existingNote.isBlank()
                 ? resolution : existingNote + "\n" + resolution);
         payout.setStatus(PayoutStatus.SETTLED_EXTERNALLY);
@@ -188,7 +269,18 @@ public class PaymentAdminService {
     }
 
     private AdminHostPayableResponse toHostPayableResponse(Payout payout) {
-        HostPayoutAccountResponse account = resolvePayoutAccount(payout);
+        return toHostPayableResponse(payout, resolveVerifiedPayoutAccount(payout));
+    }
+
+    private AdminHostPayableResponse toHostPayableResponse(Payout payout, Map<String, HostPayoutAccountResponse> cache) {
+        String key = payout.getPayoutAccountId() != null
+                ? "acc:" + payout.getPayoutAccountId()
+                : "host:" + payout.getHostId();
+        HostPayoutAccountResponse account = cache.computeIfAbsent(key, ignored -> resolveVerifiedPayoutAccount(payout));
+        return toHostPayableResponse(payout, account);
+    }
+
+    private AdminHostPayableResponse toHostPayableResponse(Payout payout, HostPayoutAccountResponse account) {
         return AdminHostPayableResponse.builder()
                 .id(payout.getPayoutId()).bookingId(payout.getBookingId()).paymentId(payout.getPaymentId())
                 .hostId(payout.getHostId()).payoutAccountId(payout.getPayoutAccountId())
@@ -204,11 +296,22 @@ public class PaymentAdminService {
                 .build();
     }
 
-    private HostPayoutAccountResponse resolvePayoutAccount(Payout payout) {
+    private HostPayoutAccountResponse resolveVerifiedPayoutAccount(Payout payout) {
         try {
-            var response = payout.getPayoutAccountId() == null
-                    ? userClient.getDefaultPayoutAccount(serviceTokenProvider.bearerToken(), payout.getHostId())
-                    : userClient.getPayoutAccount(serviceTokenProvider.bearerToken(), payout.getPayoutAccountId());
+            if (payout.getPayoutAccountId() != null) {
+                var response = userClient.getPayoutAccount(serviceTokenProvider.bearerToken(), payout.getPayoutAccountId());
+                HostPayoutAccountResponse account = response == null ? null : response.getData();
+                if (account != null && (account.getStatus() == null || "VERIFIED".equalsIgnoreCase(account.getStatus()))) {
+                    return account;
+                }
+                // Snapshotted account is INACTIVE/REJECTED: fall back to host's current verified default account.
+                var fallback = userClient.getDefaultPayoutAccount(serviceTokenProvider.bearerToken(), payout.getHostId());
+                if (fallback != null && fallback.getData() != null) {
+                    return fallback.getData();
+                }
+                return account;
+            }
+            var response = userClient.getDefaultPayoutAccount(serviceTokenProvider.bearerToken(), payout.getHostId());
             return response == null ? null : response.getData();
         } catch (Exception ex) {
             log.warn("Could not resolve host payout account for payoutId={} hostId={} payoutAccountId={}",
@@ -264,6 +367,8 @@ public class PaymentAdminService {
                             .paymentStatus(payment != null ? payment.getStatus().name()
                                     : (original == null ? null : original.getStatus()))
                             .providerRefundId(refund.getGatewayRefundId())
+                            .failureReason(refund.getFailureReason())
+                            .refundDetails(refund.getRefundDetails())
                             .createdAt(refund.getInitiatedAt())
                             .updatedAt(refund.getCompletedAt())
                             .build();
@@ -330,13 +435,18 @@ public class PaymentAdminService {
                 })
                 .toList();
 
-        return java.util.stream.Stream.of(paymentRecords, payoutRecords, refundRecords)
-                .flatMap(List::stream)
-                .sorted(Comparator.comparing(
-                        AdminTransactionRecordResponse::getCreatedAt,
-                        Comparator.nullsLast(Comparator.reverseOrder())
-                ))
-                .limit(100)
+        // Cap per type (100 each) so PAYOUT rows never starve PAYMENT or REFUND rows.
+        Comparator<AdminTransactionRecordResponse> newestFirst = Comparator.comparing(
+                AdminTransactionRecordResponse::getCreatedAt,
+                Comparator.nullsLast(Comparator.reverseOrder())
+        );
+        return java.util.stream.Stream.of(
+                        paymentRecords.stream().sorted(newestFirst).limit(100),
+                        payoutRecords.stream().sorted(newestFirst).limit(100),
+                        refundRecords.stream().sorted(newestFirst).limit(100)
+                )
+                .flatMap(s -> s)
+                .sorted(newestFirst)
                 .toList();
     }
 
@@ -380,7 +490,7 @@ public class PaymentAdminService {
             List<Refund> refunds,
             List<Payout> payouts
     ) {
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(clock);
         Map<LocalDate, FlowAccumulator> byDate = new LinkedHashMap<>();
         for (int offset = 6; offset >= 0; offset--) {
             byDate.put(today.minusDays(offset), new FlowAccumulator());
@@ -444,7 +554,7 @@ public class PaymentAdminService {
     }
 
     private List<AdminPaymentOverviewResponse.PayoutAgingBucket> buildPayoutAging(List<Payout> payouts) {
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(clock);
         Map<String, BigDecimal> buckets = new LinkedHashMap<>();
         buckets.put("0-1d", BigDecimal.ZERO);
         buckets.put("2-3d", BigDecimal.ZERO);
@@ -475,6 +585,7 @@ public class PaymentAdminService {
     ) {
         List<AdminPaymentOverviewResponse.PaymentQueueItem> transactionItems = transactions.stream()
                 .filter(transaction -> !"COMPLETED".equalsIgnoreCase(transaction.getStatus()))
+                .filter(transaction -> !"REFUND".equalsIgnoreCase(transaction.getTransactionType()))
                 .map(transaction -> AdminPaymentOverviewResponse.PaymentQueueItem.builder()
                         .id(transaction.getTransactionId())
                         .type(transaction.getTransactionType())
@@ -488,21 +599,26 @@ public class PaymentAdminService {
                 .toList();
 
         List<AdminPaymentOverviewResponse.PaymentQueueItem> refundItems = refunds.stream()
-                .filter(refund -> refund.getStatus() == RefundStatus.PENDING || refund.getStatus() == RefundStatus.PROCESSING)
-                .map(refund -> AdminPaymentOverviewResponse.PaymentQueueItem.builder()
-                        .id(refund.getRefundId())
-                        .type("REFUND")
-                        .bookingId(refund.getOriginalTransaction().getBookingId())
-                        .status(refund.getStatus().name())
-                        .amount(refund.getRefundAmount())
-                        .currency(refund.getOriginalTransaction().getCurrency())
-                        .owner("payment-service")
-                        .createdAt(refund.getInitiatedAt())
-                        .build())
+                .filter(refund -> refund.getStatus() == RefundStatus.PENDING
+                        || refund.getStatus() == RefundStatus.PROCESSING
+                        || refund.getStatus() == RefundStatus.FAILED)
+                .map(refund -> {
+                    Transaction original = refund.getOriginalTransaction();
+                    return AdminPaymentOverviewResponse.PaymentQueueItem.builder()
+                            .id(refund.getRefundId())
+                            .type("REFUND")
+                            .bookingId(original == null ? null : original.getBookingId())
+                            .status(refund.getStatus().name())
+                            .amount(refund.getRefundAmount())
+                            .currency(normalizeCurrency(original == null ? null : original.getCurrency()))
+                            .owner("payment-service")
+                            .createdAt(refund.getInitiatedAt())
+                            .build();
+                })
                 .toList();
 
         List<AdminPaymentOverviewResponse.PaymentQueueItem> payoutItems = payouts.stream()
-                .filter(payout -> PENDING_PAYOUT_STATUSES.contains(payout.getStatus()))
+                .filter(payout -> QUEUE_PAYOUT_STATUSES.contains(payout.getStatus()))
                 .map(payout -> AdminPaymentOverviewResponse.PaymentQueueItem.builder()
                         .id(payout.getPayoutId())
                         .type("PAYOUT")

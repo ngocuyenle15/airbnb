@@ -38,6 +38,20 @@ public interface RefundRepository extends JpaRepository<Refund, UUID> {
     BigDecimal sumRefundAmountByBookingIdAndStatusIn(@Param("bookingId") UUID bookingId,
                                                      @Param("statuses") Collection<RefundStatus> statuses);
 
+    @Query("""
+            SELECT COUNT(r) FROM Refund r
+            WHERE r.originalTransaction.bookingId = :bookingId
+            """)
+    long countByBookingId(@Param("bookingId") UUID bookingId);
+
+    @Query("""
+            SELECT COUNT(r) FROM Refund r
+            WHERE r.originalTransaction.bookingId = :bookingId
+            AND r.status IN :statuses
+            """)
+    long countByBookingIdAndStatusIn(@Param("bookingId") UUID bookingId,
+                                     @Param("statuses") Collection<RefundStatus> statuses);
+
     /** Keyset page of refunds in one status, original transaction fetched (used outside a transaction). */
     @Query("""
             SELECT r FROM Refund r JOIN FETCH r.originalTransaction

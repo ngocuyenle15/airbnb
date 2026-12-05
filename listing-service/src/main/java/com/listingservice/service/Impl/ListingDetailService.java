@@ -57,7 +57,7 @@ public class ListingDetailService implements IListingDetailService {
     if (checkIn == null || checkOut == null || !checkOut.isAfter(checkIn)) {
       throw new AppException(ErrorCode.INVALID_DATE_RANGE);
     }
-    if (checkIn.isBefore(LocalDate.now())) {
+    if (checkIn.isBefore(LocalDate.now(com.listingservice.scheduling.ListingSuspensionExpiryJob.BUSINESS_ZONE))) {
       throw new AppException(ErrorCode.PAST_DATE_NOT_ALLOWED);
     }
     List<CustomPricing> customPrices = customPricingRepository
@@ -103,7 +103,17 @@ public class ListingDetailService implements IListingDetailService {
     int nights = (int) ChronoUnit.DAYS.between(checkIn, checkOut);
     boolean hostBlocked = availabilityCalendarRepository != null
         && availabilityCalendarRepository.hasBlockedDateInRange(listingId, checkIn, checkOut.minusDays(1));
-    boolean available = !hostBlocked && availabilityClient.isAvailable(listingId, checkIn, checkOut);
+    boolean violatesStayNightsRule = false;
+    if (!hostBlocked && availabilityCalendarRepository != null) {
+      List<com.listingservice.entity.AvailabilityCalendar> calendarRows = availabilityCalendarRepository
+          .findByListingListingIdAndDateBetween(listingId, checkIn, checkOut.minusDays(1));
+      if (calendarRows != null) {
+        violatesStayNightsRule = calendarRows.stream().anyMatch(row ->
+            (row.getMinNights() != null && nights < row.getMinNights())
+                || (row.getMaxNights() != null && nights > row.getMaxNights()));
+      }
+    }
+    boolean available = !hostBlocked && !violatesStayNightsRule && availabilityClient.isAvailable(listingId, checkIn, checkOut);
 
     ListingPricing pricing = listing.getPricing();
     BigDecimal nightlyPrice = pricing != null && pricing.getBasePrice() != null
@@ -158,7 +168,8 @@ public class ListingDetailService implements IListingDetailService {
       Integer children,
       Integer infants,
       Integer pets) {
-    if (checkIn == null || checkOut == null || !checkOut.isAfter(checkIn) || checkIn.isBefore(LocalDate.now())) {
+    if (checkIn == null || checkOut == null || !checkOut.isAfter(checkIn)
+        || checkIn.isBefore(LocalDate.now(com.listingservice.scheduling.ListingSuspensionExpiryJob.BUSINESS_ZONE))) {
       throw new AppException(ErrorCode.INVALID_DATE_RANGE);
     }
     if (safeInt(adults) < 1 || safeInt(children) < 0 || safeInt(infants) < 0 || safeInt(pets) < 0) {

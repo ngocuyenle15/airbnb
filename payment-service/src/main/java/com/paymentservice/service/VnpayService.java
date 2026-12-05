@@ -201,24 +201,42 @@ public class VnpayService {
 
     void verifyApiResponseIntegrity(Map<String, Object> response, String command, String expectedTxnRef) {
         if (response == null || response.isEmpty()) {
-            return;
+            throw BusinessException.downstream("VNPAY " + command + " returned an empty response");
         }
+        String responseCode = response.get("vnp_ResponseCode") == null
+                ? "" : String.valueOf(response.get("vnp_ResponseCode")).trim();
+        boolean isSuccess = "00".equals(responseCode);
+
         Object tmnCode = response.get("vnp_TmnCode");
-        if (tmnCode != null && config.getTmnCode() != null && !config.getTmnCode().isBlank()
-                && !config.getTmnCode().equals(String.valueOf(tmnCode))) {
-            throw BusinessException.downstream("VNPAY " + command + " response TmnCode mismatch");
+        if (config.getTmnCode() != null && !config.getTmnCode().isBlank()) {
+            if (tmnCode == null || String.valueOf(tmnCode).isBlank()) {
+                if (isSuccess) {
+                    throw BusinessException.downstream("VNPAY " + command + " response missing TmnCode");
+                }
+            } else if (!config.getTmnCode().equals(String.valueOf(tmnCode))) {
+                throw BusinessException.downstream("VNPAY " + command + " response TmnCode mismatch");
+            }
         }
         Object txnRef = response.get("vnp_TxnRef");
-        if (txnRef != null && expectedTxnRef != null && !expectedTxnRef.isBlank()
-                && !expectedTxnRef.equals(String.valueOf(txnRef))) {
-            throw BusinessException.downstream("VNPAY " + command + " response TxnRef mismatch");
+        if (expectedTxnRef != null && !expectedTxnRef.isBlank()) {
+            if (txnRef == null || String.valueOf(txnRef).isBlank()) {
+                if (isSuccess) {
+                    throw BusinessException.downstream("VNPAY " + command + " response missing TxnRef");
+                }
+            } else if (!expectedTxnRef.equals(String.valueOf(txnRef))) {
+                throw BusinessException.downstream("VNPAY " + command + " response TxnRef mismatch");
+            }
         }
         Object suppliedHash = response.get("vnp_SecureHash");
-        if (suppliedHash != null && !String.valueOf(suppliedHash).isBlank()) {
-            String data = buildResponseSignData(response, command);
-            if (!constantTimeEquals(String.valueOf(suppliedHash), hmacSha512(data))) {
-                throw BusinessException.downstream("VNPAY " + command + " response signature verification failed");
+        if (suppliedHash == null || String.valueOf(suppliedHash).isBlank()) {
+            if (isSuccess) {
+                throw BusinessException.downstream("VNPAY " + command + " response missing signature");
             }
+            return;
+        }
+        String data = buildResponseSignData(response, command);
+        if (!constantTimeEquals(String.valueOf(suppliedHash), hmacSha512(data))) {
+            throw BusinessException.downstream("VNPAY " + command + " response signature verification failed");
         }
     }
 
