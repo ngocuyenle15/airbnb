@@ -1,7 +1,8 @@
 "use client";
 
-import { Shield, Star } from "lucide-react";
+import { Shield } from "lucide-react";
 import Image from "next/image";
+import { toSafeImageUrl } from "@/lib/safe-image-url";
 import type { BookingDetailHost } from "@/types/booking.type";
 
 interface HostCardProps {
@@ -25,15 +26,16 @@ function joinedYear(joinedAt?: string | null) {
 
 export function HostCard({ host }: HostCardProps) {
   const name = host?.fullName ?? "Host";
+  const safeAvatarUrl = toSafeImageUrl(host?.avatarUrl);
 
   return (
     <div className="rounded-2xl border border-slate-100 bg-white p-6 shadow-sm">
-      <div className="mb-5 flex items-start gap-4">
+      <div className="flex items-start gap-4">
         <div className="relative flex-shrink-0">
           <div className="relative flex h-16 w-16 items-center justify-center overflow-hidden rounded-full bg-slate-900 text-sm font-semibold text-white ring-2 ring-rose-100">
-            {host?.avatarUrl ? (
+            {safeAvatarUrl ? (
               <Image
-                src={host.avatarUrl}
+                src={safeAvatarUrl}
                 alt={name}
                 fill
                 className="object-cover"
@@ -61,30 +63,6 @@ export function HostCard({ host }: HostCardProps) {
           </p>
         </div>
       </div>
-
-      <div className="mb-5 grid grid-cols-3 gap-3">
-        <div className="text-center">
-          <div className="flex items-center justify-center gap-1 text-lg font-bold text-slate-900">
-            <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
-            4.9
-          </div>
-          <p className="mt-0.5 text-xs text-slate-500">Rating</p>
-        </div>
-        <div className="text-center">
-          <div className="text-lg font-bold text-slate-900">24</div>
-          <p className="mt-0.5 text-xs text-slate-500">Reviews</p>
-        </div>
-        <div className="text-center">
-          <div className="text-lg font-bold text-slate-900">98%</div>
-          <p className="mt-0.5 text-xs text-slate-500">Response</p>
-        </div>
-      </div>
-
-      <p className="mb-4 text-sm text-slate-600">
-        Response time:{" "}
-        <span className="font-medium text-slate-800">within a few hours</span>
-      </p>
-
     </div>
   );
 }

@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ClipboardList,
   Home,
+  Landmark,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -15,7 +16,7 @@ import {
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import type { ReactNode } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -34,9 +35,10 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
-import { logout } from "@/features/auth/authSlice";
-import { authStorage } from "@/lib/auth-storage";
+import { logoutThunk, refreshThunk } from "@/features/auth/authSlice";
+import { selectAuthStatus } from "@/features/auth/authSelectors";
 import { hasRealmRole, isJwtExpired, parseJwt } from "@/lib/jwt";
+import { hasRole } from "@/lib/route-access";
 import { cn } from "@/lib/utils";
 import type { AppDispatch, RootState } from "@/store";
 
@@ -60,6 +62,12 @@ const navItems = [
     icon: User,
   },
   {
+    href: "/admin/payout-accounts",
+    label: "Payout accounts",
+    description: "Verify host bank details",
+    icon: Landmark,
+  },
+  {
     href: "/admin/listings",
     label: "Listings",
     description: "Inventory controls",
@@ -71,39 +79,67 @@ const navItems = [
     description: "Booking lifecycle",
     icon: ClipboardList,
   },
+  {
+    href: "/admin/complaints",
+    label: "Complaints",
+    description: "Guest and host disputes",
+    icon: AlertTriangle,
+  },
+  {
+    href: "/admin/host-penalties",
+    label: "Host penalties",
+    description: "Host policy enforcement",
+    icon: ShieldCheck,
+  },
 ];
 
 function useEffectiveToken() {
-  const reduxToken = useSelector((state: RootState) => state.auth.token);
-  const [storageToken, setStorageToken] = useState<string | null>(null);
-  const [hydrated, setHydrated] = useState(false);
-
-  useEffect(() => {
-    const sync = () => {
-      setStorageToken(authStorage.getAccessToken());
-      setHydrated(true);
-    };
-
-    sync();
-    window.addEventListener("auth-token-refreshed", sync);
-    return () => window.removeEventListener("auth-token-refreshed", sync);
-  }, []);
+  // Redux mirrors the in-memory access token. The previous `reduxToken ?? storageToken` kept a
+  // stale token alive after logout (Redux cleared, local state not), so the admin UI stayed open.
+  const token = useSelector((state: RootState) => state.auth.token);
+  const authStatus = useSelector(selectAuthStatus);
 
   return {
-    token: reduxToken ?? storageToken,
-    hydrated,
+    token,
+    // S6: not "hydrated" while the page-load session restore is still running, so the guard
+    // shows a skeleton instead of "Admin access requires sign in".
+    hydrated: Boolean(token) || authStatus === "ready",
   };
 }
 
 export function useAdminToken() {
+  const dispatch = useDispatch<AppDispatch>();
   const { token, hydrated } = useEffectiveToken();
-  const validToken = token && !isJwtExpired(token) ? token : null;
+  const isExpired = Boolean(token && isJwtExpired(token));
+  const attemptedRefreshTokenRef = useRef<string | null>(null);
+  const [refreshingExpired, setRefreshingExpired] = useState(false);
+
+  useEffect(() => {
+    if (!token || !isExpired) return;
+    if (attemptedRefreshTokenRef.current === token) return;
+
+    let active = true;
+    attemptedRefreshTokenRef.current = token;
+    setRefreshingExpired(true);
+    void dispatch(refreshThunk()).finally(() => {
+      if (active) setRefreshingExpired(false);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [dispatch, isExpired, token]);
+
+  const waitingForRefresh =
+    refreshingExpired ||
+    (isExpired && attemptedRefreshTokenRef.current !== token);
+  const validToken = token && !isExpired ? token : null;
   const isAdmin = useMemo(
     () => !!validToken && hasRealmRole(validToken, "ADMIN"),
     [validToken],
   );
 
-  return { token: validToken, hydrated, isAdmin };
+  return { token: validToken, hydrated: hydrated && !waitingForRefresh, isAdmin };
 }
 
 function getInitials(name?: string | null, email?: string | null) {
@@ -128,7 +164,7 @@ export function AdminAccountMenu({
   const authUser = useSelector((state: RootState) => state.auth.user);
   const jwtUser = token ? parseJwt(token) : null;
   const roles = jwtUser?.realm_access?.roles ?? [];
-  const roleLabel = roles.includes("ADMIN") ? "ADMIN" : (roles[0] ?? "USER");
+  const roleLabel = hasRole(roles, "ADMIN") ? "ADMIN" : (roles[0] ?? "USER");
   const displayName =
     authUser?.fullName ||
     authUser?.name ||
@@ -137,8 +173,8 @@ export function AdminAccountMenu({
     "Admin";
   const email = authUser?.email || jwtUser?.email;
 
-  const handleLogout = () => {
-    dispatch(logout());
+  const handleLogout = async () => {
+    await dispatch(logoutThunk());
     router.push("/");
   };
 
@@ -206,7 +242,7 @@ export function AdminAccountMenu({
         <DropdownMenuSeparator />
         <DropdownMenuItem
           className="cursor-pointer rounded-[10px] text-[#c13515]"
-          onClick={handleLogout}
+          onClick={() => void handleLogout()}
         >
           <LogOut className="size-4" />
           Log out

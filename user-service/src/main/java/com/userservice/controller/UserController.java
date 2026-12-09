@@ -9,17 +9,22 @@ import com.userservice.dto.response.UserProfileResponseDTO;
 import com.userservice.service.PublicProfileService;
 import com.userservice.service.UserService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+import jakarta.validation.Valid;
 
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/auth")
+@Slf4j
 public class UserController {
     private final UserService userService;
     private final PublicProfileService publicProfileService;
@@ -30,8 +35,11 @@ public class UserController {
     @Value("${APP_COOKIE_SAME_SITE:Lax}")
     private String refreshCookieSameSite;
 
+    @Value("${APP_COOKIE_PATH:/api/v1/users/auth}")
+    private String refreshCookiePath;
+
     @PostMapping("/register")
-    public ResponseEntity<ApiResponse<UserProfileResponseDTO>> register(@RequestBody RegistrationRequest request) {
+    public ResponseEntity<ApiResponse<UserProfileResponseDTO>> register(@Valid @RequestBody RegistrationRequest request) {
         var response = userService.register(request);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.<UserProfileResponseDTO>builder()
@@ -42,7 +50,7 @@ public class UserController {
     }
 
     @PostMapping("/login")
-    public ResponseEntity<ApiResponse<TokenExchangeResponse>> login(@RequestBody LoginRequest request) {
+    public ResponseEntity<ApiResponse<TokenExchangeResponse>> login(@Valid @RequestBody LoginRequest request) {
         var response = userService.login(request);
         ResponseCookie cookie = refreshTokenCookie(response.getRefreshToken(), response.getRefreshExpiresIn());
 
@@ -56,7 +64,11 @@ public class UserController {
     }
 
     @PostMapping("/refresh")
-    public ResponseEntity<ApiResponse<TokenExchangeResponse>> refreshToken(@CookieValue("refresh_token") String refreshToken) {
+    public ResponseEntity<ApiResponse<TokenExchangeResponse>> refreshToken(
+            @CookieValue(value = "refresh_token", required = false) String refreshToken) {
+        if (refreshToken == null || refreshToken.isBlank()) {
+            return ResponseEntity.noContent().build();
+        }
         TokenExchangeResponse tokenExchangeResponse = userService.refreshToken(refreshToken);
         ResponseCookie cookie = refreshTokenCookie(
                 tokenExchangeResponse.getRefreshToken(),
@@ -72,10 +84,27 @@ public class UserController {
                 .build());
     }
 
+    @PostMapping("/logout")
+    public ResponseEntity<ApiResponse<Void>> logout(
+            @CookieValue(value = "refresh_token", required = false) String refreshToken) {
+        try {
+            userService.logout(refreshToken);
+        } catch (RuntimeException exception) {
+            log.warn("Failed to revoke refresh token during logout", exception);
+        }
+
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, refreshTokenCookie("", 0).toString())
+                .body(ApiResponse.<Void>builder()
+                        .success(true)
+                        .message("Logout successful")
+                        .build());
+    }
+
     @GetMapping("/me")
     public ResponseEntity<ApiResponse<UserProfileResponseDTO>> getMe(
-            @RequestHeader("Authorization") String authorizationHeader) {
-        var response = userService.getMe(authorizationHeader);
+            @AuthenticationPrincipal Jwt jwt) {
+        var response = userService.getMe(jwt.getSubject());
         return ResponseEntity.ok(ApiResponse.<UserProfileResponseDTO>builder()
                 .success(true)
                 .message("User profile fetched")
@@ -85,9 +114,9 @@ public class UserController {
 
     @PutMapping("/me")
     public ResponseEntity<ApiResponse<UserProfileResponseDTO>> updateMe(
-            @RequestHeader("Authorization") String authorizationHeader,
-            @RequestBody UserUpdateRequestDTO request) {
-        var response = userService.updateMe(authorizationHeader, request);
+            @AuthenticationPrincipal Jwt jwt,
+            @Valid @RequestBody UserUpdateRequestDTO request) {
+        var response = userService.updateMe(jwt.getSubject(), request);
         return ResponseEntity.ok(ApiResponse.<UserProfileResponseDTO>builder()
                 .success(true)
                 .message("User profile updated")
@@ -97,9 +126,9 @@ public class UserController {
 
     @PostMapping("/me/avatar")
     public ResponseEntity<ApiResponse<UserProfileResponseDTO>> updateAvatar(
-            @RequestHeader("Authorization") String authorizationHeader,
+            @AuthenticationPrincipal Jwt jwt,
             @RequestParam("file") MultipartFile file) {
-        var response = userService.updateAvatar(authorizationHeader, file);
+        var response = userService.updateAvatar(jwt.getSubject(), file);
         return ResponseEntity.ok(ApiResponse.<UserProfileResponseDTO>builder()
                 .success(true)
                 .message("Avatar updated")
@@ -111,7 +140,7 @@ public class UserController {
         return ResponseCookie.from("refresh_token", value)
                 .httpOnly(true)
                 .secure(refreshCookieSecure)
-                .path("/")
+                .path(refreshCookiePath)
                 .maxAge(maxAgeSeconds)
                 .sameSite(refreshCookieSameSite)
                 .build();

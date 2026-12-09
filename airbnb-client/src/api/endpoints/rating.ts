@@ -61,19 +61,29 @@ export const ratingAPI = {
   getRatingByBooking: (
     bookingId: string,
   ): Promise<AxiosResponse<RatingDTO>> => {
-    return apiClient.get(`${prefix}/ratings/bookings/${bookingId}`);
+    return apiClient.get(
+      `${prefix}/ratings/bookings/${encodeURIComponent(bookingId)}`,
+    );
   },
   getRatingsByListing: (
     listingId: string,
   ): Promise<AxiosResponse<RatingDTO[]>> => {
     return apiClient.get(
-      `${prefix}/ratings/listing/${listingId}`,
+      `${prefix}/ratings/listing/${encodeURIComponent(listingId)}`,
       publicRequest,
     );
   },
   getAverageRating: (listingId: string): Promise<AxiosResponse<number>> => {
     return apiClient.get(
-      `${prefix}/ratings/listing/${listingId}/average`,
+      `${prefix}/ratings/listing/${encodeURIComponent(listingId)}/average`,
+      publicRequest,
+    );
+  },
+  getListingSummary: (
+    listingId: string,
+  ): Promise<AxiosResponse<{ overallRating?: number; reviewCount?: number }>> => {
+    return apiClient.get(
+      `${prefix}/ratings/listing/${encodeURIComponent(listingId)}/summary`,
       publicRequest,
     );
   },

@@ -102,10 +102,16 @@ public class SecurityConfig {
                          * Public APIs
                          */
                         .requestMatchers(
-                                "/auth/**",
+                                "/auth/register",
+                                "/auth/login",
+                                "/auth/refresh",
+                                "/auth/logout",
                                 "/public/**",
                                 "/error"
                         ).permitAll()
+
+                        .requestMatchers("/auth/me", "/auth/me/**")
+                        .authenticated()
 
                         /*
                          * Public GET profile

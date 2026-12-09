@@ -38,10 +38,21 @@ public class CompositeListingResponse {
   }
 
   @Data public static class PriceQuoteData {
+    /** Sum of the nightly prices (custom / weekend / base) before any length-of-stay discount. */
     private BigDecimal basePrice;
+    /** Weekly or monthly discount amount (>= 0), already subtracted from totalPrice. */
+    private BigDecimal discount;
+    /** WEEKLY, MONTHLY or null. */
+    private String discountType;
     private BigDecimal cleaningFee;
     private BigDecimal serviceFee;
     private BigDecimal totalPrice;
+    private List<NightlyPriceData> nightlyPrices;
+  }
+
+  @Data public static class NightlyPriceData {
+    private LocalDate date;
+    private BigDecimal price;
   }
 
   @Data public static class RatingData {

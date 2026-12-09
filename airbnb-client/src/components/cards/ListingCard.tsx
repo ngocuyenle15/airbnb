@@ -6,6 +6,11 @@ import Link from "next/link";
 import { useState } from "react";
 import { activityAPI } from "@/api/endpoints/activity";
 import { formatPrice } from "@/contants";
+import { authStorage } from "@/lib/auth-storage";
+import {
+  isFlakyImageHost,
+  resolveListingImageUrl,
+} from "@/lib/safe-image-url";
 
 export interface HomeListingCardProps {
   listingId: string;
@@ -28,18 +33,6 @@ interface ListingCardProps {
 }
 
 const listingFallbackImage = "/header/home.png";
-const flakyImageHosts = ["loremflickr.com", "picsum.photos"];
-
-function shouldBypassImageOptimizer(src: string) {
-  try {
-    const hostname = new URL(src).hostname.replace(/^www\./, "");
-    return flakyImageHosts.some(
-      (domain) => hostname === domain || hostname.endsWith(`.${domain}`),
-    );
-  } catch {
-    return false;
-  }
-}
 
 const ListingCard: React.FC<ListingCardProps> = ({
   listing,
@@ -48,22 +41,24 @@ const ListingCard: React.FC<ListingCardProps> = ({
   onToggleWishlist,
 }) => {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const safeCoverImageUrl = resolveListingImageUrl(
+    listing.coverImageUrl,
+    listingFallbackImage,
+  );
   const imageSource =
-    listing.coverImageUrl && failedSrc !== listing.coverImageUrl
-      ? listing.coverImageUrl
-      : listingFallbackImage;
+    failedSrc !== safeCoverImageUrl ? safeCoverImageUrl : listingFallbackImage;
 
   const recordClick = () => {
     const token =
-      typeof window !== "undefined"
-        ? localStorage.getItem("access_token")
-        : null;
+      typeof window !== "undefined" ? authStorage.getAccessToken() : null;
 
     if (!token) return;
 
-    void activityAPI.recordActivity(token, listing.listingId, {
-      eventType: "CLICK",
-    });
+    void activityAPI
+      .recordActivity(listing.listingId, {
+        eventType: "CLICK",
+      })
+      .catch(() => {});
   };
 
   return (
@@ -83,12 +78,12 @@ const ListingCard: React.FC<ListingCardProps> = ({
             sizes="(max-width: 767px) 75vw, (max-width: 1023px) 20vw, 15vw"
             unoptimized={
               imageSource !== listingFallbackImage &&
-              shouldBypassImageOptimizer(imageSource)
+              isFlakyImageHost(imageSource)
             }
-            onError={() => setFailedSrc(listing.coverImageUrl)}
+            onError={() => setFailedSrc(safeCoverImageUrl)}
           />
 
-          {(listing.isGuestFavorite || listing.instantBook) && (
+          {listing.isGuestFavorite && (
             <div className="absolute left-3 top-3 rounded-full bg-white/95 px-3 py-1 shadow-sm">
               <span className="text-[12px] font-bold text-neutral-900">
                 Guest favorite
@@ -113,8 +108,8 @@ const ListingCard: React.FC<ListingCardProps> = ({
             <span className="font-bold">
               {formatPrice(listing.basePrice, listing.currency)}
             </span>
-            <span className="text-neutral-600"> for 2 nights</span>
-            {listing.rating && (
+            <span className="text-neutral-600"> / night</span>
+            {listing.rating != null && listing.rating > 0 && (
               <div className="flex items-center gap-1">
                 <Star size={10} className="fill-neutral-900" />
                 <span className="text-[12px] font-medium">
@@ -130,11 +125,14 @@ const ListingCard: React.FC<ListingCardProps> = ({
         type="button"
         disabled={wishlistLoading}
         onClick={onToggleWishlist}
+        aria-label={wished ? "Remove from wishlist" : "Save to wishlist"}
+        aria-pressed={wished}
         className={`absolute right-3 top-3 z-20 transition hover:scale-110 ${
           wished ? "text-rose-500" : "text-white/90 hover:text-rose-500"
         } ${wishlistLoading ? "cursor-not-allowed opacity-60" : ""}`}
       >
         <Heart
+          aria-hidden="true"
           size={24}
           strokeWidth={2}
           className={`drop-shadow-md ${wished ? "fill-rose-500" : ""}`}

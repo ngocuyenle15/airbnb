@@ -20,7 +20,6 @@ public class TransactionResponse {
     private UUID bookingId;
     private UUID payerId;
     private UUID payeeId;
-    private UUID paymentMethodId;
     private String transactionType;
     private BigDecimal amount;
     private String currency;

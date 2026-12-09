@@ -3,9 +3,13 @@ package com.bookingservice.repository;
 import com.bookingservice.entity.BookingComplaint;
 import com.bookingservice.entity.ComplaintStatus;
 import jakarta.persistence.LockModeType;
+import jakarta.persistence.QueryHint;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.QueryHints;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
@@ -23,14 +27,24 @@ public interface BookingComplaintRepository extends JpaRepository<BookingComplai
 
     List<BookingComplaint> findByHostIdOrderByCreatedAtDesc(UUID hostId);
 
-    List<BookingComplaint> findByStatusAndHostResponseDeadlineBefore(
+    Page<BookingComplaint> findAllByOrderByCreatedAtDesc(Pageable pageable);
+
+    Page<BookingComplaint> findByStatusOrderByCreatedAtDesc(ComplaintStatus status, Pageable pageable);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = "-2"))
+    List<BookingComplaint> findByStatusAndHostResponseDeadlineBeforeOrderByHostResponseDeadlineAsc(
             ComplaintStatus status,
-            LocalDateTime deadline
+            LocalDateTime deadline,
+            Pageable pageable
     );
 
-    List<BookingComplaint> findByStatusInAndResolvedAtBefore(
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = "-2"))
+    List<BookingComplaint> findByStatusInAndResolvedAtBeforeOrderByResolvedAtAsc(
             Collection<ComplaintStatus> statuses,
-            LocalDateTime resolvedBefore
+            LocalDateTime resolvedBefore,
+            Pageable pageable
     );
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

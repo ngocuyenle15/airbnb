@@ -11,10 +11,14 @@ import java.time.LocalDateTime;
 import java.util.UUID;
 
 @Entity
-@Table(name = "refunds", indexes = {
-    @Index(name = "idx_refunds_original", columnList = "original_transaction_id"),
-    @Index(name = "idx_refunds_status", columnList = "status")
-})
+@Table(name = "refunds",
+    uniqueConstraints = {
+        @UniqueConstraint(name = "uq_refunds_business_cause", columnNames = {"business_cause", "business_cause_id"})
+    },
+    indexes = {
+        @Index(name = "idx_refunds_original", columnList = "original_transaction_id"),
+        @Index(name = "idx_refunds_status", columnList = "status")
+    })
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
@@ -33,7 +37,7 @@ public class Refund {
     @JoinColumn(name = "refund_transaction_id")
     private Transaction refundTransaction;
 
-    @Column(nullable = false, precision = 10, scale = 2)
+    @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal refundAmount;
 
     @Column(nullable = false, length = 50)
@@ -58,8 +62,6 @@ public class Refund {
 
     @Column(name = "failure_reason", columnDefinition = "TEXT")
     private String failureReason;
-
-    private UUID processedBy;
 
     @Column(length = 255)
     private String gatewayRefundId;

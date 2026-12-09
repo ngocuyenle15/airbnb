@@ -9,6 +9,8 @@ import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.reactive.EnableWebFluxSecurity;
 import org.springframework.security.config.web.server.ServerHttpSecurity;
 import org.springframework.security.web.server.SecurityWebFilterChain;
+import org.springframework.security.web.server.util.matcher.OrServerWebExchangeMatcher;
+import org.springframework.security.web.server.util.matcher.ServerWebExchangeMatcher;
 import org.springframework.security.web.server.util.matcher.ServerWebExchangeMatchers;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.reactive.CorsConfigurationSource;
@@ -21,53 +23,56 @@ import java.util.List;
 @EnableWebFluxSecurity
 public class SecurityConfig {
 
+    private final GatewayAuthenticationHandlers authenticationHandlers;
+
+    public SecurityConfig(GatewayAuthenticationHandlers authenticationHandlers) {
+        this.authenticationHandlers = authenticationHandlers;
+    }
+
     @Value("${app.api-prefix}")
     String prefix;
 
     @Value("${app.cors.allowed-origin-patterns:http://localhost:5173,http://localhost:3000,http://localhost:3001}")
     String allowedOriginPatterns;
 
-    /**
-     * Cách cũ khi token hết hạn thì khi vào các api public cũng bị chặn
-     */
-//    @Bean
-//    public SecurityWebFilterChain securityFilterChain(ServerHttpSecurity http) {
-//
-//        http
-//                .csrf(ServerHttpSecurity.CsrfSpec::disable)
-//                .cors(Customizer.withDefaults())
-//                .authorizeExchange(exchange -> exchange
-//                        .pathMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-//                        .pathMatchers(HttpMethod.GET, prefix + "/profile/**").permitAll()
-//                        .pathMatchers(prefix + "/users/auth/**").permitAll()
-//                        .pathMatchers(prefix + "/listings/**").permitAll()
-//                        .pathMatchers(prefix + "/ratings/**").permitAll()
-//                        .anyExchange().authenticated()
-//                )
-//                .oauth2ResourceServer(oauth ->
-//                        oauth.jwt(Customizer.withDefaults())
-//                );
-//
-//        return http.build();
-//    }
-
     // =========================
-    // 1. ADMIN LISTING API (JWT REQUIRED)
+    // 1. PROTECTED SUBPATHS UNDER PUBLIC PREFIXES (JWT REQUIRED)
     // =========================
     @Bean
     @Order(1)
-    public SecurityWebFilterChain listingAdminChain(ServerHttpSecurity http) {
+    public SecurityWebFilterChain protectedOverrideChain(ServerHttpSecurity http) {
 
         return http
-                .securityMatcher(ServerWebExchangeMatchers.pathMatchers(
-                        prefix + "/listings/admin",
-                        prefix + "/listings/admin/**"
-                ))
+                .securityMatcher(protectedOverrideEndpoints(prefix))
                 .csrf(ServerHttpSecurity.CsrfSpec::disable)
                 .cors(Customizer.withDefaults())
-                .authorizeExchange(ex -> ex.anyExchange().authenticated())
-                .oauth2ResourceServer(oauth -> oauth.jwt(Customizer.withDefaults()))
+                .exceptionHandling(ex -> ex
+                        .authenticationEntryPoint(authenticationHandlers)
+                        .accessDeniedHandler(authenticationHandlers)
+                )
+                .authorizeExchange(ex -> ex
+                        .pathMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                        .anyExchange().authenticated()
+                )
+                .oauth2ResourceServer(oauth -> oauth
+                        .authenticationEntryPoint(authenticationHandlers)
+                        .accessDeniedHandler(authenticationHandlers)
+                        .jwt(Customizer.withDefaults())
+                )
                 .build();
+    }
+
+    static ServerWebExchangeMatcher protectedOverrideEndpoints(String prefix) {
+        return new OrServerWebExchangeMatcher(
+                ServerWebExchangeMatchers.pathMatchers(
+                        prefix + "/listings/admin",
+                        prefix + "/listings/admin/**"
+                ),
+                ServerWebExchangeMatchers.pathMatchers(HttpMethod.GET,
+                        prefix + "/listings/*/access-info",
+                        prefix + "/ratings/bookings/**"
+                )
+        );
     }
 
     // =========================
@@ -78,21 +83,43 @@ public class SecurityConfig {
     public SecurityWebFilterChain publicChain(ServerHttpSecurity http) {
 
         return http
-                .securityMatcher(ServerWebExchangeMatchers.pathMatchers(
-                        prefix + "/users/auth/**",
-                        prefix + "/listings/**",
-                        prefix + "/bookings/availability/**",
-                        prefix + "/ratings/**",
-                        prefix + "/profile/**",
-                        // Ensure literal API prefix route is also allowed in case
-                        // the `prefix` value isn't available at runtime for any reason.
-                        "/api/v1/profile/**",
-                        prefix + "/payments/webhook"
-                ))
+                .securityMatcher(publicEndpoints(prefix))
                 .csrf(ServerHttpSecurity.CsrfSpec::disable)
                 .cors(Customizer.withDefaults())
                 .authorizeExchange(ex -> ex.anyExchange().permitAll())
                 .build();
+    }
+
+    /**
+     * Requests the gateway forwards WITHOUT requiring a JWT. Method-specific on purpose:
+     * mirrors the anonymous rules of downstream services; everything else falls
+     * through to the secure chain.
+     */
+    static ServerWebExchangeMatcher publicEndpoints(String prefix) {
+        return new OrServerWebExchangeMatcher(
+                ServerWebExchangeMatchers.pathMatchers(HttpMethod.GET,
+                        prefix + "/listings",
+                        prefix + "/listings/**",
+                        prefix + "/amenities",
+                        prefix + "/amenities/**",
+                        prefix + "/bookings/availability",
+                        prefix + "/bookings/availability/**",
+                        prefix + "/ratings/**",
+                        prefix + "/profile/**",
+                        prefix + "/users/public/**",
+                        prefix + "/payments/vnpay/ipn",
+                        prefix + "/payments/vnpay/return"),
+                ServerWebExchangeMatchers.pathMatchers(HttpMethod.POST,
+                        prefix + "/users/auth/register",
+                        prefix + "/users/auth/login",
+                        prefix + "/users/auth/refresh",
+                        prefix + "/users/auth/logout",
+                        prefix + "/users/public/batch",
+                        prefix + "/listings/batch",
+                        prefix + "/listings/search/filter",
+                        prefix + "/bookings/availability/batch",
+                        prefix + "/ratings/listings/summary")
+        );
     }
 
     // =========================
@@ -105,13 +132,18 @@ public class SecurityConfig {
         return http
                 .csrf(ServerHttpSecurity.CsrfSpec::disable)
                 .cors(Customizer.withDefaults())
+                .exceptionHandling(ex -> ex
+                        .authenticationEntryPoint(authenticationHandlers)
+                        .accessDeniedHandler(authenticationHandlers)
+                )
                 .authorizeExchange(ex -> ex
                         .pathMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .anyExchange().authenticated()
                 )
                 .oauth2ResourceServer(oauth ->
                         oauth
-//                                .bearerTokenConverter(bearerTokenConverter())
+                                .authenticationEntryPoint(authenticationHandlers)
+                                .accessDeniedHandler(authenticationHandlers)
                                 .jwt(Customizer.withDefaults())
                 )
                 .build();
@@ -122,10 +154,10 @@ public class SecurityConfig {
         CorsConfiguration configuration = new CorsConfiguration();
 
         configuration.setAllowedOriginPatterns(splitCsv(allowedOriginPatterns));
-
-        configuration.setAllowedMethods(List.of("*"));
+        configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("*"));
         configuration.setAllowCredentials(true);
+        configuration.setMaxAge(3600L);
 
         UrlBasedCorsConfigurationSource source =
                 new UrlBasedCorsConfigurationSource();
@@ -142,64 +174,4 @@ public class SecurityConfig {
                 .toList();
     }
 
-//    @Bean
-//    public ServerAuthenticationConverter bearerTokenConverter() {
-//
-//        return exchange -> {
-//
-//            // Header trước
-//            String authHeader = exchange.getRequest()
-//                    .getHeaders()
-//                    .getFirst(HttpHeaders.AUTHORIZATION);
-//
-//            if (StringUtils.hasText(authHeader)
-//                    && authHeader.startsWith("Bearer ")) {
-//
-//                String token = authHeader.substring(7);
-//
-//                return Mono.just(
-//                        new BearerTokenAuthenticationToken(token)
-//                );
-//            }
-//
-//            // Cookie sau
-//            HttpCookie cookie = exchange.getRequest()
-//                    .getCookies()
-//                    .getFirst("accessToken");
-//
-//            if (cookie == null) {
-//                return Mono.empty();
-//            }
-//
-//            return Mono.just(
-//                    new BearerTokenAuthenticationToken(cookie.getValue())
-//            );
-//        };
-//    }
-
-//    @Bean
-//    public BearerTokenResolver cookieTokenResolver() {
-//        return request -> {
-//
-//            // 1. ưu tiên Authorization header
-//            String authHeader = request.getHeader(HttpHeaders.AUTHORIZATION);
-//
-//            if (StringUtils.hasText(authHeader) &&
-//                    authHeader.startsWith("Bearer ")) {
-//
-//                return authHeader.substring(7);
-//            }
-//
-//            // 2. lấy từ cookie
-//            if (request.getCookies() != null) {
-//                for (Cookie cookie : request.getCookies()) {
-//                    if ("accessToken".equals(cookie.getName())) {
-//                        return cookie.getValue();
-//                    }
-//                }
-//            }
-//
-//            return null;
-//        };
-//    }
 }

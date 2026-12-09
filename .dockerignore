@@ -1,0 +1,16 @@
+**/target
+**/node_modules
+**/.next
+**/.idea
+.git
+.github
+.env
+**/.env
+run-local
+airbnb-client
+docs
+infrastructure
+*.docx
+*.log
+*.pid
+bao-cao

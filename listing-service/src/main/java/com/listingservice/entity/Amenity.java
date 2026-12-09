@@ -35,9 +35,6 @@ public class Amenity {
     @Enumerated(EnumType.STRING)
     AmenityCategory category;
     
-    @Column(name = "icon_url", columnDefinition = "TEXT")
-    String iconUrl;
-    
     @Column(name = "created_at", nullable = false, updatable = false)
     @Builder.Default
     LocalDateTime createdAt = LocalDateTime.now();
@@ -45,4 +42,11 @@ public class Amenity {
     @OneToMany(mappedBy = "amenity", cascade = CascadeType.ALL, orphanRemoval = true)
     @Builder.Default
     Set<ListingAmenity> listingAmenities = new HashSet<>();
+
+    @PrePersist
+    protected void onCreate() {
+        if (this.createdAt == null) {
+            this.createdAt = LocalDateTime.now();
+        }
+    }
 }

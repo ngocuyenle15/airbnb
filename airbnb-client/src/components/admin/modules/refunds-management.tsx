@@ -1,10 +1,12 @@
 "use client";
 
 import { AlertTriangle, Clock3, ReceiptText } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   type AdminRefundRecord,
   listAdminRefunds,
+  markAdminRefundCompleted,
+  retryAdminRefund,
 } from "@/api/endpoints/admin";
 import { useAdminToken } from "@/components/admin/admin-shell";
 import {
@@ -20,6 +22,15 @@ import {
   TextStatusPill,
 } from "@/components/admin/admin-ui";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import {
   Table,
   TableBody,
@@ -46,35 +57,80 @@ export function RefundsManagementModule() {
   const [items, setItems] = useState<AdminRefundRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [actionBusyId, setActionBusyId] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [manualRefund, setManualRefund] = useState<AdminRefundRecord | null>(
+    null,
+  );
+  const [externalReference, setExternalReference] = useState("");
+  const [manualNote, setManualNote] = useState("");
 
-  useEffect(() => {
-    let active = true;
+  const loadRefunds = useCallback(async () => {
     setLoading(true);
     setError(null);
-
-    listAdminRefunds(token)
-      .then((response) => {
-        if (!active) return;
-        setItems(response.data ?? []);
-      })
-      .catch((err) => {
-        if (!active) return;
-        setItems([]);
-        setError(
-          getAdminErrorMessage(
-            err,
-            "GET /payments/admin/refunds is not available yet. Refunds are still created from cancellation quote, complaint decision, or admin force cancellation flows.",
-          ),
-        );
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
+    try {
+      const response = await listAdminRefunds(token);
+      setItems(response.data ?? []);
+    } catch (err) {
+      setItems([]);
+      setError(
+        getAdminErrorMessage(
+          err,
+          "GET /payments/admin/refunds is not available yet.",
+        ),
+      );
+    } finally {
+      setLoading(false);
+    }
   }, [token]);
+
+  useEffect(() => {
+    void loadRefunds();
+  }, [loadRefunds]);
+
+  async function handleRetry(item: AdminRefundRecord) {
+    setActionBusyId(item.refundId);
+    setFeedback(null);
+    setActionError(null);
+    try {
+      await retryAdminRefund(token, item.refundId);
+      setFeedback(`Refund ${shortCode(item.refundId)} retried via VNPAY.`);
+      await loadRefunds();
+    } catch (err) {
+      setActionError(
+        getAdminErrorMessage(err, "Unable to retry VNPAY refund."),
+      );
+    } finally {
+      setActionBusyId(null);
+    }
+  }
+
+  async function handleConfirmManualComplete() {
+    if (!manualRefund || !externalReference.trim()) return;
+    setActionBusyId(manualRefund.refundId);
+    setFeedback(null);
+    setActionError(null);
+    try {
+      await markAdminRefundCompleted(token, manualRefund.refundId, {
+        externalReference: externalReference.trim(),
+        note: manualNote.trim() || undefined,
+      });
+      setFeedback(
+        `Refund ${shortCode(manualRefund.refundId)} marked as completed manually.`,
+      );
+      setManualRefund(null);
+      setExternalReference("");
+      setManualNote("");
+      await loadRefunds();
+    } catch (err) {
+      setActionError(
+        getAdminErrorMessage(err, "Unable to mark refund as completed."),
+      );
+    } finally {
+      setActionBusyId(null);
+    }
+  }
 
   const metrics = useMemo(
     () => ({
@@ -92,7 +148,7 @@ export function RefundsManagementModule() {
       <AdminPageHeader
         eyebrow="Refund operations"
         title="Refund management"
-        description="Read-only queue for refund records. Normal users cannot create arbitrary refunds; records must have a business cause."
+        description="Monitor refund records and recover failed or stuck refunds via VNPAY retry or manual completion."
       />
       <div className="mx-auto max-w-[1280px] space-y-6 p-5 sm:p-8">
         <div className="grid gap-4 md:grid-cols-3">
@@ -118,10 +174,23 @@ export function RefundsManagementModule() {
             icon={AlertTriangle}
           />
         </div>
+        {feedback ? (
+          <div className="rounded-[12px] border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+            {feedback}
+          </div>
+        ) : null}
+        {actionError ? (
+          <div
+            role="alert"
+            className="rounded-[12px] border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+          >
+            {actionError}
+          </div>
+        ) : null}
         <AdminCard className="p-0">
           <AdminSectionHeader
             title="Refund operations queue"
-            description="Refund records are read-only here and must originate from business causes."
+            description="Failed refunds can be retried on VNPAY or confirmed after manual bank refund."
           />
           <div className="p-5">
             {loading ? <AdminLoadingRows /> : null}
@@ -145,45 +214,162 @@ export function RefundsManagementModule() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {items.map((item) => (
-                    <TableRow key={item.refundId} className="border-[#eeeeee]">
-                      <TableCell>
-                        <p className="font-semibold">
-                          Refund {shortCode(item.refundId)}
-                        </p>
-                        <p className="text-xs text-[#6a6a6a]">
-                          Reservation {shortCode(item.bookingId)}
-                        </p>
-                      </TableCell>
-                      <TableCell>
-                        <TextStatusPill tone={refundTone(item.status)}>
-                          {item.status}
-                        </TextStatusPill>
-                      </TableCell>
-                      <TableCell>
-                        {item.businessCause.replaceAll("_", " ")}
-                      </TableCell>
-                      <TableCell>
-                        {formatCurrency(item.amount, item.currency)}
-                      </TableCell>
-                      <TableCell>{formatAdminDate(item.createdAt)}</TableCell>
-                      <TableCell className="text-right">
-                        <Button
-                          variant="outline"
-                          className="rounded-full"
-                          disabled
-                        >
-                          Provider recovery TODO
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
+                  {items.map((item) => {
+                    const busy = actionBusyId === item.refundId;
+                    const canRetry = item.status === "FAILED";
+                    const canManualComplete =
+                      item.status === "FAILED" || item.status === "PROCESSING";
+                    return (
+                      <TableRow key={item.refundId} className="border-[#eeeeee]">
+                        <TableCell>
+                          <p className="font-semibold">
+                            Refund {shortCode(item.refundId)}
+                          </p>
+                          <p className="text-xs text-[#6a6a6a]">
+                            Reservation {shortCode(item.bookingId)}
+                          </p>
+                        </TableCell>
+                        <TableCell>
+                          <TextStatusPill tone={refundTone(item.status)}>
+                            {item.status}
+                          </TextStatusPill>
+                          {item.failureReason ? (
+                            <p
+                              className="mt-1 max-w-[260px] text-xs text-red-600"
+                              title={item.failureReason}
+                            >
+                              {item.failureReason}
+                            </p>
+                          ) : null}
+                        </TableCell>
+                        <TableCell>
+                          {item.businessCause.replaceAll("_", " ")}
+                        </TableCell>
+                        <TableCell>
+                          {formatCurrency(item.amount, item.currency)}
+                        </TableCell>
+                        <TableCell>{formatAdminDate(item.createdAt)}</TableCell>
+                        <TableCell className="text-right">
+                          <div className="flex justify-end gap-2">
+                            {canRetry ? (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="rounded-full"
+                                disabled={busy}
+                                onClick={() => void handleRetry(item)}
+                              >
+                                {busy ? "Retrying..." : "Retry VNPAY"}
+                              </Button>
+                            ) : null}
+                            {canManualComplete ? (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="rounded-full"
+                                disabled={busy}
+                                onClick={() => {
+                                  setManualRefund(item);
+                                  setExternalReference(
+                                    item.providerRefundId ?? "",
+                                  );
+                                  setManualNote("");
+                                  setActionError(null);
+                                }}
+                              >
+                                Mark completed
+                              </Button>
+                            ) : (
+                              <span className="text-xs text-[#6a6a6a]">—</span>
+                            )}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
                 </TableBody>
               </Table>
             ) : null}
           </div>
         </AdminCard>
       </div>
+      <Dialog
+        open={manualRefund !== null}
+        onOpenChange={(open) => {
+          if (!open && !actionBusyId) {
+            setManualRefund(null);
+            setExternalReference("");
+            setManualNote("");
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Mark refund as manually completed</DialogTitle>
+            <DialogDescription>
+              {manualRefund
+                ? `Confirm manual refund of ${formatCurrency(manualRefund.amount, manualRefund.currency)} for reservation ${shortCode(manualRefund.bookingId)}.`
+                : ""}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-2">
+            <div className="space-y-1.5">
+              <label
+                htmlFor="manual-refund-ref"
+                className="block text-sm font-medium text-[#172033]"
+              >
+                External / Bank refund reference *
+              </label>
+              <Input
+                id="manual-refund-ref"
+                required
+                value={externalReference}
+                onChange={(e) => setExternalReference(e.target.value)}
+                placeholder="e.g. VNPAY-REF-123456 or FT..."
+                disabled={Boolean(actionBusyId)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label
+                htmlFor="manual-refund-note"
+                className="block text-sm font-medium text-[#172033]"
+              >
+                Admin note (optional)
+              </label>
+              <Input
+                id="manual-refund-note"
+                value={manualNote}
+                onChange={(e) => setManualNote(e.target.value)}
+                placeholder="Optional note"
+                disabled={Boolean(actionBusyId)}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={Boolean(actionBusyId)}
+              onClick={() => {
+                setManualRefund(null);
+                setExternalReference("");
+                setManualNote("");
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={!externalReference.trim() || Boolean(actionBusyId)}
+              onClick={() => void handleConfirmManualComplete()}
+            >
+              {actionBusyId ? "Saving..." : "Confirm completed"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

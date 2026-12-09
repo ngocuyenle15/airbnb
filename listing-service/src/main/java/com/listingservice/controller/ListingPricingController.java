@@ -3,6 +3,8 @@ package com.listingservice.controller;
 import com.listingservice.dto.request.ListingPricingRequest;
 import com.listingservice.dto.response.ApiResponse;
 import com.listingservice.dto.response.ListingPricingResponse;
+import com.listingservice.security.CanManageListing;
+import com.listingservice.security.ListingAuthorizationService;
 import com.listingservice.service.IListingPricingService;
 import jakarta.validation.Valid;
 import lombok.AccessLevel;
@@ -10,7 +12,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.UUID;
@@ -23,8 +25,9 @@ import java.util.UUID;
 public class ListingPricingController {
 
     IListingPricingService listingPricingService;
+    ListingAuthorizationService listingAuthorizationService;
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @CanManageListing
     @PostMapping
     public ResponseEntity<ApiResponse<ListingPricingResponse>> createOrUpdatePricing(
             @PathVariable UUID listingId,
@@ -41,8 +44,10 @@ public class ListingPricingController {
 
     @GetMapping
     public ResponseEntity<ApiResponse<ListingPricingResponse>> getPricingByListing(
-            @PathVariable UUID listingId) {
+            @PathVariable UUID listingId,
+            Authentication authentication) {
         log.info("REST request to get pricing for listing ID: {}", listingId);
+        listingAuthorizationService.assertCanReadListing(listingId, authentication);
         ListingPricingResponse response = listingPricingService.getPricingByListing(listingId);
         return ResponseEntity.ok(
                 ApiResponse.<ListingPricingResponse>builder()
@@ -52,7 +57,7 @@ public class ListingPricingController {
                         .build());
     }
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @CanManageListing
     @DeleteMapping
     public ResponseEntity<ApiResponse<Void>> deletePricing(@PathVariable UUID listingId) {
         log.info("REST request to delete pricing for listing ID: {}", listingId);

@@ -1,4 +1,4 @@
- {
+{
   "realm": "airbnb",
   "displayName": "Airbnb",
   "enabled": true,
@@ -32,6 +32,30 @@
       {
         "name": "ADMIN",
         "description": "Airbnb administrator",
+        "composite": false,
+        "clientRole": false
+      },
+      {
+        "name": "SERVICE_PAYMENT",
+        "description": "Held only by the payment_service service account",
+        "composite": false,
+        "clientRole": false
+      },
+      {
+        "name": "SERVICE_BOOKING",
+        "description": "Held only by the booking_service service account",
+        "composite": false,
+        "clientRole": false
+      },
+      {
+        "name": "SERVICE_RATING",
+        "description": "Held by rating-service for review photo cleanup",
+        "composite": false,
+        "clientRole": false
+      },
+      {
+        "name": "SERVICE_NOTIFICATION",
+        "description": "Held by notification-service for admin fan-out lookup",
         "composite": false,
         "clientRole": false
       }
@@ -88,6 +112,26 @@
         "oauth2.device.authorization.grant.enabled": "false",
         "oidc.ciba.grant.enabled": "false"
       }
+    },
+    {
+      "clientId": "booking_service",
+      "name": "Booking Service",
+      "description": "Service account for booking-service -> payment/listing calls (refunds, penalty suspensions)",
+      "enabled": true,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${BOOKING_SERVICE_IDP_CLIENT_SECRET}",
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "bearerOnly": false,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "fullScopeAllowed": true,
+      "attributes": {
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false"
+      }
     }
   ],
   "users": [
@@ -103,7 +147,22 @@
           "view-realm"
         ]
       }
+    },
+    {
+      "username": "service-account-payment_service",
+      "enabled": true,
+      "serviceAccountClientId": "payment_service",
+      "realmRoles": [
+        "SERVICE_PAYMENT"
+      ]
+    },
+    {
+      "username": "service-account-booking_service",
+      "enabled": true,
+      "serviceAccountClientId": "booking_service",
+      "realmRoles": [
+        "SERVICE_BOOKING"
+      ]
     }
   ]
 }
-

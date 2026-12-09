@@ -11,6 +11,7 @@ import {
   selectAuthLoading,
 } from "@/features/auth/authSelectors";
 import { clearAuthMessages, registerThunk } from "@/features/auth/authSlice";
+import { safeNextPath } from "@/lib/route-access";
 import type { AppDispatch } from "@/store";
 
 export type RegisterFormData = {
@@ -39,6 +40,18 @@ export function RegisterForm({
 
   const [showPassword, setShowPassword] = useState(false);
   const [hasSubmitted, setHasSubmitted] = useState(false);
+  const [nextPath, setNextPath] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (mode !== "page") return;
+    setNextPath(
+      safeNextPath(new URLSearchParams(window.location.search).get("next")),
+    );
+  }, [mode]);
+
+  const loginHref = nextPath
+    ? `/login?next=${encodeURIComponent(nextPath)}`
+    : "/login";
 
   const {
     register,
@@ -59,7 +72,6 @@ export function RegisterForm({
 
       if (registerThunk.fulfilled.match(result)) {
         reset();
-        localStorage.setItem("temp_username", data.username);
         onSuccess?.(data);
       }
     } catch (err) {
@@ -125,6 +137,20 @@ export function RegisterForm({
             type="date"
             {...register("dateOfBirth", {
               required: "Birthday is required",
+              validate: (value) => {
+                if (!value) return "Birthday is required";
+                const dob = new Date(value);
+                if (Number.isNaN(dob.getTime())) return "Invalid date of birth";
+                const today = new Date();
+                let age = today.getFullYear() - dob.getFullYear();
+                const m = today.getMonth() - dob.getMonth();
+                if (m < 0 || (m === 0 && today.getDate() < dob.getDate())) {
+                  age--;
+                }
+                if (age < 18) return "You must be at least 18 years old";
+                if (age > 120) return "Please enter a valid date of birth";
+                return true;
+              },
             })}
             className="mt-1 h-12 w-full rounded-xl border border-[#b0b0b0] px-4 text-[15px] text-[#222222] focus:border-[#222222] focus:outline-none focus:ring-1 focus:ring-[#222222]"
           />
@@ -141,6 +167,14 @@ export function RegisterForm({
             placeholder="Username"
             {...register("username", {
               required: "Username is required",
+              minLength: {
+                value: 4,
+                message: "Username must be at least 4 characters",
+              },
+              maxLength: {
+                value: 50,
+                message: "Username must be at most 50 characters",
+              },
             })}
             className="h-12 w-full rounded-xl border border-[#b0b0b0] px-4 text-[15px] text-[#222222] placeholder:text-[#717171] focus:border-[#222222] focus:outline-none focus:ring-1 focus:ring-[#222222]"
           />
@@ -177,8 +211,12 @@ export function RegisterForm({
               {...register("password", {
                 required: "Password is required",
                 minLength: {
-                  value: 6,
-                  message: "Minimum 6 characters",
+                  value: 8,
+                  message: "Minimum 8 characters",
+                },
+                maxLength: {
+                  value: 128,
+                  message: "Maximum 128 characters",
                 },
               })}
               className="h-12 w-full rounded-xl border border-[#b0b0b0] px-4 pr-12 text-[15px] text-[#222222] transition placeholder:text-[#717171] focus:border-[#222222] focus:outline-none focus:ring-1 focus:ring-[#222222]"
@@ -231,7 +269,7 @@ export function RegisterForm({
           </button>
         ) : (
           <Link
-            href="/login"
+            href={loginHref}
             className="font-semibold text-[#222222] hover:underline"
           >
             Log in

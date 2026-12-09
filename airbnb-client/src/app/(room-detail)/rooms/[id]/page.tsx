@@ -1,12 +1,15 @@
-﻿"use client";
+"use client";
 
 import {
+  addDays,
   addMonths,
   endOfMonth,
   format,
   parseISO,
+  startOfDay,
   startOfMonth,
 } from "date-fns";
+import type { DateRange } from "react-day-picker";
 import {
   BedDouble,
   CalendarDays,
@@ -19,7 +22,9 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { notFound, useParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useSelector } from "react-redux";
+import { toast } from "sonner";
 
 import { activityAPI } from "@/api/endpoints/activity";
 import { getListingUnavailableDates } from "@/api/endpoints/booking";
@@ -42,6 +47,8 @@ import {
   getCachedProfileIdentity,
   setCachedProfileIdentity,
 } from "@/lib/profile-identity-cache";
+import { authStorage } from "@/lib/auth-storage";
+import type { RootState } from "@/store";
 
 type RatingRecord = {
   id?: string;
@@ -134,14 +141,14 @@ const getAverageFromRatings = (ratings: RatingRecord[]) => {
   return values.reduce((sum, value) => sum + value, 0) / values.length;
 };
 
-const buildMapEmbedUrl = (listing: ListingResponse) => {
-  const hasCoordinates =
-    Number.isFinite(listing.latitude) &&
-    Number.isFinite(listing.longitude) &&
-    listing.latitude !== 0 &&
-    listing.longitude !== 0;
+const hasValidCoordinates = (listing: ListingResponse) =>
+  Number.isFinite(listing.latitude) &&
+  Number.isFinite(listing.longitude) &&
+  listing.latitude !== 0 &&
+  listing.longitude !== 0;
 
-  if (hasCoordinates) {
+const buildMapEmbedUrl = (listing: ListingResponse) => {
+  if (hasValidCoordinates(listing)) {
     return `https://www.google.com/maps?q=${listing.latitude},${listing.longitude}&z=14&output=embed`;
   }
 
@@ -149,6 +156,17 @@ const buildMapEmbedUrl = (listing: ListingResponse) => {
     `${listing.address}, ${listing.city}, ${listing.country}`,
   );
   return `https://www.google.com/maps?q=${query}&z=14&output=embed`;
+};
+
+const buildMapSearchUrl = (listing: ListingResponse) => {
+  if (hasValidCoordinates(listing)) {
+    return `https://www.google.com/maps/search/?api=1&query=${listing.latitude},${listing.longitude}`;
+  }
+
+  const query = encodeURIComponent(
+    `${listing.address}, ${listing.city}, ${listing.country}`,
+  );
+  return `https://www.google.com/maps/search/?api=1&query=${query}`;
 };
 
 const toRatingsArray = (payload: unknown): unknown[] => {
@@ -339,20 +357,29 @@ export default function RoomDetail() {
   const [listing, setListing] = useState<ListingResponse | null>(null);
   const [host, setHost] = useState<HostPreview | null>(null);
   const [unavailableDates, setUnavailableDates] = useState<Date[]>([]);
-  const [calendarMonth, setCalendarMonth] = useState(new Date());
+  const [availabilityReady, setAvailabilityReady] = useState(false);
+  const [dateRange, setDateRange] = useState<DateRange | undefined>(undefined);
+  const [calendarMonth, setCalendarMonth] = useState(() =>
+    startOfMonth(new Date()),
+  );
   const [ratings, setRatings] = useState<RatingRecord[]>([]);
   const [averageRating, setAverageRating] = useState(0);
+  const [summaryReviewCount, setSummaryReviewCount] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [isNotFound, setIsNotFound] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const availabilityThrough = endOfMonth(
+    addMonths(startOfMonth(new Date()), 11),
+  );
 
   useEffect(() => {
     let cancelled = false;
 
     const fetchRatings = async (listingId: string) => {
       try {
-        const [ratingsResponse, averageResponse] = await Promise.allSettled([
+        const [ratingsResponse, summaryResponse] = await Promise.allSettled([
           ratingAPI.getRatingsByListing(listingId),
-          ratingAPI.getAverageRating(listingId),
+          ratingAPI.getListingSummary(listingId),
         ]);
 
         if (cancelled) return;
@@ -362,15 +389,23 @@ export default function RoomDetail() {
             ? ratingsResponse.value.data
             : [];
 
-        setRatings(toRatingsArray(rawRatingsPayload).map(normalizeRating));
-        const rawAverage =
-          averageResponse.status === "fulfilled"
-            ? unwrapApiData<number>(averageResponse.value.data)
-            : 0;
+        const normalizedRatings = toRatingsArray(rawRatingsPayload).map(normalizeRating);
+        setRatings(normalizedRatings);
+        const rawSummary =
+          summaryResponse.status === "fulfilled"
+            ? unwrapApiData<{ overallRating?: number; reviewCount?: number }>(
+                summaryResponse.value.data,
+              )
+            : null;
+        const avg = rawSummary?.overallRating;
+        const count = rawSummary?.reviewCount;
         setAverageRating(
-          typeof rawAverage === "number" && Number.isFinite(rawAverage)
-            ? rawAverage
-            : 0,
+          typeof avg === "number" && Number.isFinite(avg) ? avg : 0,
+        );
+        setSummaryReviewCount(
+          typeof count === "number" && Number.isFinite(count) && count >= 0
+            ? count
+            : normalizedRatings.length,
         );
       } catch (ratingError) {
         console.error("Failed to fetch listing ratings:", ratingError);
@@ -435,40 +470,73 @@ export default function RoomDetail() {
     };
 
     const fetchAvailability = async (listingId: string) => {
+      setAvailabilityReady(false);
       try {
         const rangeStart = startOfMonth(new Date());
         const rangeEnd = endOfMonth(addMonths(rangeStart, 11));
+        const startStr = format(rangeStart, "yyyy-MM-dd");
+        const endStr = format(rangeEnd, "yyyy-MM-dd");
+        const bookingEndStr = format(addDays(rangeEnd, 1), "yyyy-MM-dd");
         const token =
-          typeof window === "undefined"
-            ? null
-            : localStorage.getItem("access_token");
-        const response = await getListingUnavailableDates(token, listingId, {
-          checkIn: format(rangeStart, "yyyy-MM-dd"),
-          checkOut: format(rangeEnd, "yyyy-MM-dd"),
-        });
+          typeof window === "undefined" ? null : authStorage.getAccessToken();
+
+        const [bookingResponse, listingAvailabilityResponse] =
+          await Promise.all([
+            getListingUnavailableDates(token, listingId, {
+              checkIn: startStr,
+              checkOut: bookingEndStr,
+            }),
+            listingAPI.getAvailability(listingId, {
+              startDate: startStr,
+              endDate: endStr,
+            }),
+          ]);
 
         if (cancelled) return;
 
-        const rows = unwrapApiData(response.data)?.unavailableDates ?? [];
-        const parsedDates = rows
-          .filter(
-            (date): date is string =>
-              typeof date === "string" && date.length > 0,
-          )
+        const bookingRows =
+          unwrapApiData(bookingResponse.data)?.unavailableDates ?? [];
+        const rawListingAvailability = unwrapApiData(
+          listingAvailabilityResponse.data,
+        );
+        const hostBlockedRows = Array.isArray(rawListingAvailability)
+          ? rawListingAvailability
+              .filter(
+                (entry) =>
+                  entry?.availabilityId != null &&
+                  entry?.isAvailable === false &&
+                  typeof entry?.date === "string" &&
+                  entry.date.length > 0,
+              )
+              .map((entry) => entry.date)
+          : [];
+
+        const mergedDateStrings = Array.from(
+          new Set([
+            ...bookingRows.filter(
+              (date): date is string =>
+                typeof date === "string" && date.length > 0,
+            ),
+            ...hostBlockedRows,
+          ]),
+        );
+
+        const parsedDates = mergedDateStrings
           .map((date) => parseISO(date))
           .filter((date) => !Number.isNaN(date.getTime()))
           .sort((left, right) => left.getTime() - right.getTime());
 
         setUnavailableDates(parsedDates);
-        if (parsedDates.length > 0) {
-          setCalendarMonth(startOfMonth(parsedDates[0]));
-        }
+        setAvailabilityReady(true);
       } catch (availabilityError) {
         console.error(
           "Failed to fetch listing availability:",
           availabilityError,
         );
-        if (!cancelled) setUnavailableDates([]);
+        if (!cancelled) {
+          setUnavailableDates([]);
+          setAvailabilityReady(false);
+        }
       }
     };
 
@@ -478,7 +546,7 @@ export default function RoomDetail() {
         const listingData = unwrapApiData(listingResponse.data);
 
         if (!listingData) {
-          notFound();
+          if (!cancelled) setIsNotFound(true);
           return;
         }
 
@@ -521,9 +589,6 @@ export default function RoomDetail() {
         if (!nextHost?.fullName && !nextHost?.avatarUrl) {
           void fetchHost(listingData.hostId);
         }
-
-        void fetchRatings(listingData.listingId);
-        void fetchAvailability(listingData.listingId);
       } catch (fetchError) {
         console.error("Failed to fetch listing:", fetchError);
         if (!cancelled) {
@@ -549,23 +614,41 @@ export default function RoomDetail() {
       }
     };
 
-    fetchData();
+    setLoading(true);
+    setListing(null);
+    setHost(null);
+    setRatings([]);
+    setAverageRating(0);
+    setSummaryReviewCount(0);
+    setUnavailableDates([]);
+    setDateRange(undefined);
+    setCalendarMonth(startOfMonth(new Date()));
+    setErrorMessage(null);
+    setIsNotFound(false);
+    void fetchData();
+    void fetchRatings(id);
+    void fetchAvailability(id);
 
     return () => {
       cancelled = true;
     };
   }, [id]);
 
+  // Record one VIEW per listing for signed-in users. On a direct link / F5 the session is restored
+  // after mount, so wait for auth status "ready" instead of checking the token only once.
+  const authStatus = useSelector((state: RootState) => state.auth.status);
+  const authToken = useSelector((state: RootState) => state.auth.token);
+  const recordedViewRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!listing?.listingId) return;
+    const listingId = listing?.listingId;
+    if (!listingId || authStatus !== "ready" || !authToken) return;
+    if (recordedViewRef.current === listingId) return;
+    recordedViewRef.current = listingId;
 
-    const token = localStorage.getItem("access_token");
-    if (!token) return;
-
-    void activityAPI.recordActivity(token, listing.listingId, {
-      eventType: "VIEW",
+    activityAPI.recordActivity(listingId, { eventType: "VIEW" }).catch(() => {
+      // tracking is best effort
     });
-  }, [listing?.listingId]);
+  }, [listing?.listingId, authStatus, authToken]);
 
   const hostDisplayName =
     listing?.host?.fullName?.trim() ?? host?.fullName?.trim() ?? "";
@@ -579,6 +662,10 @@ export default function RoomDetail() {
 
   if (loading) {
     return <LoadingScreen />;
+  }
+
+  if (isNotFound) {
+    notFound();
   }
 
   if (errorMessage || !listing) {
@@ -608,7 +695,8 @@ export default function RoomDetail() {
     host?.keycloakUserId ??
     host?.userId ??
     listing.hostId;
-  const reviewCount = ratings.length;
+  const reviewCount =
+    summaryReviewCount > 0 ? summaryReviewCount : ratings.length;
   const effectiveAverageRating =
     averageRating > 0 ? averageRating : getAverageFromRatings(ratings);
   const totalGuests = listing.maxGuests;
@@ -620,8 +708,23 @@ export default function RoomDetail() {
     Math.round((listing.numBeds || sleepCount) / sleepCount),
   );
 
+  const handleShare = async () => {
+    const url = window.location.href;
+    try {
+      if (typeof navigator !== "undefined" && navigator.share) {
+        await navigator.share({ title: listing.title, url });
+        return;
+      }
+      await navigator.clipboard.writeText(url);
+      toast.success("Link copied to clipboard");
+    } catch (err) {
+      if ((err as { name?: string })?.name === "AbortError") return;
+      toast.error("Could not copy link");
+    }
+  };
+
   return (
-    <main className="min-h-screen bg-white">
+    <div className="min-h-screen bg-white">
       <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-10">
         <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-4 border-b border-[#ebebeb] pb-5">
@@ -647,6 +750,7 @@ export default function RoomDetail() {
               <div className="flex items-center gap-3">
                 <button
                   type="button"
+                  onClick={() => void handleShare()}
                   className="inline-flex items-center gap-2 rounded-full border border-[#dddddd] bg-white px-4 py-2 text-sm font-medium text-[#222222] transition hover:border-[#222222]"
                 >
                   <Share className="h-4 w-4" />
@@ -766,7 +870,10 @@ export default function RoomDetail() {
               ) : null}
 
               <section className="border-b border-[#ebebeb] pb-8">
-                <ListingInfo data={listing} hostName={hostDisplayName || null} />
+                <ListingInfo
+                  data={listing}
+                  hostName={hostDisplayName || null}
+                />
               </section>
 
               <section className="border-b border-[#ebebeb] pb-8">
@@ -845,10 +952,22 @@ export default function RoomDetail() {
                 <div className="mt-5 overflow-hidden rounded-[20px] border border-[#ebebeb] bg-white p-3">
                   <Calendar
                     mode="range"
+                    excludeDisabled
+                    selected={dateRange}
+                    onSelect={setDateRange}
                     month={calendarMonth}
                     onMonthChange={setCalendarMonth}
                     numberOfMonths={2}
-                    disabled={unavailableDates}
+                    endMonth={availabilityThrough}
+                    disabled={
+                      availabilityReady
+                        ? [
+                            { before: startOfDay(new Date()) },
+                            { after: availabilityThrough },
+                            unavailableDates,
+                          ]
+                        : true
+                    }
                   />
                 </div>
               </section>
@@ -904,7 +1023,7 @@ export default function RoomDetail() {
                     </div>
 
                     <a
-                      href={`https://www.google.com/maps/search/?api=1&query=${listing.latitude},${listing.longitude}`}
+                      href={buildMapSearchUrl(listing)}
                       target="_blank"
                       rel="noreferrer"
                       className="mt-5 inline-flex w-full items-center justify-center rounded-full bg-[#ff385c] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#e61e4d]"
@@ -919,6 +1038,7 @@ export default function RoomDetail() {
                 <ListingRatingPanel
                   averageRating={averageRating}
                   ratings={ratings}
+                  totalReviewCount={reviewCount}
                 />
               </section>
             </div>
@@ -927,23 +1047,27 @@ export default function RoomDetail() {
               <BookingCard
                 roomId={listing.listingId}
                 maxGuests={listing.maxGuests}
-                petsAllowed={true}
+                petsAllowed={Boolean(listing.houseRules?.petsAllowed)}
                 unavailableDates={unavailableDates}
+                availabilityReady={availabilityReady}
+                availabilityThrough={availabilityThrough}
+                dateRange={dateRange}
+                onDateRangeChange={setDateRange}
                 pricing={
                   listing.pricing ?? {
                     basePrice: 0,
-                    currency: "USD",
+                    currency: "VND",
                     cleaningFee: 0,
-                    serviceFeePercentage: 0,
+                    serviceFeePercentage: 15,
                   }
                 }
-                rating={averageRating}
-                reviewCount={ratings.length}
+                rating={effectiveAverageRating}
+                reviewCount={reviewCount}
               />
             </div>
           </div>
         </div>
       </div>
-    </main>
+    </div>
   );
 }

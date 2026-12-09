@@ -19,12 +19,12 @@ public enum PayoutStatus {
     SCHEDULED,
 
     /**
-     * Scheduler dang xu ly payout va chuan bi goi Stripe Transfer.
+     * Scheduler dang xu ly payout.
      */
     PROCESSING,
 
     /**
-     * Stripe Transfer da tao thanh cong, tien da chuyen sang connected account cua host.
+     * Payout da hoan tat.
      */
     COMPLETED,
 
@@ -46,5 +46,9 @@ public enum PayoutStatus {
     /**
      * Payout da completed nhung sau do bi reverse do refund/hoan tien.
      */
-    REVERSED
+    REVERSED,
+    READY_FOR_SETTLEMENT,
+    SETTLED_EXTERNALLY,
+    ON_HOLD,
+    ADJUSTMENT_REQUIRED
 }

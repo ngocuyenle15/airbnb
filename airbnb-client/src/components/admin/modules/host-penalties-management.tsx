@@ -97,7 +97,11 @@ export function HostPenaltiesManagementModule() {
     setSubmitting(true);
     setActionMessage(null);
     try {
-      await waiveAdminHostPenalty(token, selectedPenalty.penaltyId, reason.trim());
+      await waiveAdminHostPenalty(
+        token,
+        selectedPenalty.penaltyId,
+        reason.trim(),
+      );
       setActionMessage("Host penalty waived.");
       setItems((current) =>
         current.map((item) =>
@@ -176,6 +180,7 @@ export function HostPenaltiesManagementModule() {
                       <TableHead>Penalty</TableHead>
                       <TableHead>Status</TableHead>
                       <TableHead>Points</TableHead>
+                      <TableHead>Thresholds</TableHead>
                       <TableHead>Reason</TableHead>
                       <TableHead>Created</TableHead>
                       <TableHead className="text-right">Action</TableHead>
@@ -205,6 +210,29 @@ export function HostPenaltiesManagementModule() {
                           </TextStatusPill>
                         </TableCell>
                         <TableCell>{item.points}</TableCell>
+                        <TableCell>
+                          <div className="flex flex-wrap gap-1.5">
+                            {item.hostAdminReviewTriggered ? (
+                              <TextStatusPill tone="danger">
+                                Admin review required
+                              </TextStatusPill>
+                            ) : null}
+                            {item.listingSuspensionTriggered ? (
+                              <TextStatusPill tone="warning">
+                                Suspended
+                                {item.listingSuspendedUntil
+                                  ? ` until ${formatAdminDate(item.listingSuspendedUntil)}`
+                                  : ""}
+                              </TextStatusPill>
+                            ) : null}
+                            {!item.hostAdminReviewTriggered &&
+                            !item.listingSuspensionTriggered ? (
+                              <span className="text-xs text-[#6a6a6a]">
+                                Below threshold
+                              </span>
+                            ) : null}
+                          </div>
+                        </TableCell>
                         <TableCell>{item.reasonCode ?? "Not set"}</TableCell>
                         <TableCell>{formatAdminDate(item.createdAt)}</TableCell>
                         <TableCell className="text-right">

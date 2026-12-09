@@ -1,0 +1,6 @@
+# Biome (format:check) requires LF. Without this, Windows checkouts with core.autocrlf=true
+# turn every file into CRLF and the formatter check fails on every file.
+* text=auto eol=lf
+*.png binary
+*.ico binary
+*.jpg binary

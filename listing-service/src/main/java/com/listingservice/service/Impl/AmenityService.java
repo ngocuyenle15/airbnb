@@ -94,8 +94,13 @@ public class AmenityService implements IAmenityService {
     @Override
     public List<AmenityResponse> getAmenitiesByCategory(String category) {
         log.info("Getting amenities by category: {}", category);
-        
-        AmenityCategory amenityCategory = AmenityCategory.valueOf(category.toUpperCase());
+
+        AmenityCategory amenityCategory;
+        try {
+            amenityCategory = AmenityCategory.valueOf(category.toUpperCase());
+        } catch (IllegalArgumentException | NullPointerException exception) {
+            throw new AppException(ErrorCode.INVALID_AMENITY_CATEGORY);
+        }
         
         return amenityRepository.findByCategory(amenityCategory).stream()
                 .map(amenityMapper::toResponse)

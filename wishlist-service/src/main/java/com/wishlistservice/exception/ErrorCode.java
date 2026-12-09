@@ -8,19 +8,24 @@ import org.springframework.http.HttpStatusCode;
 public enum ErrorCode {
     UNCATEGORIZED_EXCEPTION(9999, "Uncategorized error", HttpStatus.INTERNAL_SERVER_ERROR),
     INVALID_KEY(1001, "Invalid message key", HttpStatus.BAD_REQUEST),
+    INVALID_REQUEST(1002, "Invalid request", HttpStatus.BAD_REQUEST),
 
     CATEGORY_NOT_FOUND(2701, "Wishlist collection not found", HttpStatus.NOT_FOUND),
     ITEM_NOT_FOUND(2702, "Wishlist item not found", HttpStatus.NOT_FOUND),
     DUPLICATE_COLLECTION_NAME(2703, "Wishlist collection name already exists", HttpStatus.BAD_REQUEST),
     ITEM_ALREADY_EXISTS_IN_COLLECTION(2704, "Item already exists in this collection", HttpStatus.BAD_REQUEST),
     UNAUTHORIZED_WISHLIST_ACCESS(2705, "You do not have permission to access this wishlist resource", HttpStatus.FORBIDDEN),
+    LISTING_NOT_AVAILABLE(2707, "Listing is not available to save", HttpStatus.NOT_FOUND),
+    COLLECTION_LIMIT_REACHED(2708, "A user can have at most 50 wishlist collections", HttpStatus.CONFLICT),
+    COLLECTION_ITEM_LIMIT_REACHED(2709, "A wishlist collection can contain at most 200 items", HttpStatus.CONFLICT),
 
     CATEGORY_NAME_REQUIRED(2710, "Collection name is required", HttpStatus.BAD_REQUEST),
     CATEGORY_NAME_TOO_LONG(2711, "Collection name is too long", HttpStatus.BAD_REQUEST),
     DESCRIPTION_TOO_LONG(2712, "Description is too long", HttpStatus.BAD_REQUEST),
     LISTING_ID_REQUIRED(2713, "Listing ID is required", HttpStatus.BAD_REQUEST),
     NOTE_TOO_LONG(2714, "Note is too long", HttpStatus.BAD_REQUEST),
-    CATEGORY_ID_REQUIRED(2715, "Target category ID is required", HttpStatus.BAD_REQUEST);
+    CATEGORY_ID_REQUIRED(2715, "Target category ID is required", HttpStatus.BAD_REQUEST),
+    LISTING_SERVICE_UNAVAILABLE(2716, "Listing service is temporarily unavailable", HttpStatus.SERVICE_UNAVAILABLE);
 
     ErrorCode(int code, String message, HttpStatusCode statusCode) {
         this.code = code;

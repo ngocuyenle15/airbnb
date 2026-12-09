@@ -1,7 +1,6 @@
 package com.userservice.repository;
 
 import com.userservice.dto.identity.*;
-import feign.QueryMap;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -14,21 +13,30 @@ import java.util.List;
 public interface IdentityClient {
     @PostMapping(value = "/realms/airbnb/protocol/openid-connect/token",
             consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
-    ClientTokenExchangeResponse exchangeClientToken(@QueryMap ClientTokenExchangeParam param);
+    ClientTokenExchangeResponse exchangeClientToken(@RequestBody MultiValueMap<String, String> form);
 
     @PostMapping(value = "/realms/airbnb/protocol/openid-connect/token",
             consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
-    TokenExchangeResponse exchangeToken(@QueryMap TokenExchangeParam param);
+    TokenExchangeResponse exchangeToken(@RequestBody MultiValueMap<String, String> form);
 
     @PostMapping(value = "/realms/airbnb/protocol/openid-connect/token",
             consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
     TokenExchangeResponse refreshToken(@RequestBody MultiValueMap<String, String> formData);
+
+    @PostMapping(value = "/realms/airbnb/protocol/openid-connect/logout",
+            consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
+    void logout(@RequestBody MultiValueMap<String, String> formData);
 
     @PostMapping(value = "/admin/realms/airbnb/users",
             consumes = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<?> createUser(
             @RequestHeader("authorization") String token,
             @RequestBody UserCreationParam param);
+
+    @DeleteMapping("/admin/realms/airbnb/users/{userId}")
+    void deleteUser(
+            @RequestHeader("Authorization") String token,
+            @PathVariable("userId") String userId);
 
     @GetMapping(
             "/admin/realms/airbnb/roles/{roleName}"
@@ -93,5 +101,11 @@ public interface IdentityClient {
             @RequestParam("first") int first,
 
             @RequestParam("max") int max
+    );
+
+    @PostMapping("/admin/realms/airbnb/users/{userId}/logout")
+    void logoutUserSessions(
+            @RequestHeader("Authorization") String token,
+            @PathVariable("userId") String userId
     );
 }

@@ -12,15 +12,17 @@ import type { ListingResponse } from "./listing";
 
 const prefix = process.env.NEXT_PUBLIC_PREFIX as string;
 
-export type RefundStatus = "PENDING" | "PROCESSING" | "COMPLETED" | "FAILED";
+export type RefundStatus =
+  | "PENDING"
+  | "PROCESSING"
+  | "COMPLETED"
+  | "SENT"
+  | "FAILED";
 export type RefundBusinessCause =
-  | "GUEST_CANCELLATION"
-  | "HOST_CANCELLATION"
   | "CANCELLATION_QUOTE"
   | "ADMIN_FORCE_CANCELLATION"
   | "COMPLAINT_DECISION";
 export type HostPenaltyStatus = "ACTIVE" | "WAIVED";
-export type AuditEventSeverity = "INFO" | "WARNING" | "CRITICAL";
 
 export interface AdminReservationSummary {
   bookingId: string;
@@ -128,6 +130,8 @@ export interface AdminRefundRecord {
   businessCause: RefundBusinessCause;
   paymentStatus?: PaymentLifecycleStatus | null;
   providerRefundId?: string | null;
+  failureReason?: string | null;
+  refundDetails?: string | null;
   createdAt: string;
   updatedAt?: string | null;
 }
@@ -140,21 +144,12 @@ export interface HostPenaltyRecord {
   reasonCode?: string | null;
   points: number;
   status: HostPenaltyStatus;
+  listingSuspensionTriggered?: boolean | null;
+  hostAdminReviewTriggered?: boolean | null;
+  listingSuspendedUntil?: string | null;
   createdAt: string;
   waivedAt?: string | null;
   waiverReason?: string | null;
-}
-
-export interface AuditEventRecord {
-  eventId: string;
-  eventType: string;
-  actorId?: string | null;
-  actorRole?: "ADMIN" | "HOST" | "GUEST" | "SYSTEM" | string | null;
-  entityType?: string | null;
-  entityId?: string | null;
-  severity: AuditEventSeverity;
-  message: string;
-  occurredAt: string;
 }
 
 export interface AdminListingStatusRequest {
@@ -175,13 +170,6 @@ export interface AdminUserRecord {
   enabled?: boolean | null;
   roles?: string[];
   hostVerificationStatus?: string | null;
-  stripeAccountStatus?:
-    | "NONE"
-    | "PENDING"
-    | "ACTIVE"
-    | "RESTRICTED"
-    | string
-    | null;
   createdAt?: string | null;
   updatedAt?: string | null;
 }
@@ -276,6 +264,26 @@ export interface AdminTransactionRecord {
   createdAt?: string | null;
 }
 
+export interface AdminHostPayable {
+  id: string;
+  bookingId: string;
+  paymentId: string;
+  hostId: string;
+  payoutAccountId?: string | null;
+  status: string;
+  hostAmount: number;
+  platformFee: number;
+  currency: string;
+  eligibleAt?: string | null;
+  settledAt?: string | null;
+  bankTransactionReference?: string | null;
+  bankCode?: string | null;
+  bankName?: string | null;
+  accountNumber?: string | null;
+  accountNumberMasked?: string | null;
+  accountHolderName?: string | null;
+}
+
 export interface AdminPaymentOverview {
   summary: AdminPaymentOverviewSummary;
   paymentFlow: AdminPaymentFlowPoint[];
@@ -324,7 +332,7 @@ export async function getAdminReservationDetail(
 ): Promise<ApiResponse<AdminReservationDetail>> {
   return unwrap(
     await apiClient.get(
-      `${prefix}/bookings/admin/reservations/${bookingId}`,
+      `${prefix}/bookings/admin/reservations/${encodeURIComponent(bookingId)}`,
       authConfig(token),
     ),
   );
@@ -341,7 +349,7 @@ export async function forceCancelAdminBooking(
 ): Promise<ApiResponse<unknown>> {
   return unwrap(
     await apiClient.post(
-      `${prefix}/bookings/admin/bookings/${bookingId}/force-cancel`,
+      `${prefix}/bookings/admin/bookings/${encodeURIComponent(bookingId)}/force-cancel`,
       data,
       authConfig(token),
     ),
@@ -353,6 +361,33 @@ export async function listAdminRefunds(
 ): Promise<ApiResponse<AdminRefundRecord[]>> {
   return unwrap(
     await apiClient.get(`${prefix}/payments/admin/refunds`, authConfig(token)),
+  );
+}
+
+export async function retryAdminRefund(
+  token: string | null,
+  refundId: string,
+): Promise<ApiResponse<unknown>> {
+  return unwrap(
+    await apiClient.post(
+      `${prefix}/payments/admin/refunds/${encodeURIComponent(refundId)}/retry`,
+      {},
+      authConfig(token),
+    ),
+  );
+}
+
+export async function markAdminRefundCompleted(
+  token: string | null,
+  refundId: string,
+  data: { externalReference: string; note?: string },
+): Promise<ApiResponse<unknown>> {
+  return unwrap(
+    await apiClient.post(
+      `${prefix}/payments/admin/refunds/${encodeURIComponent(refundId)}/mark-completed`,
+      data,
+      authConfig(token),
+    ),
   );
 }
 
@@ -375,14 +410,55 @@ export async function listAdminTransactions(
   );
 }
 
+export async function listAdminHostPayables(
+  token: string | null,
+): Promise<ApiResponse<AdminHostPayable[]>> {
+  return unwrap(
+    await apiClient.get(
+      `${prefix}/payments/admin/host-payables`,
+      authConfig(token),
+    ),
+  );
+}
+
+export async function markAdminHostPayableSettled(
+  token: string | null,
+  payoutId: string,
+  data: { bankTransactionReference: string; note?: string },
+): Promise<ApiResponse<AdminHostPayable>> {
+  return unwrap(
+    await apiClient.post(
+      `${prefix}/payments/admin/host-payables/${encodeURIComponent(payoutId)}/mark-settled`,
+      data,
+      authConfig(token),
+    ),
+  );
+}
+
+export async function resolveAdminHostPayableAdjustment(
+  token: string | null,
+  payoutId: string,
+  data: { note: string },
+): Promise<ApiResponse<AdminHostPayable>> {
+  return unwrap(
+    await apiClient.post(
+      `${prefix}/payments/admin/host-payables/${encodeURIComponent(payoutId)}/resolve-adjustment`,
+      data,
+      authConfig(token),
+    ),
+  );
+}
+
 export async function listAdminComplaints(
   token: string | null,
   status?: ComplaintStatus,
-): Promise<ApiResponse<ComplaintResponse[]>> {
+  page = 0,
+  size = 25,
+): Promise<ApiResponse<PageResponse<ComplaintResponse>>> {
   return unwrap(
     await apiClient.get(`${prefix}/bookings/admin/complaints`, {
       ...authConfig(token),
-      params: status ? { status } : undefined,
+      params: { ...(status ? { status } : {}), page, size },
     }),
   );
 }
@@ -398,7 +474,7 @@ export async function decideAdminComplaint(
 ): Promise<ApiResponse<ComplaintResponse>> {
   return unwrap(
     await apiClient.post(
-      `${prefix}/bookings/admin/complaints/${complaintId}/decision`,
+      `${prefix}/bookings/admin/complaints/${encodeURIComponent(complaintId)}/decision`,
       data,
       authConfig(token),
     ),
@@ -423,7 +499,7 @@ export async function waiveAdminHostPenalty(
 ): Promise<ApiResponse<unknown>> {
   return unwrap(
     await apiClient.post(
-      `${prefix}/bookings/admin/host-penalties/${penaltyId}/waive`,
+      `${prefix}/bookings/admin/host-penalties/${encodeURIComponent(penaltyId)}/waive`,
       { reason },
       authConfig(token),
     ),
@@ -501,7 +577,7 @@ export async function blockAdminUser(
 ): Promise<ApiResponse<void>> {
   return unwrap(
     await apiClient.put(
-      `${prefix}/users/admin/users/${keycloakUserId}/block`,
+      `${prefix}/users/admin/users/${encodeURIComponent(keycloakUserId)}/block`,
       undefined,
       authConfig(token),
     ),
@@ -514,7 +590,7 @@ export async function unblockAdminUser(
 ): Promise<ApiResponse<void>> {
   return unwrap(
     await apiClient.put(
-      `${prefix}/users/admin/users/${keycloakUserId}/unblock`,
+      `${prefix}/users/admin/users/${encodeURIComponent(keycloakUserId)}/unblock`,
       undefined,
       authConfig(token),
     ),
@@ -528,7 +604,7 @@ export async function suspendAdminListing(
 ): Promise<ApiResponse<void>> {
   return unwrap(
     await apiClient.post(
-      `${prefix}/bookings/admin/listings/${listingId}/suspend`,
+      `${prefix}/bookings/admin/listings/${encodeURIComponent(listingId)}/suspend`,
       data,
       authConfig(token),
     ),
@@ -542,18 +618,64 @@ export async function unsuspendAdminListing(
 ): Promise<ApiResponse<void>> {
   return unwrap(
     await apiClient.post(
-      `${prefix}/bookings/admin/listings/${listingId}/unsuspend`,
+      `${prefix}/bookings/admin/listings/${encodeURIComponent(listingId)}/unsuspend`,
       { reason },
       authConfig(token),
     ),
   );
 }
 
-export async function listAdminAuditEvents(
+export type HostPayoutAccountStatus =
+  | "PENDING_VERIFICATION"
+  | "VERIFIED"
+  | "REJECTED"
+  | "INACTIVE";
+
+export interface AdminHostPayoutAccount {
+  id: string;
+  hostId: string;
+  bankCode: string;
+  bankName: string;
+  accountNumberMasked: string;
+  accountHolderName: string;
+  isDefault: boolean;
+  status: HostPayoutAccountStatus;
+}
+
+export async function listAdminHostPayoutAccounts(
   token: string | null,
-): Promise<ApiResponse<AuditEventRecord[]>> {
-  // TODO backend: implement GET /activity/admin/events or /bookings/admin/events for admin audit trail.
+  status: HostPayoutAccountStatus = "PENDING_VERIFICATION",
+): Promise<ApiResponse<AdminHostPayoutAccount[]>> {
   return unwrap(
-    await apiClient.get(`${prefix}/activity/admin/events`, authConfig(token)),
+    await apiClient.get(`${prefix}/users/host-payout-accounts/admin`, {
+      ...authConfig(token),
+      params: { status },
+    }),
+  );
+}
+
+export async function verifyAdminHostPayoutAccount(
+  token: string | null,
+  accountId: string,
+): Promise<ApiResponse<AdminHostPayoutAccount>> {
+  return unwrap(
+    await apiClient.put(
+      `${prefix}/users/host-payout-accounts/admin/${encodeURIComponent(accountId)}/verify`,
+      {},
+      authConfig(token),
+    ),
+  );
+}
+
+export async function rejectAdminHostPayoutAccount(
+  token: string | null,
+  accountId: string,
+): Promise<ApiResponse<AdminHostPayoutAccount>> {
+  return unwrap(
+    await apiClient.put(
+      `${prefix}/users/host-payout-accounts/admin/${encodeURIComponent(accountId)}/reject`,
+      {},
+      authConfig(token),
+    ),
   );
 }

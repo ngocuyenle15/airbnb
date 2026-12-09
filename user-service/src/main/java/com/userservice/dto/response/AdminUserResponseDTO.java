@@ -1,7 +1,5 @@
 package com.userservice.dto.response;
 
-import com.userservice.entity.StripeAccountStatus;
-
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -19,7 +17,6 @@ public record AdminUserResponseDTO(
     Boolean enabled,
     List<String> roles,
     String hostVerificationStatus,
-    StripeAccountStatus stripeAccountStatus,
     LocalDateTime createdAt,
     LocalDateTime updatedAt
 ) {

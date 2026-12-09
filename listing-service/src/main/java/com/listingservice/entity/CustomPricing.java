@@ -34,10 +34,17 @@ public class CustomPricing {
     @Column(nullable = false)
     LocalDate date;
     
-    @Column(nullable = false, precision = 10, scale = 2)
+    @Column(nullable = false, precision = 14, scale = 2)
     BigDecimal price;
     
     @Column(name = "created_at", nullable = false, updatable = false)
     @Builder.Default
     LocalDateTime createdAt = LocalDateTime.now();
+
+    @PrePersist
+    protected void onCreate() {
+        if (this.createdAt == null) {
+            this.createdAt = LocalDateTime.now();
+        }
+    }
 }

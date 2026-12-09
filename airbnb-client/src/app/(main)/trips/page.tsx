@@ -34,28 +34,49 @@ export default function TripsPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const token = useSelector((state: RootState) => state.auth.token);
+  const authStatus = useSelector((state: RootState) => state.auth.status);
 
   useEffect(() => {
+    if (authStatus !== "ready") return;
+    // getMyBookings takes no AbortSignal, so ignore responses from a superseded tab/token.
+    let cancelled = false;
+
     async function fetchBookings() {
       try {
         setLoading(true);
         setErrorMessage(null);
 
-        if (!token) return;
+        if (!token) {
+          if (!cancelled) {
+            setTrips([]);
+            setLoading(false);
+          }
+          return;
+        }
 
         const response = await getMyBookings(token, activeTab);
 
-        setTrips(response.data);
+        if (!cancelled) setTrips(response.data);
       } catch (error) {
+        if (cancelled) return;
         console.error("Failed to fetch bookings", error);
-        setErrorMessage(extractApiErrorMessage(error, "Could not load your trips. Please try again."));
+        setErrorMessage(
+          extractApiErrorMessage(
+            error,
+            "Could not load your trips. Please try again.",
+          ),
+        );
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     }
 
     fetchBookings();
-  }, [activeTab, token]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, authStatus, token]);
 
   const counts = useMemo(() => {
     return {
@@ -69,7 +90,7 @@ export default function TripsPage() {
 
   return (
     <div className="min-h-screen bg-white">
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-10">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10">
         {/* Hero */}
         <div className="mb-10 animate-fade-in-up">
           <h1 className="text-4xl sm:text-5xl font-display text-slate-900 mb-2">
@@ -138,7 +159,7 @@ export default function TripsPage() {
             ))}
           </div>
         )}
-      </main>
+      </div>
     </div>
   );
 }

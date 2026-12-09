@@ -1,7 +1,7 @@
 "use client";
 
 import { LocateFixed, MapPin, Search } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import GuestSelector, {
   type GuestCounts,
@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 
 interface SearchBarProps {
   className?: string;
+  onSearch?: () => void;
 }
 
 type Destination = {
@@ -234,7 +235,10 @@ function getMonthCells(monthDate: Date) {
   const daysInMonth = new Date(year, month + 1, 0).getDate();
 
   return [
-    ...Array.from({ length: mondayOffset }, () => null),
+    ...Array.from({ length: mondayOffset }, (_, offset) => ({
+      day: null,
+      key: `${year}-${month}-leading-${offset}`,
+    })),
     ...Array.from({ length: daysInMonth }, (_, index) => {
       const date = new Date(year, month, index + 1);
       return {
@@ -290,14 +294,15 @@ function formatGuestLabel(guests: GuestCounts) {
   return parts.length > 0 ? parts.join(", ") : "Add guests";
 }
 
-export default function SearchBar({ className }: SearchBarProps) {
+export default function SearchBar({ className, onSearch }: SearchBarProps) {
   const [activeTab, setActiveTab] = useState<"where" | "when" | "who" | null>(
     null,
   );
   const [where, setWhere] = useState("");
-  const [calendarMonth, setCalendarMonth] = useState(
-    new Date(new Date().getFullYear(), new Date().getMonth(), 1),
-  );
+  const [calendarMonth, setCalendarMonth] = useState<Date>(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1);
+  });
   const [checkIn, setCheckIn] = useState("");
   const [checkOut, setCheckOut] = useState("");
   const [locationKeyword, setLocationKeyword] = useState("");
@@ -313,7 +318,51 @@ export default function SearchBar({ className }: SearchBarProps) {
   const [locationError, setLocationError] = useState("");
   const [showMoreDestinations, setShowMoreDestinations] = useState(false);
   const searchRef = useRef<HTMLDivElement>(null);
+  const pathname = usePathname();
   const router = useRouter();
+
+  // Sync active URL query params when on /search so expanding the search bar preserves active filters
+  useEffect(() => {
+    if (pathname !== "/search") return;
+
+    const syncFromLocation = () => {
+      const params = new URLSearchParams(window.location.search);
+      const q = params.get("q")?.trim() ?? "";
+      const lat = params.get("latitude");
+      const lng = params.get("longitude");
+      const locKeyword = params.get("locationKeyword")?.trim() ?? "";
+      const nextCheckIn = params.get("checkIn")?.trim() ?? "";
+      const nextCheckOut = params.get("checkOut")?.trim() ?? "";
+
+      const parseCount = (raw: string | null, fallback: number) => {
+        if (!raw) return fallback;
+        const n = Math.floor(Number(raw));
+        return Number.isFinite(n) && n >= 0 ? n : fallback;
+      };
+
+      const children = parseCount(params.get("children"), 0);
+      const infants = parseCount(params.get("infants"), 0);
+      const pets = parseCount(params.get("pets"), 0);
+      const guestsParam = parseCount(params.get("guests"), 0);
+      const adultsParam = parseCount(params.get("adults"), 0);
+      const adults =
+        adultsParam > 0
+          ? adultsParam
+          : guestsParam > 0
+            ? Math.max(1, guestsParam - children)
+            : 1;
+
+      setWhere(q || (lat && lng ? "Nearby" : ""));
+      setLocationKeyword(locKeyword);
+      setCheckIn(nextCheckIn);
+      setCheckOut(nextCheckOut);
+      setGuests({ adults, children, infants, pets });
+    };
+
+    syncFromLocation();
+    window.addEventListener("popstate", syncFromLocation);
+    return () => window.removeEventListener("popstate", syncFromLocation);
+  }, [pathname]);
 
   // Click outside logic
   useEffect(() => {
@@ -373,6 +422,8 @@ export default function SearchBar({ className }: SearchBarProps) {
       query.set("checkOut", checkOut);
     }
 
+    setActiveTab(null);
+    onSearch?.();
     router.push(`/search${query.toString() ? `?${query.toString()}` : ""}`);
   };
 
@@ -442,6 +493,8 @@ export default function SearchBar({ className }: SearchBarProps) {
         setWhere("Nearby");
         setLocationKeyword("Vị trí hiện tại, Việt Nam");
         setLocationStatus("idle");
+        setActiveTab(null);
+        onSearch?.();
         router.push(`/search?${query.toString()}`);
       },
       () => {
@@ -464,8 +517,8 @@ export default function SearchBar({ className }: SearchBarProps) {
 
   return (
     // className prop overrides the default mt-10 (e.g. pass "mt-0" from Header)
-    <div className={cn("w-full flex justify-center mt-10", className)}>
-      <div ref={searchRef} className="relative w-[850px]">
+    <div className={cn("w-full max-w-full flex justify-center mt-10 px-2 sm:px-0", className)}>
+      <div ref={searchRef} className="relative w-full max-w-[850px]">
         {/* THANH SEARCH CHÍNH */}
         <div
           className={cn(
@@ -485,7 +538,6 @@ export default function SearchBar({ className }: SearchBarProps) {
 
           {/* Tab: WHERE */}
           <div
-            onClick={() => setActiveTab("where")}
             className={cn(
               "relative flex-[1.2] px-8 flex flex-col justify-center cursor-pointer z-20 h-full rounded-full transition-colors duration-200",
               !activeTab && "hover:bg-gray-100",
@@ -494,8 +546,10 @@ export default function SearchBar({ className }: SearchBarProps) {
           >
             <p className="text-[10px] font-bold text-black uppercase">Where</p>
             <input
+              aria-label="Destination"
               placeholder="Search destinations"
               value={where}
+              onFocus={() => setActiveTab("where")}
               onChange={(event) => {
                 setWhere(event.target.value);
                 setLocationKeyword("");
@@ -508,8 +562,10 @@ export default function SearchBar({ className }: SearchBarProps) {
           </div>
 
           {/* Tab: WHEN */}
-          <div
+          <button
+            type="button"
             onClick={() => setActiveTab("when")}
+            aria-label="Choose dates"
             className={cn(
               "relative flex-1 px-8 flex flex-col justify-center cursor-pointer z-20 h-full rounded-full transition-colors duration-200",
               !activeTab && "hover:bg-gray-100",
@@ -524,23 +580,31 @@ export default function SearchBar({ className }: SearchBarProps) {
                 ? formatDateRange(checkIn, checkOut)
                 : "Add dates"}
             </p>
-          </div>
+          </button>
 
           {/* Tab: WHO */}
           <div
-            onClick={() => setActiveTab("who")}
             className={cn(
-              "relative flex-[1.5] pl-8 pr-2 flex items-center justify-between cursor-pointer z-20 h-full rounded-full transition-colors duration-200",
+              "relative flex-[1.5] pl-8 pr-2 flex items-center justify-between z-20 h-full rounded-full transition-colors duration-200",
               !activeTab && "hover:bg-gray-100",
               activeTab === "who" ? "text-black" : "text-gray-500",
               !activeTab &&
                 "before:absolute before:left-0 before:h-8 before:w-[1px] before:bg-gray-200",
             )}
           >
-            <div className="flex flex-col pl-5">
-              <p className="text-[10px] font-bold text-black uppercase">Who</p>
-              <p className="text-sm">{formatGuestLabel(guests)}</p>
-            </div>
+            <button
+              type="button"
+              aria-label="Choose guests"
+              onClick={() => setActiveTab("who")}
+              className="flex h-full min-w-0 flex-1 cursor-pointer flex-col justify-center pl-5 text-left"
+            >
+              <span className="text-[10px] font-bold text-black uppercase">
+                Who
+              </span>
+              <span className="truncate text-sm">
+                {formatGuestLabel(guests)}
+              </span>
+            </button>
 
             <Button
               type="button"
@@ -564,7 +628,7 @@ export default function SearchBar({ className }: SearchBarProps) {
         {/* PANELS (Dropdowns) — absolute positioned, never clipped */}
         <div className="absolute top-[80px] left-0 right-0 z-30">
           {activeTab === "where" && (
-            <div className="absolute left-0 max-h-[min(78vh,720px)] w-[460px] overflow-y-auto bg-white rounded-3xl shadow-2xl border p-8 animate-in fade-in slide-in-from-top-2 duration-300">
+            <div className="absolute left-0 max-h-[min(78vh,720px)] w-[460px] max-w-[calc(100vw-2rem)] overflow-y-auto bg-white rounded-3xl shadow-2xl border p-8 animate-in fade-in slide-in-from-top-2 duration-300">
               <p className="font-bold mb-4">Search by region</p>
               <button
                 type="button"
@@ -644,7 +708,7 @@ export default function SearchBar({ className }: SearchBarProps) {
           )}
 
           {activeTab === "when" && (
-            <div className="absolute left-1/2 -translate-x-1/2 w-[820px] bg-white rounded-3xl shadow-2xl border p-8 animate-in fade-in slide-in-from-top-2 duration-300">
+            <div className="absolute left-1/2 -translate-x-1/2 w-[820px] max-w-[calc(100vw-2rem)] overflow-x-auto bg-white rounded-3xl shadow-2xl border p-8 animate-in fade-in slide-in-from-top-2 duration-300">
               <div className="mb-6 flex items-center justify-between">
                 <button
                   type="button"
@@ -688,11 +752,9 @@ export default function SearchBar({ className }: SearchBarProps) {
                       ))}
                     </div>
                     <div className="grid grid-cols-7 gap-y-1 text-center text-sm">
-                      {getMonthCells(month).map((cell, index) => {
-                        if (!cell) {
-                          return (
-                            <span key={`empty-${index}`} className="h-10" />
-                          );
+                      {getMonthCells(month).map((cell) => {
+                        if (cell.day === null) {
+                          return <span key={cell.key} className="h-10" />;
                         }
 
                         const isPast = cell.key < toDateKey(new Date());
@@ -754,7 +816,7 @@ export default function SearchBar({ className }: SearchBarProps) {
           )}
 
           {activeTab === "who" && (
-            <div className="absolute right-0 w-[430px] bg-white rounded-3xl shadow-2xl border px-8 py-6 animate-in fade-in slide-in-from-top-2 duration-300">
+            <div className="absolute right-0 w-[430px] max-w-[calc(100vw-2rem)] bg-white rounded-3xl shadow-2xl border px-8 py-6 animate-in fade-in slide-in-from-top-2 duration-300">
               <GuestSelector
                 value={guests}
                 onChange={setGuests}

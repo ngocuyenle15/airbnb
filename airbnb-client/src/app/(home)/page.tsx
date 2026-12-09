@@ -3,7 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
-import { HomeSectionResponse, listingAPI, unwrapApiData } from "@/api/endpoints/listing";
+import {
+  type HomeSectionResponse,
+  listingAPI,
+  unwrapApiData,
+} from "@/api/endpoints/listing";
 import ListingCard from "@/components/cards/ListingCard";
 import { useWishlistStore } from "@/hooks/useWishlistStore";
 import useLoginModal from "@/hooks/userLoginModal";
@@ -21,7 +25,9 @@ function SectionViewAllCard({ href }: { href: string }) {
           <div className="flex size-11 items-center justify-center rounded-full bg-neutral-900 text-white transition group-hover:bg-neutral-800">
             <ChevronRight size={18} className="translate-x-px" />
           </div>
-          <span className="text-sm font-semibold text-neutral-900">View All</span>
+          <span className="text-sm font-semibold text-neutral-900">
+            View All
+          </span>
         </div>
       </div>
     </Link>
@@ -33,92 +39,83 @@ export default function Home() {
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
   const scrollRefs = useRef<Record<string, HTMLDivElement | null>>({});
-  const personalizedHomeLoadedRef = useRef(false);
   const loginModal = useLoginModal();
   const isAuthenticated = useSelector(selectIsAuthenticated);
+  const authStatus = useSelector((state: RootState) => state.auth.status);
   const token = useSelector((state: RootState) => state.auth.token);
 
   const { hydrateWishlist, toggleListing, listingMap, pendingByListingId } =
     useWishlistStore();
 
   useEffect(() => {
-    let cancelled = false;
+    if (authStatus !== "ready") return;
 
-    const fetchPublicData = async () => {
+    let cancelled = false;
+    const requestToken = token ?? authStorage.getAccessToken();
+
+    const fetchHomeSections = async () => {
+      setLoading(true);
       try {
+        if (isAuthenticated && requestToken) {
+          try {
+            const personalizedResponse = await listingAPI.getHomeSections(
+              undefined,
+              requestToken,
+            );
+            if (cancelled) return;
+            if (personalizedResponse.data.code === 1000) {
+              setSections(unwrapApiData(personalizedResponse.data));
+              setErrorMessage("");
+              return;
+            }
+          } catch {
+            if (cancelled) return;
+            // Fall back to public sections if personalized request fails.
+          }
+        }
+
         const response = await listingAPI.getPublicHomeSections(undefined);
         if (cancelled) return;
 
         if (response.data.code === 1000) {
-          if (!personalizedHomeLoadedRef.current) {
-            setSections(unwrapApiData(response.data));
-          }
-          setErrorMessage("");
-        } else {
-          setErrorMessage(response.data.message ?? "Khong the tai du lieu.");
-        }
-      } catch {
-        if (cancelled) return;
-        setErrorMessage("Da co loi xay ra khi ket noi server.");
-      } finally {
-        if (cancelled) return;
-        setLoading(false);
-      }
-    };
-
-    setLoading(true);
-    void fetchPublicData();
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  useEffect(() => {
-    const requestToken = token ?? authStorage.getAccessToken();
-    if (!isAuthenticated && !requestToken) return;
-    if (!requestToken) return;
-
-    let cancelled = false;
-
-    const fetchPersonalizedData = async () => {
-      try {
-        const response = await listingAPI.getHomeSections(
-          undefined,
-          requestToken,
-        );
-        if (cancelled) return;
-
-        if (response.data.code === 1000) {
-          personalizedHomeLoadedRef.current = true;
           setSections(unwrapApiData(response.data));
           setErrorMessage("");
+        } else {
+          setErrorMessage(
+            response.data.message ?? "Unable to load listings.",
+          );
         }
       } catch {
+        if (cancelled) return;
+        setErrorMessage(
+          "Unable to connect to the server. Please try again later.",
+        );
+      } finally {
         if (!cancelled) {
-          // Keep the public home sections already on screen.
+          setLoading(false);
         }
       }
     };
 
-    void fetchPersonalizedData();
+    void fetchHomeSections();
 
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, token]);
+  }, [authStatus, isAuthenticated, token]);
 
   useEffect(() => {
+    if (authStatus !== "ready") return;
     const requestToken = token ?? authStorage.getAccessToken();
     if (!isAuthenticated && !requestToken) return;
     if (!requestToken) return;
     void hydrateWishlist(requestToken);
-  }, [hydrateWishlist, isAuthenticated, token]);
+  }, [authStatus, hydrateWishlist, isAuthenticated, token]);
 
   const handleToggleWishlist = async (listingId: string) => {
     const authToken =
       token ??
-      (typeof window !== "undefined" ? localStorage.getItem("access_token") : null);
+      (typeof window !== "undefined" ? authStorage.getAccessToken() : null);
 
     if (!authToken) {
       loginModal.onOpen();
@@ -140,13 +137,36 @@ export default function Home() {
   };
 
   if (loading) return <LoadingScreen />;
-  if (errorMessage) return <div className="py-8 text-center text-red-500">{errorMessage}</div>;
+  if (errorMessage)
+    return <div className="py-8 text-center text-red-500">{errorMessage}</div>;
+
+  if (sections.length === 0) {
+    return (
+      <div className="mx-auto flex max-w-md flex-col items-center justify-center px-4 py-20 text-center">
+        <p className="text-lg font-semibold text-neutral-900">
+          No stays available right now
+        </p>
+        <p className="mt-2 text-sm text-neutral-500">
+          Explore all listings or check back soon for newly published places.
+        </p>
+        <Link
+          href="/search"
+          className="mt-5 inline-flex items-center justify-center rounded-full bg-neutral-900 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-neutral-800"
+        >
+          Browse all stays
+        </Link>
+      </div>
+    );
+  }
 
   return (
-    <main className="mx-auto w-full max-w-630 px-4 pb-10 sm:px-8 lg:px-10 xl:px-24">
+    <div className="mx-auto w-full max-w-630 px-4 pb-10 sm:px-8 lg:px-10 xl:px-24">
       <div className="flex flex-col gap-12">
         {sections.map((section) => (
-          <section key={section.sectionKey} className="group relative space-y-4">
+          <section
+            key={section.sectionKey}
+            className="group relative space-y-4"
+          >
             <div className="flex items-center justify-between pr-2">
               {section.viewAllHref ? (
                 <Link
@@ -166,12 +186,16 @@ export default function Home() {
 
               <div className="hidden items-center gap-3 md:flex">
                 <button
+                  type="button"
+                  aria-label={`Scroll ${section.title} left`}
                   onClick={() => scroll(section.sectionKey, "left")}
                   className="flex h-8 w-8 items-center justify-center rounded-full border border-neutral-300 bg-white shadow-sm transition hover:bg-neutral-50"
                 >
                   <ChevronLeft size={18} />
                 </button>
                 <button
+                  type="button"
+                  aria-label={`Scroll ${section.title} right`}
                   onClick={() => scroll(section.sectionKey, "right")}
                   className="flex h-8 w-8 items-center justify-center rounded-full border border-neutral-300 bg-white shadow-sm transition hover:bg-neutral-50"
                 >
@@ -185,7 +209,10 @@ export default function Home() {
                 scrollRefs.current[section.sectionKey] = el;
               }}
               className="no-scrollbar flex w-full gap-4 overflow-x-auto scroll-smooth"
-              style={{ scrollSnapType: "x mandatory", WebkitOverflowScrolling: "touch" }}
+              style={{
+                scrollSnapType: "x mandatory",
+                WebkitOverflowScrolling: "touch",
+              }}
             >
               {section.listings.map((listing) => (
                 <div
@@ -205,7 +232,9 @@ export default function Home() {
                     }}
                     wished={!!listingMap[listing.listingId]}
                     wishlistLoading={!!pendingByListingId[listing.listingId]}
-                    onToggleWishlist={() => handleToggleWishlist(listing.listingId)}
+                    onToggleWishlist={() =>
+                      handleToggleWishlist(listing.listingId)
+                    }
                   />
                 </div>
               ))}
@@ -224,9 +253,9 @@ export default function Home() {
                 </div>
               ) : null}
             </div>
-            </section>
+          </section>
         ))}
       </div>
-    </main>
+    </div>
   );
 }

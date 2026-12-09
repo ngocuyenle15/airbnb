@@ -45,4 +45,11 @@ public class ListingPhoto {
     @Column(name = "uploaded_at", nullable = false)
     @Builder.Default
     LocalDateTime uploadedAt = LocalDateTime.now();
+
+    @PrePersist
+    protected void onCreate() {
+        if (this.uploadedAt == null) {
+            this.uploadedAt = LocalDateTime.now();
+        }
+    }
 }

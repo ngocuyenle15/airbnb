@@ -1,6 +1,12 @@
 spring:
   application:
     name: discovery-service
+  security:
+    user:
+      # Without credentials any host reaching :8761 could register as user-service and
+      # receive user bearer tokens (review finding). Required, no default.
+      name: ${EUREKA_USERNAME}
+      password: ${EUREKA_PASSWORD}
 server:
   port: 8761
 

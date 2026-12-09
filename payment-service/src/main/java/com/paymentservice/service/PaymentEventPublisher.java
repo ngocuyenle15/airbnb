@@ -5,6 +5,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Component
 @RequiredArgsConstructor
@@ -25,23 +27,40 @@ public class PaymentEventPublisher {
     private String refundFailedTopic;
 
     public void paymentSucceeded(String key, Object event) {
-        kafkaTemplate.send(paymentSucceededTopic, key, event)
-                .whenComplete((result, ex) -> logSendResult(paymentSucceededTopic, key, ex));
+        sendSafely(paymentSucceededTopic, key, event);
     }
 
     public void payoutCompleted(String key, Object event) {
-        kafkaTemplate.send(payoutCompletedTopic, key, event)
-                .whenComplete((result, ex) -> logSendResult(payoutCompletedTopic, key, ex));
+        sendSafely(payoutCompletedTopic, key, event);
     }
 
     public void refundCompleted(String key, Object event) {
-        kafkaTemplate.send(refundCompletedTopic, key, event)
-                .whenComplete((result, ex) -> logSendResult(refundCompletedTopic, key, ex));
+        sendSafely(refundCompletedTopic, key, event);
     }
 
     public void refundFailed(String key, Object event) {
-        kafkaTemplate.send(refundFailedTopic, key, event)
-                .whenComplete((result, ex) -> logSendResult(refundFailedTopic, key, ex));
+        sendSafely(refundFailedTopic, key, event);
+    }
+
+    private void sendSafely(String topic, String key, Object event) {
+        Runnable dispatch = () -> java.util.concurrent.CompletableFuture.runAsync(() -> {
+            try {
+                kafkaTemplate.send(topic, key, event)
+                        .whenComplete((result, ex) -> logSendResult(topic, key, ex));
+            } catch (RuntimeException ex) {
+                log.warn("Failed to enqueue payment event topic={} key={}", topic, key, ex);
+            }
+        });
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    dispatch.run();
+                }
+            });
+        } else {
+            dispatch.run();
+        }
     }
 
     private void logSendResult(String topic, String key, Throwable ex) {

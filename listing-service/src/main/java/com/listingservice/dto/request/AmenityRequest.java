@@ -20,6 +20,4 @@ public class AmenityRequest {
     
     @NotNull(message = "AMENITY_CATEGORY_REQUIRED")
     AmenityCategory category;
-    
-    String iconUrl;
 }

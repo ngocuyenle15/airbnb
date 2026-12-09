@@ -12,12 +12,14 @@ import com.listingservice.exception.ErrorCode;
 import com.listingservice.mapper.IAvailabilityCalendarMapper;
 import com.listingservice.repository.AvailabilityCalendarRepository;
 import com.listingservice.repository.ListingRepository;
+import com.listingservice.scheduling.ListingSuspensionExpiryJob;
 import com.listingservice.service.AvailabilityClient;
 import com.listingservice.service.IAvailabilityCalendarService;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -37,7 +39,8 @@ import java.util.stream.Collectors;
 @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
 @Slf4j
 public class AvailabilityCalendarService implements IAvailabilityCalendarService {
-    
+    static final long MAX_CALENDAR_QUERY_DAYS = 366L;
+
     AvailabilityCalendarRepository availabilityCalendarRepository;
     ListingRepository listingRepository;
     IAvailabilityCalendarMapper availabilityCalendarMapper;
@@ -48,34 +51,60 @@ public class AvailabilityCalendarService implements IAvailabilityCalendarService
     public AvailabilityResponse setAvailability(UUID listingId, AvailabilityRequest request) {
         log.info("Setting availability for listing: {} on date: {}", listingId, request.getDate());
         
+        if (request.getDate() != null && request.getDate().isBefore(LocalDate.now(ListingSuspensionExpiryJob.BUSINESS_ZONE))) {
+            throw new AppException(ErrorCode.PAST_DATE_NOT_ALLOWED);
+        }
+        if (request.getMinNights() != null && request.getMaxNights() != null
+                && request.getMaxNights() < request.getMinNights()) {
+            throw new AppException(ErrorCode.INVALID_DATE_RANGE);
+        }
+
         Listing listing = listingRepository.findById(listingId)
                 .orElseThrow(() -> new AppException(ErrorCode.LISTING_NOT_FOUND));
+
+        if (Boolean.FALSE.equals(request.getIsAvailable()) && request.getDate() != null) {
+            assertNoActiveBookingsInRange(listingId, request.getDate(), request.getDate());
+        }
         
-        AvailabilityCalendar availability = availabilityCalendarRepository
-                .findByListingListingIdAndDate(listingId, request.getDate())
-                .orElse(AvailabilityCalendar.builder()
-                        .listing(listing)
-                        .date(request.getDate())
-                        .build());
-        
-        availabilityCalendarMapper.updateEntity(availability, request);
-        
-        AvailabilityCalendar savedAvailability = availabilityCalendarRepository.save(availability);
+        AvailabilityCalendar savedAvailability = saveOrUpdateAvailability(listing, request);
         log.info("Availability set for listing: {} on date: {}", listingId, request.getDate());
         
         return availabilityCalendarMapper.toResponse(savedAvailability);
+    }
+
+    private AvailabilityCalendar saveOrUpdateAvailability(Listing listing, AvailabilityRequest request) {
+        UUID listingId = listing.getListingId();
+        try {
+            AvailabilityCalendar availability = availabilityCalendarRepository
+                    .findByListingListingIdAndDate(listingId, request.getDate())
+                    .orElse(AvailabilityCalendar.builder()
+                            .listing(listing)
+                            .date(request.getDate())
+                            .build());
+            availabilityCalendarMapper.updateEntity(availability, request);
+            return availabilityCalendarRepository.saveAndFlush(availability);
+        } catch (DataIntegrityViolationException race) {
+            AvailabilityCalendar existing = availabilityCalendarRepository
+                    .findByListingListingIdAndDate(listingId, request.getDate())
+                    .orElseThrow(() -> race);
+            availabilityCalendarMapper.updateEntity(existing, request);
+            return availabilityCalendarRepository.save(existing);
+        }
     }
     
     @Override
     public List<AvailabilityResponse> getAvailability(UUID listingId, LocalDate startDate, LocalDate endDate) {
         log.info("Getting availability for listing: {} between {} and {}", listingId, startDate, endDate);
 
-        if (!listingRepository.existsById(listingId)) {
-            throw new AppException(ErrorCode.LISTING_NOT_FOUND);
-        }
-
         if (startDate == null || endDate == null || endDate.isBefore(startDate)) {
             return List.of();
+        }
+        if (ChronoUnit.DAYS.between(startDate, endDate) > MAX_CALENDAR_QUERY_DAYS) {
+            throw new AppException(ErrorCode.INVALID_DATE_RANGE);
+        }
+
+        if (!listingRepository.existsById(listingId)) {
+            throw new AppException(ErrorCode.LISTING_NOT_FOUND);
         }
 
         Map<LocalDate, AvailabilityCalendar> availabilityByDate = availabilityCalendarRepository
@@ -94,10 +123,12 @@ public class AvailabilityCalendarService implements IAvailabilityCalendarService
             if (calendar != null) {
                 results.add(availabilityCalendarMapper.toResponse(calendar));
             } else {
+                // Unconfigured dates are open/available by default (consistent with checkAvailability & checkBookableAvailability)
                 results.add(AvailabilityResponse.builder()
                         .listingId(listingId)
                         .date(currentDate)
-                        .isAvailable(false)
+                        .isAvailable(true)
+                        .minNights(1)
                         .build());
             }
             currentDate = currentDate.plusDays(1);
@@ -113,9 +144,12 @@ public class AvailabilityCalendarService implements IAvailabilityCalendarService
         if (!listingRepository.existsById(listingId)) {
             throw new AppException(ErrorCode.LISTING_NOT_FOUND);
         }
-        
+        if (startDate == null || endDate == null || endDate.isBefore(startDate)) {
+            throw new AppException(ErrorCode.INVALID_DATE_RANGE);
+        }
+        LocalDate lastNight = endDate.isAfter(startDate) ? endDate.minusDays(1) : startDate;
         boolean isAvailable = !availabilityCalendarRepository.hasBlockedDateInRange(
-                listingId, startDate, endDate
+                listingId, startDate, lastNight
         );
         
         log.info("Availability check result: {}", isAvailable);
@@ -142,12 +176,13 @@ public class AvailabilityCalendarService implements IAvailabilityCalendarService
         nights = ChronoUnit.DAYS.between(checkIn, checkOut);
         long stayNights = nights;
 
-        if (checkIn.isBefore(LocalDate.now())) {
+        if (checkIn.isBefore(LocalDate.now(ListingSuspensionExpiryJob.BUSINESS_ZONE))) {
             rangeReasons.add("PAST_DATE_RANGE");
         }
 
         if (listing.getStatus() == ListingStatus.SUSPENDED
-                || listing.getSuspendedUntil() != null && listing.getSuspendedUntil().isAfter(LocalDateTime.now())) {
+                || listing.getSuspendedUntil() != null
+                        && listing.getSuspendedUntil().isAfter(LocalDateTime.now(ListingSuspensionExpiryJob.BUSINESS_ZONE))) {
             rangeReasons.add("LISTING_SUSPENDED");
             globalDailyReasons.add("LISTING_SUSPENDED");
         } else if (listing.getStatus() != ListingStatus.ACTIVE) {
@@ -245,7 +280,7 @@ public class AvailabilityCalendarService implements IAvailabilityCalendarService
             List<String> dateReasons = new ArrayList<>(globalReasons);
             AvailabilityCalendar calendarRow = calendarByDate.get(currentDate);
 
-            if (currentDate.isBefore(LocalDate.now())) {
+            if (currentDate.isBefore(LocalDate.now(ListingSuspensionExpiryJob.BUSINESS_ZONE))) {
                 dateReasons.add("PAST_DATE");
             }
             if (calendarRow != null && Boolean.FALSE.equals(calendarRow.getIsAvailable())) {
@@ -356,55 +391,63 @@ public class AvailabilityCalendarService implements IAvailabilityCalendarService
     @Transactional
     public void blockDates(UUID listingId, LocalDate startDate, LocalDate endDate) {
         log.info("Blocking dates for listing: {} from {} to {}", listingId, startDate, endDate);
-        
+        validateBulkDateRange(startDate, endDate);
         Listing listing = listingRepository.findById(listingId)
                 .orElseThrow(() -> new AppException(ErrorCode.LISTING_NOT_FOUND));
-        
-        LocalDate currentDate = startDate;
-        while (!currentDate.isAfter(endDate)) {
-            final LocalDate dateToBlock = currentDate;
-            
-            AvailabilityCalendar availability = availabilityCalendarRepository
-                    .findByListingListingIdAndDate(listingId, dateToBlock)
-                    .orElse(AvailabilityCalendar.builder()
-                            .listing(listing)
-                            .date(dateToBlock)
-                            .build());
-            
-            availability.setIsAvailable(false);
-            availabilityCalendarRepository.save(availability);
-            
-            currentDate = currentDate.plusDays(1);
-        }
-        
+        assertNoActiveBookingsInRange(listingId, startDate, endDate);
+        updateRangeAvailability(listing, startDate, endDate, false);
         log.info("Dates blocked successfully");
+    }
+
+    private void assertNoActiveBookingsInRange(UUID listingId, LocalDate startDate, LocalDate endDate) {
+        if (availabilityClient == null || startDate == null || endDate == null) {
+            return;
+        }
+        AvailabilityClient.BookingUnavailableDatesResult booked =
+                availabilityClient.getUnavailableDates(listingId, startDate, endDate.plusDays(1));
+        if (booked != null && booked.serviceAvailable()
+                && booked.unavailableDates() != null && !booked.unavailableDates().isEmpty()) {
+            throw new AppException(ErrorCode.INVALID_DATE_RANGE);
+        }
     }
     
     @Override
     @Transactional
     public void unblockDates(UUID listingId, LocalDate startDate, LocalDate endDate) {
         log.info("Unblocking dates for listing: {} from {} to {}", listingId, startDate, endDate);
-        
+        validateBulkDateRange(startDate, endDate);
         Listing listing = listingRepository.findById(listingId)
                 .orElseThrow(() -> new AppException(ErrorCode.LISTING_NOT_FOUND));
-        
+        updateRangeAvailability(listing, startDate, endDate, true);
+        log.info("Dates unblocked successfully");
+    }
+
+    private void validateBulkDateRange(LocalDate startDate, LocalDate endDate) {
+        if (startDate == null || endDate == null || endDate.isBefore(startDate)
+                || ChronoUnit.DAYS.between(startDate, endDate) > MAX_CALENDAR_QUERY_DAYS) {
+            throw new AppException(ErrorCode.INVALID_DATE_RANGE);
+        }
+        if (startDate.isBefore(LocalDate.now(ListingSuspensionExpiryJob.BUSINESS_ZONE))) {
+            throw new AppException(ErrorCode.PAST_DATE_NOT_ALLOWED);
+        }
+    }
+
+    private void updateRangeAvailability(Listing listing, LocalDate startDate, LocalDate endDate, boolean available) {
+        UUID listingId = listing.getListingId();
+        Map<LocalDate, AvailabilityCalendar> existingByDate = availabilityCalendarRepository
+                .findByListingListingIdAndDateBetween(listingId, startDate, endDate)
+                .stream()
+                .collect(Collectors.toMap(AvailabilityCalendar::getDate, row -> row, (left, right) -> left));
+
         LocalDate currentDate = startDate;
         while (!currentDate.isAfter(endDate)) {
-            final LocalDate dateToUnblock = currentDate;
-            
-            AvailabilityCalendar availability = availabilityCalendarRepository
-                    .findByListingListingIdAndDate(listingId, dateToUnblock)
-                    .orElse(AvailabilityCalendar.builder()
-                            .listing(listing)
-                            .date(dateToUnblock)
-                            .build());
-            
-            availability.setIsAvailable(true);
+            AvailabilityCalendar availability = existingByDate.getOrDefault(
+                    currentDate,
+                    AvailabilityCalendar.builder().listing(listing).date(currentDate).build()
+            );
+            availability.setIsAvailable(available);
             availabilityCalendarRepository.save(availability);
-            
             currentDate = currentDate.plusDays(1);
         }
-        
-        log.info("Dates unblocked successfully");
     }
 }

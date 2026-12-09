@@ -106,7 +106,7 @@ public class ReservationDetailResponse {
         private BigDecimal serviceFee;
         private BigDecimal taxes;
         private String currency;
-        private String stripePaymentIntentId;
-        private String stripePaymentStatus;
+        private String providerTransactionReference;
+        private String paymentStatus;
     }
 }

@@ -1,6 +1,7 @@
 import { AlarmClock, ArrowRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PaymentCountdownTimer } from "./PaymentCountdownTimer";
+import { parseBackendInstant } from "@/lib/server-clock";
 
 interface PendingPaymentBannerProps {
   minutes: number;
@@ -8,6 +9,7 @@ interface PendingPaymentBannerProps {
   isCritical: boolean;
   expiresAt?: string;
   onPayNow?: () => void;
+  payNowPending?: boolean;
   onCancel?: () => void;
   className?: string;
 }
@@ -18,11 +20,12 @@ export function PendingPaymentBanner({
   isCritical,
   expiresAt,
   onPayNow,
+  payNowPending = false,
   onCancel,
   className,
 }: PendingPaymentBannerProps) {
   const expiresTime = expiresAt
-    ? new Date(expiresAt).toLocaleTimeString("en-US", {
+    ? new Date(parseBackendInstant(expiresAt)).toLocaleTimeString("en-US", {
         hour: "numeric",
         minute: "2-digit",
       })
@@ -65,9 +68,11 @@ export function PendingPaymentBanner({
             <button
               type="button"
               onClick={onPayNow}
-              className="inline-flex items-center justify-center gap-2 rounded-full bg-rose-500 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-rose-600"
+              disabled={payNowPending}
+              aria-busy={payNowPending}
+              className="inline-flex items-center justify-center gap-2 rounded-full bg-rose-500 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-rose-600 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              Complete payment
+              {payNowPending ? "Redirecting to VNPAY..." : "Complete payment"}
               <ArrowRight className="h-4 w-4" />
             </button>
             <button

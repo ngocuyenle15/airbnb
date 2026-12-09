@@ -1,6 +1,6 @@
 import type { AxiosResponse } from "axios";
 import { authStorage } from "@/lib/auth-storage";
-import apiClient from "../client";
+import apiClient, { refreshAccessTokenOnce } from "../client";
 
 const prefix = process.env.NEXT_PUBLIC_PREFIX as string;
 
@@ -34,8 +34,13 @@ type SseFrame = {
 };
 
 const getStreamUrl = () => {
-  const baseUrl = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "").replace(/\/+$/, "");
-  const normalizedPrefix = prefix?.startsWith("/") ? prefix : `/${prefix ?? ""}`;
+  const baseUrl = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "").replace(
+    /\/+$/,
+    "",
+  );
+  const normalizedPrefix = prefix?.startsWith("/")
+    ? prefix
+    : `/${prefix ?? ""}`;
   return `${baseUrl}${normalizedPrefix}/notifications/me/stream`;
 };
 
@@ -73,25 +78,38 @@ const consumeNotificationStream = async (
     }
   };
 
-  while (true) {
-    if (options.signal?.aborted) {
-      throw new DOMException("The notification stream was aborted.", "AbortError");
+  try {
+    while (true) {
+      if (options.signal?.aborted) {
+        throw new DOMException(
+          "The notification stream was aborted.",
+          "AbortError",
+        );
+      }
+
+      const { value, done } = await reader.read();
+      if (done) break;
+
+      buffer = `${buffer}${decoder.decode(value, { stream: true })}`.replace(
+        /\r\n/g,
+        "\n",
+      );
+      let frameEnd = buffer.indexOf("\n\n");
+      while (frameEnd !== -1) {
+        handleFrame(buffer.slice(0, frameEnd));
+        buffer = buffer.slice(frameEnd + 2);
+        frameEnd = buffer.indexOf("\n\n");
+      }
     }
 
-    const { value, done } = await reader.read();
-    if (done) break;
-
-    buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
-    let frameEnd = buffer.indexOf("\n\n");
-    while (frameEnd !== -1) {
-      handleFrame(buffer.slice(0, frameEnd));
-      buffer = buffer.slice(frameEnd + 2);
-      frameEnd = buffer.indexOf("\n\n");
-    }
+    const remaining = `${buffer}${decoder.decode()}`
+      .replace(/\r\n/g, "\n")
+      .trim();
+    if (remaining) handleFrame(remaining);
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
   }
-
-  const remaining = `${buffer}${decoder.decode()}`.trim();
-  if (remaining) handleFrame(remaining);
 };
 
 const requestNotificationStream = (token: string, signal?: AbortSignal) =>
@@ -111,21 +129,36 @@ export const notificationAPI = {
     unreadOnly = false,
     limit = 20,
   ): Promise<AxiosResponse<NotificationListResponse>> => {
-    return apiClient.get<NotificationListResponse>(`${prefix}/notifications/me`, {
-      params: { unreadOnly, limit },
-    });
+    return apiClient.get<NotificationListResponse>(
+      `${prefix}/notifications/me`,
+      {
+        params: { unreadOnly, limit },
+      },
+    );
   },
 
   getUnreadCount: (): Promise<AxiosResponse<UnreadCountResponse>> => {
-    return apiClient.get<UnreadCountResponse>(`${prefix}/notifications/me/unread-count`);
+    return apiClient.get<UnreadCountResponse>(
+      `${prefix}/notifications/me/unread-count`,
+    );
   },
 
   markAllRead: (): Promise<AxiosResponse<{ ok: boolean }>> => {
-    return apiClient.patch<{ ok: boolean }>(`${prefix}/notifications/me/read-all`);
+    return apiClient.patch<{ ok: boolean }>(
+      `${prefix}/notifications/me/read-all`,
+    );
   },
 
   markRead: (id: string): Promise<AxiosResponse<{ ok: boolean }>> => {
-    return apiClient.patch<{ ok: boolean }>(`${prefix}/notifications/${id}/read`);
+    return apiClient.patch<{ ok: boolean }>(
+      `${prefix}/notifications/${encodeURIComponent(id)}/read`,
+    );
+  },
+
+  deleteNotification: (id: string): Promise<AxiosResponse<{ ok: boolean }>> => {
+    return apiClient.delete<{ ok: boolean }>(
+      `${prefix}/notifications/${encodeURIComponent(id)}`,
+    );
   },
 
   stream: async (options: NotificationStreamOptions): Promise<void> => {
@@ -135,15 +168,31 @@ export const notificationAPI = {
     let response = await requestNotificationStream(token, options.signal);
 
     if (response.status === 401) {
-      // Reuse the Axios refresh pipeline, then reconnect with the rotated token.
-      await notificationAPI.getUnreadCount();
-      token = authStorage.getAccessToken();
-      if (!token) throw new Error("Notification stream authentication expired.");
+      if (options.signal?.aborted) {
+        throw new DOMException(
+          "The notification stream was aborted.",
+          "AbortError",
+        );
+      }
+      // Reuse the single-flight refresh pipeline, then reconnect with the rotated token.
+      token = await refreshAccessTokenOnce();
+      if (options.signal?.aborted) {
+        throw new DOMException(
+          "The notification stream was aborted.",
+          "AbortError",
+        );
+      }
+      if (!token)
+        throw new Error("Notification stream authentication expired.");
       response = await requestNotificationStream(token, options.signal);
     }
 
     const contentType = response.headers.get("content-type") ?? "";
-    if (!response.ok || !response.body || !contentType.includes("text/event-stream")) {
+    if (
+      !response.ok ||
+      !response.body ||
+      !contentType.includes("text/event-stream")
+    ) {
       throw new Error(`Notification stream unavailable (${response.status}).`);
     }
 

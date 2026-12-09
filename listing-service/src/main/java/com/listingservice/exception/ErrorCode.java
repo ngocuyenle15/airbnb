@@ -9,6 +9,7 @@ public enum ErrorCode {
     // General errors
     UNCATEGORIZED_EXCEPTION(9999, "Uncategorized error", HttpStatus.INTERNAL_SERVER_ERROR),
     INVALID_KEY(1001, "Invalid message key", HttpStatus.BAD_REQUEST),
+    INVALID_REQUEST(1002, "Invalid request", HttpStatus.BAD_REQUEST),
     
     // Listing errors (2000-2099)
     LISTING_NOT_FOUND(2001, "Listing not found", HttpStatus.NOT_FOUND),
@@ -19,6 +20,9 @@ public enum ErrorCode {
     UNAUTHORIZED_LISTING_ACCESS(2006, "You do not have permission to access this listing", HttpStatus.FORBIDDEN),
     LISTING_HAS_ACTIVE_BOOKINGS(2007, "Cannot deactivate listing with active bookings", HttpStatus.CONFLICT),
     LISTING_UNAVAILABLE(2008, "This listing is currently unavailable", HttpStatus.NOT_FOUND),
+    LISTING_STATUS_LOCKED(2010, "Listing is suspended or awaiting approval; only an admin can change its status", HttpStatus.CONFLICT),
+    LISTING_INCOMPLETE(2009, "Listing must have valid pricing, at least one photo, and house rules before activation", HttpStatus.CONFLICT),
+    LISTING_NOT_SUSPENDED(2011, "Listing is not suspended", HttpStatus.CONFLICT),
     
     // Amenity errors (2100-2199)
     AMENITY_NOT_FOUND(2101, "Amenity not found", HttpStatus.NOT_FOUND),
@@ -82,6 +86,9 @@ public enum ErrorCode {
     LONGITUDE_INVALID(2624, "Longitude must be between -180 and 180", HttpStatus.BAD_REQUEST),
     HOST_ID_REQUIRED(2625, "Host ID is required", HttpStatus.BAD_REQUEST),
     INVALID_CANCELLATION_POLICY(2626, "Cancellation policy must be FLEXIBLE, MODERATE, or STRICT", HttpStatus.BAD_REQUEST),
+    GUEST_COUNT_EXCEEDS_CAPACITY(2627, "Guest count exceeds listing capacity", HttpStatus.BAD_REQUEST),
+    PETS_NOT_ALLOWED(2628, "Pets are not allowed at this listing", HttpStatus.BAD_REQUEST),
+    CHILDREN_NOT_ALLOWED(2629, "Children are not allowed at this listing", HttpStatus.BAD_REQUEST),
     
     // Amenity validation errors
     AMENITY_NAME_REQUIRED(2631, "Amenity name is required", HttpStatus.BAD_REQUEST),
@@ -113,6 +120,17 @@ public enum ErrorCode {
     // Photo validation errors
     PHOTO_URL_REQUIRED(2661, "Photo URL is required", HttpStatus.BAD_REQUEST),
     CAPTION_TOO_LONG(2662, "Caption is too long", HttpStatus.BAD_REQUEST),
+    WIFI_PASSWORD_TOO_LONG(2663, "Wi-Fi password is too long", HttpStatus.BAD_REQUEST),
+    ENTRY_CODE_TOO_LONG(2664, "Entry code is too long", HttpStatus.BAD_REQUEST),
+    GUIDE_STEP_TITLE_TOO_LONG(2665, "Guide step title is too long", HttpStatus.BAD_REQUEST),
+    INVALID_IMAGE_URL(2666, "Image URL must be a valid HTTPS URL", HttpStatus.BAD_REQUEST),
+    KEYWORD_TOO_LONG(2667, "Search keyword is too long", HttpStatus.BAD_REQUEST),
+    GUESTS_INVALID(2668, "Guest count is invalid", HttpStatus.BAD_REQUEST),
+    PRICE_RANGE_INVALID(2669, "Invalid price range", HttpStatus.BAD_REQUEST),
+    DATE_RANGE_INVALID(2670, "Invalid date range", HttpStatus.BAD_REQUEST),
+    COORDINATES_INVALID(2671, "Invalid coordinates or radius", HttpStatus.BAD_REQUEST),
+    DATA_CONFLICT(2672, "Resource was modified concurrently or violates a uniqueness constraint", HttpStatus.CONFLICT),
+    CANNOT_DELETE_REQUIRED_ACTIVE_LISTING_DATA(2673, "Deactivate the listing before removing its required pricing, house rules, or last photo", HttpStatus.CONFLICT),
     ;
 
     ErrorCode(int code, String message, HttpStatusCode statusCode) {

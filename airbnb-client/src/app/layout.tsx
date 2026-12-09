@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
 import { Figtree, Geist, Geist_Mono } from "next/font/google";
 import { cn } from "@/lib/utils";
 import ModalProvider from "@/providers/ModalProvider";
@@ -43,13 +44,16 @@ export const metadata: Metadata = {
   },
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  // Every page is rendered per request so Next.js can attach the CSP nonce from src/proxy.ts to
+  // its scripts; a statically prerendered page would carry no nonce and be blocked.
+  await connection();
   return (
-    <html lang="en" className={cn("font-sans", figtree.variable)}>
+    <html lang="vi" className={cn("font-sans", figtree.variable)}>
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
       >

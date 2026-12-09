@@ -41,14 +41,39 @@ export const CANCELLATION_POLICY_DETAILS: Record<
   },
 };
 
+export const UNCONFIRMED_CANCELLATION_POLICY_TEXT =
+  "Cancellation policy will be confirmed before you pay";
+
+/** Returns null for missing/unknown codes — never guess a (generous) default. */
+export function findCancellationPolicyDetail(
+  code?: string | null,
+): CancellationPolicyDetail | null {
+  const normalized = code?.trim().toUpperCase();
+  return normalized && Object.hasOwn(CANCELLATION_POLICY_DETAILS, normalized)
+    ? CANCELLATION_POLICY_DETAILS[normalized as CancellationPolicyCode]
+    : null;
+}
+
+export interface CancellationPolicyDisplay {
+  code: CancellationPolicyCode | null;
+  label: string;
+  summary: string;
+  rules: string[];
+}
+
+const UNCONFIRMED_CANCELLATION_POLICY: CancellationPolicyDisplay = {
+  code: null,
+  label: "Unconfirmed",
+  summary: UNCONFIRMED_CANCELLATION_POLICY_TEXT,
+  rules: [],
+};
+
+/**
+ * Display-safe variant kept for existing callers: unknown/missing codes map to
+ * a neutral "to be confirmed" entry instead of FLEXIBLE.
+ */
 export function getCancellationPolicyDetail(
   code?: string | null,
-): CancellationPolicyDetail {
-  const normalized = code?.trim().toUpperCase() as
-    | CancellationPolicyCode
-    | undefined;
-
-  return normalized && normalized in CANCELLATION_POLICY_DETAILS
-    ? CANCELLATION_POLICY_DETAILS[normalized]
-    : CANCELLATION_POLICY_DETAILS.FLEXIBLE;
+): CancellationPolicyDisplay {
+  return findCancellationPolicyDetail(code) ?? UNCONFIRMED_CANCELLATION_POLICY;
 }

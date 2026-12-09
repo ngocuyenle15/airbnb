@@ -15,5 +15,6 @@ public class PaymentReconciliationScheduler {
     @Scheduled(fixedDelayString = "${payment.reconciliation.delay-ms:3600000}")
     public void reconcile() {
         reconciliationService.reconcilePaymentIntents();
+        reconciliationService.reconcileRefunds();
     }
 }

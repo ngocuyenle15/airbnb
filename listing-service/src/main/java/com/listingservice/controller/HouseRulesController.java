@@ -3,6 +3,8 @@ package com.listingservice.controller;
 import com.listingservice.dto.request.HouseRulesRequest;
 import com.listingservice.dto.response.ApiResponse;
 import com.listingservice.dto.response.HouseRulesResponse;
+import com.listingservice.security.CanManageListing;
+import com.listingservice.security.ListingAuthorizationService;
 import com.listingservice.service.IHouseRulesService;
 import jakarta.validation.Valid;
 import lombok.AccessLevel;
@@ -10,7 +12,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.UUID;
@@ -23,8 +25,9 @@ import java.util.UUID;
 public class HouseRulesController {
 
     IHouseRulesService houseRulesService;
+    ListingAuthorizationService listingAuthorizationService;
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @CanManageListing
     @PostMapping
     public ResponseEntity<ApiResponse<HouseRulesResponse>> createOrUpdateHouseRules(
             @PathVariable UUID listingId,
@@ -41,8 +44,10 @@ public class HouseRulesController {
 
     @GetMapping
     public ResponseEntity<ApiResponse<HouseRulesResponse>> getHouseRulesByListing(
-            @PathVariable UUID listingId) {
+            @PathVariable UUID listingId,
+            Authentication authentication) {
         log.info("REST request to get house rules for listing ID: {}", listingId);
+        listingAuthorizationService.assertCanReadListing(listingId, authentication);
         HouseRulesResponse response = houseRulesService.getHouseRulesByListing(listingId);
         return ResponseEntity.ok(
                 ApiResponse.<HouseRulesResponse>builder()
@@ -52,7 +57,7 @@ public class HouseRulesController {
                         .build());
     }
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @CanManageListing
     @DeleteMapping
     public ResponseEntity<ApiResponse<Void>> deleteHouseRules(@PathVariable UUID listingId) {
         log.info("REST request to delete house rules for listing ID: {}", listingId);

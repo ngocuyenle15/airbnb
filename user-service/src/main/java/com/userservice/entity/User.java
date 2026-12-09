@@ -1,12 +1,14 @@
 package com.userservice.entity;
 
 import jakarta.persistence.*;
-import lombok.Data;
+import lombok.Getter;
+import lombok.Setter;
+import lombok.ToString;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.List;
 import java.util.UUID;
 
 @Entity
@@ -14,7 +16,9 @@ import java.util.UUID;
     @Index(name = "idx_users_created_at", columnList = "created_at"),
     @Index(name = "idx_users_account_role_created_at", columnList = "account_role, created_at")
 })
-@Data
+@Getter
+@Setter
+@ToString
 public class User {
     @Id
     @GeneratedValue(strategy= GenerationType.UUID)
@@ -29,17 +33,11 @@ public class User {
     @Column(nullable = false)
     private String lastName;
 
-    private LocalDateTime dateOfBirth;
+    private LocalDate dateOfBirth;
     private String gender;
     private String avatarUrl;
+    @Column(columnDefinition = "TEXT")
     private String bio;
-
-    @Column(name = "stripe_account_id", unique = true)
-    private String stripeAccountId;
-
-    @Enumerated(EnumType.STRING)
-    @Column(name = "stripe_account_status")
-    private StripeAccountStatus stripeAccountStatus = StripeAccountStatus.NONE;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "account_role", length = 20)
@@ -57,13 +55,8 @@ public class User {
         return (firstName != null ? firstName : "") + " " + (lastName != null ? lastName : "");
     }
 
-    @OneToMany(mappedBy = "user", cascade = CascadeType.ALL)
-    private List<UserAddress> addresses;
-
-    @OneToOne(mappedBy="user", cascade = CascadeType.ALL)
-    private UserPreference preferences;
-
-    @OneToOne(mappedBy = "user")
+    @OneToOne(mappedBy = "user", fetch = FetchType.LAZY)
+    @ToString.Exclude
     private HostProfile hostProfile;
 
     @CreationTimestamp

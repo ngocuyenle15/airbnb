@@ -5,8 +5,6 @@ import {
   Building2,
   CalendarCheck,
   CreditCard,
-  Download,
-  MoreHorizontal,
   TrendingUp,
 } from "lucide-react";
 import Link from "next/link";
@@ -75,7 +73,7 @@ const emptyPayment: AdminPaymentOverview = {
     refundedAmount: 0,
     pendingPayoutCount: 0,
     pendingPayoutAmount: 0,
-    currency: "USD",
+    currency: "VND",
   },
   paymentFlow: [],
   transactionStatus: [],
@@ -100,7 +98,11 @@ const pieColors = ["#050507", "#5b5d68", "#a6a7ad", "#d7d8de"];
 type LoadStatus = "loading" | "success" | "error";
 
 function formatDay(value: string) {
-  const date = new Date(value);
+  const trimmed = value.trim();
+  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  const date = dateOnly
+    ? new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]))
+    : new Date(trimmed);
   if (Number.isNaN(date.getTime())) return value;
 
   return date.toLocaleDateString("en-US", {
@@ -352,7 +354,7 @@ export function AdminOverviewModule() {
     };
   }, [token]);
 
-  const currency = payment.summary.currency || "USD";
+  const currency = payment.summary.currency || "VND";
   const revenueFlow = useMemo(
     () =>
       payment.paymentFlow.map((item) => ({
@@ -423,7 +425,7 @@ export function AdminOverviewModule() {
         ? openReservations.toLocaleString("en-US")
         : "...",
       note: reservationsReady
-        ? `${reservations.length} total reservation rows`
+        ? `of recent ${reservations.length} reservations (max 40)`
         : "Loading",
       href: "/admin/reservations",
       icon: CalendarCheck,
@@ -437,12 +439,6 @@ export function AdminOverviewModule() {
         eyebrow="Admin overview"
         title="Operations Dashboard"
         description={getDateRange()}
-        action={
-          <Button variant="outline" className="h-10 rounded-[8px]">
-            <Download className="mr-2 size-4" />
-            Download
-          </Button>
-        }
       />
 
       <main className="mx-auto max-w-[1440px] space-y-4 p-5 sm:p-8">
@@ -499,7 +495,7 @@ export function AdminOverviewModule() {
                 <CardTitle className="text-base text-[#222222]">
                   Total Revenue
                 </CardTitle>
-                <CardDescription>Income in the last 28 days</CardDescription>
+                <CardDescription>Income in the last 7 days</CardDescription>
               </div>
               <CardAction className="flex items-center gap-3">
                 <span className="text-sm text-[#6a6a6a]">
@@ -612,7 +608,9 @@ export function AdminOverviewModule() {
               <CardTitle className="text-base text-[#222222]">
                 Reservation Status
               </CardTitle>
-              <CardDescription>Booking lifecycle distribution</CardDescription>
+              <CardDescription>
+                Booking lifecycle distribution (recent 40 reservations)
+              </CardDescription>
             </CardHeader>
             <CardContent>
               {reservationsStatus === "loading" ? (
@@ -750,7 +748,6 @@ export function AdminOverviewModule() {
                         <TableHead>Type</TableHead>
                         <TableHead>Amount</TableHead>
                         <TableHead>Status</TableHead>
-                        <TableHead className="w-12" />
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -778,21 +775,11 @@ export function AdminOverviewModule() {
                               {displayStatus(item.status)}
                             </TextStatusPill>
                           </TableCell>
-                          <TableCell>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="size-8 rounded-full"
-                            >
-                              <MoreHorizontal className="size-4" />
-                              <span className="sr-only">Open menu</span>
-                            </Button>
-                          </TableCell>
                         </TableRow>
                       ))}
                       {!reservations.length ? (
                         <TableRow>
-                          <TableCell colSpan={6} className="h-24 text-center">
+                          <TableCell colSpan={5} className="h-24 text-center">
                             No reservations returned.
                           </TableCell>
                         </TableRow>
@@ -814,7 +801,8 @@ export function AdminOverviewModule() {
                 Top Booked Listings
               </CardTitle>
               <CardDescription>
-                Listings ranked by reservation count
+                Ranked across recent 40 reservations (up to 20 listings
+                metadata)
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-2">
@@ -826,7 +814,7 @@ export function AdminOverviewModule() {
                 topBookedListings.map((item) => (
                   <div
                     key={item.listingId}
-                    className="grid grid-cols-[minmax(0,1fr)_76px_64px_32px] items-center gap-3 rounded-[12px] p-2 hover:bg-[#f7f7f7]"
+                    className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 rounded-[12px] p-2 hover:bg-[#f7f7f7]"
                   >
                     <div className="flex min-w-0 items-center gap-3">
                       <Avatar className="size-11 rounded-[10px]">
@@ -849,20 +837,12 @@ export function AdminOverviewModule() {
                         </p>
                       </div>
                     </div>
-                    <p className="text-sm font-medium text-[#222222]">
+                    <p className="whitespace-nowrap text-right text-sm font-medium text-[#222222]">
                       {item.bookingCount} bookings
                     </p>
-                    <p className="text-sm text-[#6a6a6a]">
+                    <p className="whitespace-nowrap text-right text-sm text-[#6a6a6a]">
                       {formatCurrency(item.revenue, item.currency)}
                     </p>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="size-8 rounded-full"
-                    >
-                      <MoreHorizontal className="size-4" />
-                      <span className="sr-only">Open menu</span>
-                    </Button>
                   </div>
                 ))
               ) : (

@@ -26,19 +26,18 @@ public class RecentlyViewedService {
   }
 
   public List<RecentlyViewedItemResponse> getRecentlyViewed(String keycloakUserId, Integer limit) {
+    if (keycloakUserId == null || keycloakUserId.isBlank() || ANONYMOUS_USER_ID.equals(keycloakUserId.trim())) {
+      return List.of();
+    }
+
     int safeLimit = normalizeLimit(limit);
     int fetchSize = Math.min(Math.max(safeLimit * 5, safeLimit), MAX_LIMIT);
 
-    List<UserActivity> activities = ANONYMOUS_USER_ID.equals(keycloakUserId) || keycloakUserId == null || keycloakUserId.isBlank()
-        ? userActivityRepository.findByEventTypeOrderByCreatedAtDesc(
-            ActivityEventType.VIEW,
-            PageRequest.of(0, fetchSize, Sort.by(Sort.Direction.DESC, "createdAt"))
-        )
-        : userActivityRepository.findByKeycloakUserIdAndEventTypeOrderByCreatedAtDesc(
-            keycloakUserId,
-            ActivityEventType.VIEW,
-            PageRequest.of(0, fetchSize, Sort.by(Sort.Direction.DESC, "createdAt"))
-        );
+    List<UserActivity> activities = userActivityRepository.findByKeycloakUserIdAndEventTypeOrderByCreatedAtDesc(
+        keycloakUserId,
+        ActivityEventType.VIEW,
+        PageRequest.of(0, fetchSize, Sort.by(Sort.Direction.DESC, "createdAt"))
+    );
 
     Map<String, RecentlyViewedItemResponse> uniqueListings = new LinkedHashMap<>();
     for (UserActivity activity : activities) {

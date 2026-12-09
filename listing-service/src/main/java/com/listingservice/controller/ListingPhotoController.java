@@ -3,6 +3,8 @@ package com.listingservice.controller;
 import com.listingservice.dto.request.ListingPhotoRequest;
 import com.listingservice.dto.response.ApiResponse;
 import com.listingservice.dto.response.ListingPhotoResponse;
+import com.listingservice.security.CanManageListing;
+import com.listingservice.security.ListingAuthorizationService;
 import com.listingservice.service.IListingPhotoService;
 import jakarta.validation.Valid;
 import lombok.AccessLevel;
@@ -11,7 +13,7 @@ import lombok.experimental.FieldDefaults;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -25,8 +27,9 @@ import java.util.UUID;
 public class ListingPhotoController {
 
     IListingPhotoService listingPhotoService;
+    ListingAuthorizationService listingAuthorizationService;
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @CanManageListing
     @PostMapping
     public ResponseEntity<ApiResponse<ListingPhotoResponse>> addPhoto(
             @PathVariable UUID listingId,
@@ -41,14 +44,14 @@ public class ListingPhotoController {
                         .build());
     }
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @CanManageListing
     @PutMapping("/{photoId}")
     public ResponseEntity<ApiResponse<ListingPhotoResponse>> updatePhoto(
             @PathVariable UUID listingId,
             @PathVariable UUID photoId,
             @Valid @RequestBody ListingPhotoRequest request) {
         log.info("REST request to update photo ID: {} for listing ID: {}", photoId, listingId);
-        ListingPhotoResponse response = listingPhotoService.updatePhoto(photoId, request);
+        ListingPhotoResponse response = listingPhotoService.updatePhoto(listingId, photoId, request);
         return ResponseEntity.ok(
                 ApiResponse.<ListingPhotoResponse>builder()
                         .code(1000)
@@ -57,13 +60,13 @@ public class ListingPhotoController {
                         .build());
     }
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @CanManageListing
     @DeleteMapping("/{photoId}")
     public ResponseEntity<ApiResponse<Void>> deletePhoto(
             @PathVariable UUID listingId,
             @PathVariable UUID photoId) {
         log.info("REST request to delete photo ID: {} from listing ID: {}", photoId, listingId);
-        listingPhotoService.deletePhoto(photoId);
+        listingPhotoService.deletePhoto(listingId, photoId);
         return ResponseEntity.ok(
                 ApiResponse.<Void>builder()
                         .code(1000)
@@ -74,9 +77,11 @@ public class ListingPhotoController {
     @GetMapping("/{photoId}")
     public ResponseEntity<ApiResponse<ListingPhotoResponse>> getPhotoById(
             @PathVariable UUID listingId,
-            @PathVariable UUID photoId) {
+            @PathVariable UUID photoId,
+            Authentication authentication) {
         log.info("REST request to get photo ID: {} from listing ID: {}", photoId, listingId);
-        ListingPhotoResponse response = listingPhotoService.getPhotoById(photoId);
+        listingAuthorizationService.assertCanReadListing(listingId, authentication);
+        ListingPhotoResponse response = listingPhotoService.getPhotoById(listingId, photoId);
         return ResponseEntity.ok(
                 ApiResponse.<ListingPhotoResponse>builder()
                         .code(1000)
@@ -87,8 +92,10 @@ public class ListingPhotoController {
 
     @GetMapping
     public ResponseEntity<ApiResponse<List<ListingPhotoResponse>>> getPhotosByListing(
-            @PathVariable UUID listingId) {
+            @PathVariable UUID listingId,
+            Authentication authentication) {
         log.info("REST request to get photos for listing ID: {}", listingId);
+        listingAuthorizationService.assertCanReadListing(listingId, authentication);
         List<ListingPhotoResponse> response = listingPhotoService.getPhotosByListing(listingId);
         return ResponseEntity.ok(
                 ApiResponse.<List<ListingPhotoResponse>>builder()
@@ -98,7 +105,7 @@ public class ListingPhotoController {
                         .build());
     }
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @CanManageListing
     @PatchMapping("/{photoId}/set-cover")
     public ResponseEntity<ApiResponse<Void>> setCoverPhoto(
             @PathVariable UUID listingId,
@@ -112,7 +119,7 @@ public class ListingPhotoController {
                         .build());
     }
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @CanManageListing
     @PutMapping("/reorder")
     public ResponseEntity<ApiResponse<Void>> reorderPhotos(
             @PathVariable UUID listingId,

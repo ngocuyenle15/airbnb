@@ -28,14 +28,14 @@ public class ListingPricing extends BaseEntity {
     @JoinColumn(name = "listing_id", nullable = false, unique = true)
     Listing listing;
     
-    @Column(name = "base_price", nullable = false, precision = 10, scale = 2)
+    @Column(name = "base_price", nullable = false, precision = 14, scale = 2)
     BigDecimal basePrice;
     
     @Column(nullable = false, length = 3)
     @Builder.Default
     String currency = "VND";
     
-    @Column(name = "cleaning_fee", precision = 10, scale = 2)
+    @Column(name = "cleaning_fee", precision = 14, scale = 2)
     @Builder.Default
     BigDecimal cleaningFee = BigDecimal.ZERO;
     
@@ -43,7 +43,7 @@ public class ListingPricing extends BaseEntity {
     @Builder.Default
     BigDecimal serviceFeePercentage = BigDecimal.ZERO;
     
-    @Column(name = "weekend_price", precision = 10, scale = 2)
+    @Column(name = "weekend_price", precision = 14, scale = 2)
     BigDecimal weekendPrice;
     
     @Column(name = "weekly_discount", precision = 5, scale = 2)

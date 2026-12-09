@@ -5,8 +5,13 @@ import { Bell, CheckCheck, ChevronRight, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSelector } from "react-redux";
 
-import { notificationAPI, type NotificationItem } from "@/api/endpoints/notification";
+import {
+  notificationAPI,
+  type NotificationItem,
+} from "@/api/endpoints/notification";
 import { selectIsAuthenticated } from "@/features/auth/authSelectors";
+import { parseJwt } from "@/lib/jwt";
+import { NOTIFICATION_CACHE_KEY_PREFIX } from "@/lib/auth-storage";
 import { cn } from "@/lib/utils";
 import type { RootState } from "@/store";
 import { ScrollArea } from "../ui/scroll-area";
@@ -16,14 +21,24 @@ type CachedBellState = {
   unreadCount: number;
 };
 
-const NOTIFICATION_CACHE_KEY = "airbnb:notifications:bell-cache";
+const SAFE_NOTIFICATION_PATH_PREFIXES = [
+  "/admin",
+  "/host",
+  "/rooms",
+  "/trips",
+  "/users/profile",
+  "/wishlists",
+];
 
 function formatRelativeTime(value?: string) {
   if (!value) return "";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
 
-  const diffMinutes = Math.max(0, Math.floor((Date.now() - date.getTime()) / 60000));
+  const diffMinutes = Math.max(
+    0,
+    Math.floor((Date.now() - date.getTime()) / 60000),
+  );
   if (diffMinutes < 1) return "now";
   if (diffMinutes < 60) return `${diffMinutes}m`;
   const diffHours = Math.floor(diffMinutes / 60);
@@ -34,12 +49,14 @@ function formatRelativeTime(value?: string) {
 function normalizeStringValue(value: unknown) {
   if (value == null) return "";
   if (typeof value === "string") return value.trim();
-  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  if (typeof value === "number" || typeof value === "boolean")
+    return String(value);
   if (typeof value === "object") {
     const record = value as Record<string, unknown>;
     const direct = record._id ?? record.id ?? record.value;
     if (typeof direct === "string") return direct.trim();
-    if (typeof direct === "number" || typeof direct === "boolean") return String(direct);
+    if (typeof direct === "number" || typeof direct === "boolean")
+      return String(direct);
   }
   return String(value).trim();
 }
@@ -116,9 +133,33 @@ function resolveNotificationHref(notification: NotificationItem) {
   const meta = notification.meta ?? {};
   const explicitHref = normalizeStringValue(meta.href) || null;
 
-  if (explicitHref) return explicitHref;
+  if (explicitHref) {
+    try {
+      if (
+        !explicitHref.startsWith("/") ||
+        explicitHref.startsWith("//") ||
+        explicitHref.includes("\\")
+      ) {
+        return null;
+      }
+      const base = "https://notification.local";
+      const parsed = new URL(explicitHref, base);
+      const allowed = SAFE_NOTIFICATION_PATH_PREFIXES.some(
+        (prefix) =>
+          parsed.pathname === prefix ||
+          parsed.pathname.startsWith(`${prefix}/`),
+      );
+      if (parsed.origin !== base || !allowed) return null;
+      return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+    } catch {
+      return null;
+    }
+  }
 
-  if (notification.type === "LISTING_SUSPENDED" || notification.type === "LISTING_UNSUSPENDED") {
+  if (
+    notification.type === "LISTING_SUSPENDED" ||
+    notification.type === "LISTING_UNSUSPENDED"
+  ) {
     return "/host/listings";
   }
 
@@ -153,7 +194,12 @@ export default function NotificationBell() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [loading, setLoading] = useState(false);
   const [pageSize, setPageSize] = useState(20);
-  const loadedCacheRef = useRef(false);
+  const [hasMore, setHasMore] = useState(false);
+  const loadedCacheKeyRef = useRef<string | null>(null);
+  const notificationCacheKey = useMemo(() => {
+    const subject = token ? parseJwt(token)?.sub : null;
+    return subject ? `${NOTIFICATION_CACHE_KEY_PREFIX}:${subject}` : null;
+  }, [token]);
 
   const sortedItems = useMemo(
     () =>
@@ -171,24 +217,28 @@ export default function NotificationBell() {
   );
 
   const sortedVisibleItems = useMemo(
-    () =>
-      sortedItems.slice(0, pageSize),
+    () => sortedItems.slice(0, pageSize),
     [pageSize, sortedItems],
   );
 
   const readCache = useCallback((): CachedBellState | null => {
-    if (typeof window === "undefined") return null;
-    const sources = [window.sessionStorage, window.localStorage];
+    if (typeof window === "undefined" || !notificationCacheKey) return null;
+    // S3: sessionStorage only. The cache holds booking/refund/complaint texts and must not
+    // survive the browser session; localStorage entries from older builds are purged on logout.
+    const sources = [window.sessionStorage];
     for (const source of sources) {
       try {
-        const raw = source.getItem(NOTIFICATION_CACHE_KEY);
+        const raw = source.getItem(notificationCacheKey);
         if (!raw) continue;
         const parsed = JSON.parse(raw) as Partial<CachedBellState>;
         if (Array.isArray(parsed.items)) {
           const items = parsed.items.filter((item) => item.type !== "MESSAGE");
           return {
             items,
-            unreadCount: items.filter((item) => !item.read).length,
+            unreadCount:
+              typeof parsed.unreadCount === "number"
+                ? parsed.unreadCount
+                : items.filter((item) => !item.read).length,
           };
         }
       } catch {
@@ -196,74 +246,100 @@ export default function NotificationBell() {
       }
     }
     return null;
-  }, []);
+  }, [notificationCacheKey]);
 
   const writeCache = useCallback(
     (nextItems: NotificationItem[], nextUnreadCount: number) => {
-      if (typeof window === "undefined") return;
+      if (typeof window === "undefined" || !notificationCacheKey) return;
       const payload = JSON.stringify({
         items: nextItems,
         unreadCount: nextUnreadCount,
         savedAt: Date.now(),
       });
       try {
-        window.sessionStorage.setItem(NOTIFICATION_CACHE_KEY, payload);
-        window.localStorage.setItem(NOTIFICATION_CACHE_KEY, payload);
+        window.sessionStorage.setItem(notificationCacheKey, payload);
       } catch {
         // ignore storage failures
       }
     },
-    [],
+    [notificationCacheKey],
   );
 
+  // Latest values for callbacks that must not re-run effects: the SSE stream used to be closed
+  // and reopened on every token refresh (minutes) and every "Load more".
+  const pageSizeRef = useRef(pageSize);
+  pageSizeRef.current = pageSize;
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  const unreadRef = useRef(unreadCount);
+  unreadRef.current = unreadCount;
+  // The signed-in identity (JWT sub), stable across token refreshes. The API client and the
+  // stream read the current token themselves.
+  const sessionKey = isAuthenticated ? notificationCacheKey : null;
+
   const refreshNotifications = useCallback(
-    async (limit = pageSize) => {
-      if (!isAuthenticated || !token) return;
+    async (limit: number, signal?: AbortSignal) => {
+      if (!sessionKey || signal?.aborted) return;
 
       setLoading(true);
       try {
+        // Ask for one extra item: the list endpoint returns at most `limit`, so this is the only
+        // way to know whether "Load more" has anything to load.
         const listResponse = await notificationAPI.getMyNotifications(
           false,
-          limit,
+          limit + 1,
         );
 
-        const rawItems = listResponse.data.items ?? [];
+        if (signal?.aborted) return;
+
+        const fetched = listResponse.data.items ?? [];
+        const rawItems = fetched.slice(0, limit);
         const nextUnread = listResponse.data.totalUnread ?? 0;
 
+        itemsRef.current = rawItems;
+        unreadRef.current = nextUnread;
         setItems(rawItems);
+        setHasMore(fetched.length > limit);
         setUnreadCount(nextUnread);
         writeCache(rawItems, nextUnread);
       } catch {
         // keep current state
       } finally {
-        setLoading(false);
+        if (!signal?.aborted) {
+          setLoading(false);
+        }
       }
     },
-    [isAuthenticated, pageSize, token, writeCache],
+    [sessionKey, writeCache],
   );
 
   useEffect(() => {
-    if (!isAuthenticated || !token) {
+    if (!sessionKey) {
+      loadedCacheKeyRef.current = null;
+      itemsRef.current = [];
+      unreadRef.current = 0;
       setOpen(false);
       setItems([]);
       setUnreadCount(0);
+      setHasMore(false);
+      setPageSize(20);
       return;
     }
 
-    if (!loadedCacheRef.current) {
+    if (loadedCacheKeyRef.current !== sessionKey) {
       const cached = readCache();
+      loadedCacheKeyRef.current = sessionKey;
       if (cached) {
-        loadedCacheRef.current = true;
         setItems(cached.items);
         setUnreadCount(cached.unreadCount);
       }
     }
 
     void refreshNotifications(pageSize);
-  }, [isAuthenticated, pageSize, readCache, refreshNotifications, token]);
+  }, [sessionKey, pageSize, readCache, refreshNotifications]);
 
   useEffect(() => {
-    if (!isAuthenticated || !token) return;
+    if (!sessionKey) return;
 
     const controller = new AbortController();
 
@@ -277,26 +353,26 @@ export default function NotificationBell() {
             onNotification: (notification) => {
               if (!notification.id || notification.type === "MESSAGE") return;
 
-              setItems((currentItems) => {
-                const alreadyPresent = currentItems.some(
-                  (item) => item.id === notification.id,
-                );
-                const nextItems = [
-                  notification,
-                  ...currentItems.filter((item) => item.id !== notification.id),
-                ].slice(0, 100);
+              // Compute next state outside the updaters: side effects inside a state updater
+              // run twice in StrictMode (unread count +2, cache written twice).
+              const currentItems = itemsRef.current;
+              const alreadyPresent = currentItems.some(
+                (item) => item.id === notification.id,
+              );
+              const nextItems = [
+                notification,
+                ...currentItems.filter((item) => item.id !== notification.id),
+              ].slice(0, 100);
+              const nextUnread =
+                alreadyPresent || notification.read
+                  ? unreadRef.current
+                  : unreadRef.current + 1;
 
-                setUnreadCount((currentUnread) => {
-                  const nextUnread =
-                    alreadyPresent || notification.read
-                      ? currentUnread
-                      : currentUnread + 1;
-                  writeCache(nextItems, nextUnread);
-                  return nextUnread;
-                });
-
-                return nextItems;
-              });
+              itemsRef.current = nextItems;
+              unreadRef.current = nextUnread;
+              setItems(nextItems);
+              setUnreadCount(nextUnread);
+              writeCache(nextItems, nextUnread);
             },
           });
           reconnectDelayMs = 1000;
@@ -310,7 +386,7 @@ export default function NotificationBell() {
         }
 
         if (controller.signal.aborted) return;
-        await refreshNotifications(pageSize);
+        await refreshNotifications(pageSizeRef.current, controller.signal);
         await waitForReconnect(reconnectDelayMs, controller.signal);
         reconnectDelayMs = Math.min(reconnectDelayMs * 2, 30000);
       }
@@ -318,17 +394,7 @@ export default function NotificationBell() {
 
     void connect();
     return () => controller.abort();
-  }, [isAuthenticated, pageSize, refreshNotifications, token, writeCache]);
-
-  useEffect(() => {
-    if (!isAuthenticated || !token) return;
-
-    const interval = window.setInterval(() => {
-      void refreshNotifications(pageSize);
-    }, 30000);
-
-    return () => window.clearInterval(interval);
-  }, [isAuthenticated, pageSize, refreshNotifications, token]);
+  }, [sessionKey, refreshNotifications, writeCache]);
 
   useEffect(() => {
     const handleOutsideClick = (event: MouseEvent) => {
@@ -343,12 +409,12 @@ export default function NotificationBell() {
 
   const handleMarkAllRead = async () => {
     if (unreadCount <= 0) return;
+    const nextItems = itemsRef.current.map((item) => ({ ...item, read: true }));
+    itemsRef.current = nextItems;
+    unreadRef.current = 0;
     setUnreadCount(0);
-    setItems((current) => {
-      const nextItems = current.map((item) => ({ ...item, read: true }));
-      writeCache(nextItems, 0);
-      return nextItems;
-    });
+    setItems(nextItems);
+    writeCache(nextItems, 0);
     try {
       await notificationAPI.markAllRead();
     } catch {
@@ -359,10 +425,15 @@ export default function NotificationBell() {
   const handleNotificationClick = useCallback(
     async (notification: NotificationItem) => {
       if (!notification.read) {
-        setUnreadCount((current) => Math.max(0, current - 1));
-        setItems((current) =>
-          current.map((item) => (item.id === notification.id ? { ...item, read: true } : item)),
+        const nextUnread = Math.max(0, unreadRef.current - 1);
+        const nextItems = itemsRef.current.map((item) =>
+          item.id === notification.id ? { ...item, read: true } : item,
         );
+        itemsRef.current = nextItems;
+        unreadRef.current = nextUnread;
+        setUnreadCount(nextUnread);
+        setItems(nextItems);
+        writeCache(nextItems, nextUnread);
 
         if (isMongoObjectId(notification.id)) {
           void notificationAPI.markRead(notification.id).catch(() => {
@@ -373,14 +444,45 @@ export default function NotificationBell() {
 
       setOpen(false);
     },
-    [pageSize, refreshNotifications],
+    [pageSize, refreshNotifications, writeCache],
+  );
+
+  const handleDeleteNotification = useCallback(
+    async (
+      event: React.MouseEvent<HTMLButtonElement>,
+      notification: NotificationItem,
+    ) => {
+      event.preventDefault();
+      event.stopPropagation();
+
+      const nextItems = itemsRef.current.filter(
+        (item) => item.id !== notification.id,
+      );
+      const nextUnread = notification.read
+        ? unreadRef.current
+        : Math.max(0, unreadRef.current - 1);
+      itemsRef.current = nextItems;
+      unreadRef.current = nextUnread;
+      setItems(nextItems);
+      setUnreadCount(nextUnread);
+      writeCache(nextItems, nextUnread);
+
+      try {
+        await notificationAPI.deleteNotification(notification.id);
+      } catch {
+        void refreshNotifications(pageSize);
+      }
+    },
+    [pageSize, refreshNotifications, writeCache],
   );
 
   const renderNotificationItem = useCallback(
     (notification: NotificationItem) => {
       const containerClass = cn(
         "flex w-full gap-3 px-4 py-3 text-left transition hover:bg-zinc-50",
-        notification.read ? "bg-white" : "border-l-4 border-l-rose-500 bg-rose-50/70",
+        notification.read
+          ? "bg-white"
+          : "border-l-4 border-l-rose-500 bg-rose-50/70",
       );
 
       const avatarNode = (
@@ -395,23 +497,43 @@ export default function NotificationBell() {
           <div className="min-w-0 flex-1">
             <div className="flex items-start justify-between gap-3">
               <div className="flex min-w-0 items-start gap-2">
-                {!notification.read ? <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-rose-500" /> : null}
-                <p className={cn("truncate text-sm", notification.read ? "font-medium text-zinc-900" : "font-semibold text-zinc-950")}>
+                {!notification.read ? (
+                  <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-rose-500" />
+                ) : null}
+                <p
+                  className={cn(
+                    "truncate text-sm",
+                    notification.read
+                      ? "font-medium text-zinc-900"
+                      : "font-semibold text-zinc-950",
+                  )}
+                >
                   {buildPreviewTitle(notification)}
                 </p>
               </div>
-              <span className="shrink-0 text-[11px] text-zinc-500">{formatRelativeTime(notification.createdAt)}</span>
+              <span className="shrink-0 text-[11px] text-zinc-500">
+                {formatRelativeTime(notification.createdAt)}
+              </span>
             </div>
-            <p className={cn("mt-1 line-clamp-2 text-sm", notification.read ? "text-zinc-600" : "font-medium text-zinc-700")}>
+            <p
+              className={cn(
+                "mt-1 line-clamp-2 text-sm",
+                notification.read
+                  ? "text-zinc-600"
+                  : "font-medium text-zinc-700",
+              )}
+            >
               {notification.message}
             </p>
           </div>
 
-          {notification.read ? <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-zinc-300" /> : null}
+          {notification.read ? (
+            <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-zinc-300" />
+          ) : null}
         </>
       );
 
-      return resolveNotificationHref(notification) ? (
+      const rowContent = resolveNotificationHref(notification) ? (
         <Link
           href={resolveNotificationHref(notification) as string}
           onClick={() => void handleNotificationClick(notification)}
@@ -428,17 +550,38 @@ export default function NotificationBell() {
           {bodyNode}
         </button>
       );
+
+      return (
+        <div className="group relative flex items-stretch">
+          <div className="min-w-0 flex-1">{rowContent}</div>
+          <button
+            type="button"
+            onClick={(event) => void handleDeleteNotification(event, notification)}
+            aria-label="Delete notification"
+            title="Delete notification"
+            className="flex shrink-0 items-center justify-center px-2.5 text-zinc-400 opacity-70 transition hover:bg-zinc-100 hover:text-rose-600 group-hover:opacity-100"
+          >
+            <span aria-hidden="true" className="text-sm font-semibold leading-none">
+              ×
+            </span>
+          </button>
+        </div>
+      );
     },
-    [handleNotificationClick],
+    [handleDeleteNotification, handleNotificationClick],
   );
 
-  const handleLoadMore = async () => {
-    const nextSize = Math.min(pageSize + 20, 100);
-    setPageSize(nextSize);
-    await refreshNotifications(nextSize);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  const handleLoadMore = () => {
+    setPageSize((current) => Math.min(current + 20, 100));
   };
 
-  if (!isAuthenticated) return null;
+  if (!mounted || !isAuthenticated) return null;
 
   return (
     <div ref={panelRef} className="relative">
@@ -460,12 +603,16 @@ export default function NotificationBell() {
       </button>
 
       {open ? (
-        <div className="absolute right-0 top-full z-50 mt-3 w-[420px] overflow-hidden rounded-[20px] border border-zinc-200 bg-white shadow-[0_18px_60px_rgba(15,23,42,0.16)]">
+        <div className="absolute right-0 top-full z-50 mt-3 w-[420px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-[20px] border border-zinc-200 bg-white shadow-[0_18px_60px_rgba(15,23,42,0.16)]">
           <div className="border-b border-zinc-100 bg-zinc-50/80 px-4 py-3">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="text-sm font-semibold text-zinc-900">Notifications</p>
-                <p className="text-xs text-zinc-500">{unreadCount > 0 ? `${unreadCount} unread` : "All caught up"}</p>
+                <p className="text-sm font-semibold text-zinc-900">
+                  Notifications
+                </p>
+                <p className="text-xs text-zinc-500">
+                  {unreadCount > 0 ? `${unreadCount} unread` : "All caught up"}
+                </p>
               </div>
 
               <div className="flex items-center gap-1.5">
@@ -475,14 +622,18 @@ export default function NotificationBell() {
                   className="inline-flex h-8 w-8 items-center justify-center rounded-full text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900"
                   aria-label="Refresh notifications"
                 >
-                  <RefreshCw className={cn("h-4 w-4", loading ? "animate-spin" : "")} />
+                  <RefreshCw
+                    className={cn("h-4 w-4", loading ? "animate-spin" : "")}
+                  />
                 </button>
                 <button
                   type="button"
                   onClick={() => void handleMarkAllRead()}
                   className={cn(
                     "inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition",
-                    unreadCount > 0 ? "bg-rose-500 text-white hover:bg-rose-600" : "bg-zinc-100 text-zinc-400",
+                    unreadCount > 0
+                      ? "bg-rose-500 text-white hover:bg-rose-600"
+                      : "bg-zinc-100 text-zinc-400",
                   )}
                   aria-label="Mark all notifications as read"
                 >
@@ -505,18 +656,22 @@ export default function NotificationBell() {
             <div className="divide-y divide-zinc-100 pr-1">
               {sortedVisibleItems.length > 0 ? (
                 sortedVisibleItems.map((notification) => (
-                  <div key={notification.id}>{renderNotificationItem(notification)}</div>
+                  <div key={notification.id}>
+                    {renderNotificationItem(notification)}
+                  </div>
                 ))
               ) : (
-                <div className="px-4 py-10 text-center text-sm text-zinc-500">No notifications yet.</div>
+                <div className="px-4 py-10 text-center text-sm text-zinc-500">
+                  No notifications yet.
+                </div>
               )}
             </div>
 
-            {sortedItems.length > pageSize ? (
+            {hasMore && pageSize < 100 ? (
               <div className="border-t border-zinc-100 px-4 py-3">
                 <button
                   type="button"
-                  onClick={() => void handleLoadMore()}
+                  onClick={handleLoadMore}
                   className="w-full rounded-full border border-zinc-200 px-3 py-2 text-xs font-semibold text-zinc-700 transition hover:border-zinc-900 hover:text-zinc-900"
                 >
                   Load more

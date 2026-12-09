@@ -18,6 +18,8 @@ public class CreateBookingResponse {
     private String hostId;
     private BookingStatus status;
     private long totalAmount;
+    private Long platformFeeAmount;
+    private Long hostAmount;
     private String currency;
     private LocalDateTime expiresAt;
     private String message;  // Message thông báo cho user

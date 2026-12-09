@@ -130,8 +130,8 @@ public class BookingDetailResponse {
         private BigDecimal taxes;
         private String currency;
         private String refundPolicy;
-        private String stripePaymentIntentId;
-        private String stripePaymentStatus;
+        private String providerTransactionReference;
+        private String paymentStatus;
     }
 
     @Data

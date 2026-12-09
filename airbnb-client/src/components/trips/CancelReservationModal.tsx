@@ -8,6 +8,7 @@ import type {
   BookingPaymentSummary,
   GuestCancellationQuoteResponse,
 } from "@/types/booking.type";
+import { parseBackendInstant, serverNow } from "@/lib/server-clock";
 
 interface CancelReservationModalProps {
   isOpen: boolean;
@@ -40,6 +41,22 @@ export function CancelReservationModal({
     if (isOpen) setReason("");
   }, [isOpen]);
 
+  // quoteExpired is computed during render; re-render exactly when the quote expires so Confirm
+  // is disabled even if nothing else changes while the modal is open.
+  const [, setExpiryTick] = useState(0);
+  const expiresAtMs = quote ? parseBackendInstant(quote.expiresAt) : Number.NaN;
+  useEffect(() => {
+    if (!isOpen || !Number.isFinite(expiresAtMs)) return;
+    const delay = expiresAtMs - serverNow();
+    if (delay <= 0) return;
+    const timer = window.setTimeout(
+      () => setExpiryTick((tick) => tick + 1),
+      // setTimeout overflows above ~24.8 days; quotes live minutes, cap defensively.
+      Math.min(delay + 50, 2_147_000_000),
+    );
+    return () => window.clearTimeout(timer);
+  }, [isOpen, expiresAtMs]);
+
   if (!isOpen) return null;
 
   const reasons = [
@@ -53,10 +70,12 @@ export function CancelReservationModal({
 
   const currency = quote?.currency ?? payment?.currency ?? "USD";
   const refundAmount = Number(quote?.refundAmount ?? 0);
-  const quoteExpired = quote ? new Date(quote.expiresAt).getTime() <= Date.now() : false;
-  const canConfirm = Boolean(reason && quote && !quoteExpired && !quoteLoading && !submitting);
+  const quoteExpired = quote ? expiresAtMs <= serverNow() : false;
+  const canConfirm = Boolean(
+    reason && quote && !quoteExpired && !quoteLoading && !submitting,
+  );
   const quoteExpiresAt = quote
-    ? new Date(quote.expiresAt).toLocaleTimeString("en-US", {
+    ? new Date(expiresAtMs).toLocaleTimeString("en-US", {
         hour: "numeric",
         minute: "2-digit",
       })
@@ -147,7 +166,10 @@ export function CancelReservationModal({
                 <div className="flex justify-between text-sm">
                   <span className="text-slate-600">Non-refundable</span>
                   <span className="font-medium text-slate-900">
-                    {formatCurrency(Number(quote.nonRefundableAmount), currency)}
+                    {formatCurrency(
+                      Number(quote.nonRefundableAmount),
+                      currency,
+                    )}
                   </span>
                 </div>
                 <div className="mt-2 flex justify-between text-sm">
@@ -166,6 +188,16 @@ export function CancelReservationModal({
                   Quote expires at {quoteExpiresAt}. Confirming after expiry
                   requires a new quote.
                 </p>
+                {quoteExpired ? (
+                  <button
+                    type="button"
+                    onClick={onRetryQuote}
+                    className="mt-3 inline-flex items-center gap-2 text-sm font-medium text-rose-600 underline underline-offset-2 hover:text-rose-700"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    Get a new quote
+                  </button>
+                ) : null}
               </div>
             </div>
           ) : null}
@@ -194,7 +226,11 @@ export function CancelReservationModal({
             disabled={!canConfirm}
             className="mb-3 w-full rounded-xl bg-rose-500 py-3 text-sm font-medium text-white transition-colors hover:bg-rose-600 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {submitting ? "Cancelling..." : quoteExpired ? "Quote expired" : "Confirm cancellation"}
+            {submitting
+              ? "Cancelling..."
+              : quoteExpired
+                ? "Quote expired"
+                : "Confirm cancellation"}
           </button>
           <button
             type="button"

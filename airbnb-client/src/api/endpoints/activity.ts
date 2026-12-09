@@ -14,32 +14,14 @@ export interface ActivityResponse {
   message?: string;
 }
 
-const getCurrentToken = (token: string | null) => {
-  if (typeof window === "undefined") return token;
-
-  return localStorage.getItem("access_token") ?? token;
-};
-
-const withAuth = (token: string | null) => {
-  const currentToken = getCurrentToken(token);
-
-  return {
-    headers: currentToken
-      ? { Authorization: `Bearer ${currentToken}` }
-      : undefined,
-  };
-};
-
 export const activityAPI = {
   recordActivity: (
-    token: string | null,
     listingId: string,
     payload: ActivityRequest,
   ): Promise<AxiosResponse<ActivityResponse>> => {
     return apiClient.post(
-      `${prefix}/listings/${listingId}/activity`,
+      `${prefix}/listings/${encodeURIComponent(listingId)}/activity`,
       payload,
-      withAuth(token),
     );
   },
 };

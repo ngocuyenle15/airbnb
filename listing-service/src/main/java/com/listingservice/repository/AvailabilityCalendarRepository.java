@@ -51,6 +51,15 @@ public interface AvailabilityCalendarRepository extends JpaRepository<Availabili
         @Param("startDate") LocalDate startDate,
         @Param("endDate") LocalDate endDate
     );
+
+    @Query("SELECT DISTINCT ac.listing.listingId FROM AvailabilityCalendar ac " +
+           "WHERE ac.listing.listingId IN :listingIds " +
+           "AND ac.date BETWEEN :startDate AND :endDate AND ac.isAvailable = false")
+    List<UUID> findBlockedListingIdsInRange(
+        @Param("listingIds") List<UUID> listingIds,
+        @Param("startDate") LocalDate startDate,
+        @Param("endDate") LocalDate endDate
+    );
     
     // Xóa theo listing
     void deleteByListingListingId(UUID listingId);

@@ -27,6 +27,9 @@ public class BookingResponse {
     private LocalDateTime scheduledCheckOutAt;
     private Integer totalNights;
     private BigDecimal totalAmount;
+    private Long platformFeeAmount;
+    private Long hostAmount;
+    private boolean hasOpenComplaint;
     private String currency;
     private BookingStatus status;
     private String statusDisplayName;

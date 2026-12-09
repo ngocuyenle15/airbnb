@@ -5,8 +5,9 @@ import com.userservice.entity.User;
 import com.userservice.repository.ListingServiceClient;
 import com.userservice.repository.RatingServiceClient;
 import com.userservice.repository.UserRepository;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
+import lombok.extern.slf4j.Slf4j;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -20,17 +21,30 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 
 @Service
-@RequiredArgsConstructor
+@Slf4j
 public class PublicProfileService {
 
   private final UserRepository userRepository;
   private final ListingServiceClient listingServiceClient;
   private final RatingServiceClient ratingServiceClient;
+  private final Executor publicProfileExecutor;
+
+  public PublicProfileService(
+      UserRepository userRepository,
+      ListingServiceClient listingServiceClient,
+      RatingServiceClient ratingServiceClient,
+      @Qualifier("publicProfileExecutor") Executor publicProfileExecutor) {
+    this.userRepository = userRepository;
+    this.listingServiceClient = listingServiceClient;
+    this.ratingServiceClient = ratingServiceClient;
+    this.publicProfileExecutor = publicProfileExecutor;
+  }
 
   private static final int REVIEWS_PAGE_SIZE = 6;
-  private static final int LISTINGS_PAGE_SIZE = 20;
+  private static final int LISTINGS_PAGE_SIZE = 8;
   private static final int LISTINGS_DISPLAY_LIMIT = 8;
 
   public Optional<PublicHostResponseDTO> getByKeycloakUserId(String keycloakUserId) {
@@ -63,10 +77,11 @@ public class PublicProfileService {
     return new PublicHostResponseDTO(
         u.getUserId(),
         u.getKeycloakUserId(),
-        u.getFullName(),
+        u.getFullName().trim(),
         u.getAvatarUrl(),
         u.getHostProfile() != null ? u.getHostProfile().getIsSuperhost() : false,
-        u.getCreatedAt().atZone(ZoneId.systemDefault()).toInstant()
+        u.getHostProfile() != null && Boolean.TRUE.equals(u.getHostProfile().getGovernmentIdVerified()),
+        u.getCreatedAt() != null ? u.getCreatedAt().atZone(ZoneId.systemDefault()).toInstant() : null
     );
   }
 
@@ -78,22 +93,26 @@ public class PublicProfileService {
     hostPayload.put("fullName", host.fullName());
     hostPayload.put("avatarUrl", host.avatarUrl() == null ? "" : host.avatarUrl());
     hostPayload.put("isSuperhost", host.superHost() != null && host.superHost());
-    hostPayload.put("identityVerified", true);
+    hostPayload.put("identityVerified", Boolean.TRUE.equals(host.identityVerified()));
     hostPayload.put("location", "");
     hostPayload.put("hostSince", host.joinedAt() == null ? "" : host.joinedAt().toString());
     hostPayload.put("responseRate", "N/A");
     hostPayload.put("responseTime", "N/A");
 
     CompletableFuture<Map<String, Object>> reviewsFuture =
-        CompletableFuture.supplyAsync(() -> fetchReviewsPage(hostId, reviewPage));
+        CompletableFuture.supplyAsync(() -> fetchReviewsPage(hostId, reviewPage), publicProfileExecutor);
     CompletableFuture<Map<String, Object>> listingsFuture =
-        CompletableFuture.supplyAsync(() -> fetchListingsPage(hostId, listingPage));
+        CompletableFuture.supplyAsync(() -> fetchListingsPage(hostId, listingPage), publicProfileExecutor);
     CompletableFuture<Map<String, Object>> ratingFuture =
-        CompletableFuture.supplyAsync(() -> fetchRatingSummary(hostId));
+        CompletableFuture.supplyAsync(() -> fetchRatingSummary(hostId), publicProfileExecutor);
 
     Map<String, Object> reviewsPagePayload = reviewsFuture.join();
     Map<String, Object> listingsPagePayload = listingsFuture.join();
     Map<String, Object> ratingSummary = ratingFuture.join();
+    List<String> unavailableSections = new ArrayList<>();
+    recordAvailability(reviewsPagePayload, "reviews", unavailableSections);
+    recordAvailability(listingsPagePayload, "listings", unavailableSections);
+    recordAvailability(ratingSummary, "ratingSummary", unavailableSections);
 
     long reviewsCount = toLong(ratingSummary.get("reviewCount"));
     double overallRating = toDouble(ratingSummary.get("overallRating"));
@@ -140,6 +159,7 @@ public class PublicProfileService {
     payload.put("stats", statsPayload);
     payload.put("reviews", reviewsPayload);
     payload.put("listings", listingsPayload);
+    payload.put("unavailableSections", unavailableSections);
     return payload;
   }
 
@@ -152,7 +172,7 @@ public class PublicProfileService {
           hostId, reviewPage, REVIEWS_PAGE_SIZE, "createdAt", "DESC");
 
       if (response == null) {
-        return new LinkedHashMap<>();
+        return unavailablePayload();
       }
 
       List<Map<String, Object>> items = new ArrayList<>();
@@ -166,7 +186,6 @@ public class PublicProfileService {
             review.put("listingId", listingId);
             review.put("reviewerName", itemMap.get("reviewerFullName"));
             review.put("reviewerAvatarUrl", itemMap.get("reviewerAvatarUrl"));
-            review.put("reviewerLocation", itemMap.get("reviewerLocation"));
             review.put("createdAt", itemMap.get("createdAt"));
             review.put("comment", itemMap.get("review"));
             review.put("rating", itemMap.get("overallRating"));
@@ -180,9 +199,11 @@ public class PublicProfileService {
       normalized.put("page", response.getOrDefault("number", reviewPage));
       normalized.put("size", response.getOrDefault("size", REVIEWS_PAGE_SIZE));
       normalized.put("totalElements", response.getOrDefault("totalElements", 0L));
+      normalized.put("_available", true);
       return normalized;
     } catch (Exception ex) {
-      return new LinkedHashMap<>();
+      log.warn("Rating service unavailable while loading reviews for host={}", hostId);
+      return unavailablePayload();
     }
   }
 
@@ -193,7 +214,7 @@ public class PublicProfileService {
           hostId, listingPage, LISTINGS_PAGE_SIZE, "ACTIVE", "createdAt", "DESC");
 
       if (response == null) {
-        return new LinkedHashMap<>();
+        return unavailablePayload();
       }
 
       Map<String, Object> normalized = new LinkedHashMap<>();
@@ -201,18 +222,41 @@ public class PublicProfileService {
       normalized.put("page", response.getOrDefault("number", listingPage));
       normalized.put("size", response.getOrDefault("size", LISTINGS_PAGE_SIZE));
       normalized.put("totalElements", response.getOrDefault("totalElements", 0L));
+      normalized.put("_available", true);
       return normalized;
     } catch (Exception ex) {
-      return new LinkedHashMap<>();
+      log.warn("Listing service unavailable while loading public profile host={}", hostId);
+      return unavailablePayload();
     }
   }
 
   private Map<String, Object> fetchRatingSummary(String hostId) {
     try {
       Map<String, Object> response = ratingServiceClient.getHostRatingSummary(hostId);
-      return response == null ? new LinkedHashMap<>() : response;
+      if (response == null) {
+        return unavailablePayload();
+      }
+      Map<String, Object> normalized = new LinkedHashMap<>(response);
+      normalized.put("_available", true);
+      return normalized;
     } catch (Exception ex) {
-      return new LinkedHashMap<>();
+      log.warn("Rating service unavailable while loading summary for host={}", hostId);
+      return unavailablePayload();
+    }
+  }
+
+  private Map<String, Object> unavailablePayload() {
+    Map<String, Object> payload = new LinkedHashMap<>();
+    payload.put("_available", false);
+    return payload;
+  }
+
+  private void recordAvailability(
+      Map<String, Object> payload,
+      String section,
+      List<String> unavailableSections) {
+    if (!Boolean.TRUE.equals(payload.remove("_available"))) {
+      unavailableSections.add(section);
     }
   }
 
@@ -287,7 +331,20 @@ public class PublicProfileService {
     }
 
     try {
-      Map<String, Object> response = listingServiceClient.getListingsByHost(hostId);
+      List<UUID> uuids = listingIds.stream()
+          .map(id -> {
+            try {
+              return UUID.fromString(id);
+            } catch (IllegalArgumentException ex) {
+              return null;
+            }
+          })
+          .filter(java.util.Objects::nonNull)
+          .distinct()
+          .toList();
+      Map<String, Object> response = !uuids.isEmpty()
+          ? listingServiceClient.getListingsByIds(Map.of("listingIds", uuids))
+          : listingServiceClient.getListingsByHost(hostId);
       List<Map<String, Object>> items = extractItems(response.getOrDefault("data", response.get("content")));
       for (Map<String, Object> item : items) {
         String listingId = stringValue(

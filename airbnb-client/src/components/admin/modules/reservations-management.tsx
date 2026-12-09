@@ -2,10 +2,11 @@
 
 import { Ban, CalendarDays, ExternalLink, TicketCheck } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   type AdminReservationDetail,
   type AdminReservationSummary,
+  forceCancelAdminBooking,
   getAdminReservationDetail,
   listAdminReservations,
 } from "@/api/endpoints/admin";
@@ -19,12 +20,21 @@ import {
   AdminPageHeader,
   AdminSectionHeader,
   BookingStatusPill,
+  canForceCancelStatus,
   FieldLabel,
   formatAdminDate,
   getAdminErrorMessage,
   TextStatusPill,
 } from "@/components/admin/admin-ui";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -48,6 +58,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
+import { useSingleFlight } from "@/hooks/useSingleFlight";
 import { formatCurrency } from "@/lib/utils";
 import type { BookingStatus } from "@/types/booking.type";
 
@@ -73,6 +85,8 @@ type ReservationFilters = {
   listing: string;
   bookingCode: string;
 };
+
+const RESERVATIONS_PAGE_SIZE = 25;
 
 const initialFilters: ReservationFilters = {
   status: "ALL",
@@ -152,6 +166,17 @@ export function ReservationsManagementModule() {
   const { token } = useAdminToken();
   const [items, setItems] = useState<AdminReservationSummary[]>([]);
   const [filters, setFilters] = useState<ReservationFilters>(initialFilters);
+  // Text filters are debounced so typing a name doesn't fire one request per keystroke.
+  const [queryFilters, setQueryFilters] =
+    useState<ReservationFilters>(initialFilters);
+  const [page, setPage] = useState(0);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setQueryFilters(filters);
+      setPage(0);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [filters]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -159,8 +184,18 @@ export function ReservationsManagementModule() {
     null,
   );
   const [detail, setDetail] = useState<AdminReservationDetail | null>(null);
+  const detailRequestRef = useRef(0);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
+  const [forceCancelOpen, setForceCancelOpen] = useState(false);
+  const [forceCancelReason, setForceCancelReason] = useState("");
+  const [forceCancelAdminNote, setForceCancelAdminNote] = useState("");
+  const [forceCancelRefundAmount, setForceCancelRefundAmount] = useState("");
+  const [forceCancelError, setForceCancelError] = useState<string | null>(null);
+  const [forceCancelSuccess, setForceCancelSuccess] = useState<string | null>(
+    null,
+  );
+  const { run: runForceCancel, pending: forceCancelling } = useSingleFlight();
 
   useEffect(() => {
     let active = true;
@@ -168,15 +203,16 @@ export function ReservationsManagementModule() {
     setError(null);
 
     listAdminReservations(token, {
-      statuses: filters.status === "ALL" ? undefined : [filters.status],
-      checkInFrom: filters.checkInFrom || undefined,
-      checkInTo: filters.checkInTo || undefined,
-      guest: filters.guest || undefined,
-      host: filters.host || undefined,
-      listing: filters.listing || undefined,
-      bookingCode: filters.bookingCode || undefined,
-      page: 0,
-      size: 25,
+      statuses:
+        queryFilters.status === "ALL" ? undefined : [queryFilters.status],
+      checkInFrom: queryFilters.checkInFrom || undefined,
+      checkInTo: queryFilters.checkInTo || undefined,
+      guest: queryFilters.guest || undefined,
+      host: queryFilters.host || undefined,
+      listing: queryFilters.listing || undefined,
+      bookingCode: queryFilters.bookingCode || undefined,
+      page,
+      size: RESERVATIONS_PAGE_SIZE,
     })
       .then((response) => {
         if (!active) return;
@@ -199,7 +235,7 @@ export function ReservationsManagementModule() {
     return () => {
       active = false;
     };
-  }, [token, filters]);
+  }, [token, queryFilters, page]);
 
   const metrics = useMemo(() => {
     return {
@@ -224,17 +260,28 @@ export function ReservationsManagementModule() {
   }
 
   function openDetail(item: AdminReservationSummary) {
+    // S7: each open gets a sequence number. A slower response for a booking opened earlier must
+    // not overwrite the drawer of the booking the admin is looking at now.
+    const requestId = ++detailRequestRef.current;
+    const isCurrent = () => detailRequestRef.current === requestId;
+
     setSelected(item);
     setDetail(null);
     setDetailError(null);
+    setForceCancelSuccess(null);
+    setForceCancelError(null);
     setDrawerOpen(true);
     setDetailLoading(true);
 
     getAdminReservationDetail(token, item.bookingId)
       .then((response) => {
-        setDetail(response.data ?? null);
+        if (!isCurrent()) return;
+        const data = response.data ?? null;
+        // Defence in depth: never show a detail payload for another booking.
+        setDetail(data && data.bookingId === item.bookingId ? data : null);
       })
       .catch((err) => {
+        if (!isCurrent()) return;
         setDetailError(
           getAdminErrorMessage(
             err,
@@ -242,7 +289,81 @@ export function ReservationsManagementModule() {
           ),
         );
       })
-      .finally(() => setDetailLoading(false));
+      .finally(() => {
+        if (isCurrent()) setDetailLoading(false);
+      });
+  }
+
+  const parsedForceCancelRefund = (() => {
+    const trimmed = forceCancelRefundAmount.trim();
+    if (!trimmed) return 0;
+    if (!/^\d+$/.test(trimmed)) return Number.NaN;
+    const amount = Number(trimmed);
+    return Number.isSafeInteger(amount) && amount >= 0 ? amount : Number.NaN;
+  })();
+  const forceCancelRefundInvalid = Number.isNaN(parsedForceCancelRefund);
+
+  async function handleForceCancel() {
+    if (
+      !selected ||
+      !forceCancelReason.trim() ||
+      !forceCancelAdminNote.trim() ||
+      forceCancelRefundInvalid
+    ) {
+      return;
+    }
+
+    const bookingId = selected.bookingId;
+    setForceCancelError(null);
+    setForceCancelSuccess(null);
+    try {
+      await runForceCancel(async () => {
+        await forceCancelAdminBooking(token, bookingId, {
+          reason: forceCancelReason.trim(),
+          adminNote: forceCancelAdminNote.trim(),
+          refundAmount:
+            typeof parsedForceCancelRefund === "number"
+              ? parsedForceCancelRefund
+              : undefined,
+        });
+
+        setItems((current) =>
+          current.map((item) =>
+            item.bookingId === bookingId
+              ? { ...item, status: "CANCELLED_BY_ADMIN" }
+              : item,
+          ),
+        );
+        setSelected((current) =>
+          current && current.bookingId === bookingId
+            ? { ...current, status: "CANCELLED_BY_ADMIN" }
+            : current,
+        );
+        setDetail((current) =>
+          current && current.bookingId === bookingId
+            ? { ...current, status: "CANCELLED_BY_ADMIN" }
+            : current,
+        );
+        setForceCancelOpen(false);
+        setForceCancelReason("");
+        setForceCancelAdminNote("");
+        setForceCancelRefundAmount("");
+        setForceCancelSuccess("Reservation has been force cancelled.");
+
+        try {
+          const refreshed = await getAdminReservationDetail(token, bookingId);
+          if (refreshed.data?.bookingId === bookingId) {
+            setDetail(refreshed.data);
+          }
+        } catch {
+          // Status is already synced optimistically.
+        }
+      });
+    } catch (err) {
+      setForceCancelError(
+        getAdminErrorMessage(err, "Unable to force cancel this reservation."),
+      );
+    }
   }
 
   return (
@@ -434,6 +555,28 @@ export function ReservationsManagementModule() {
                 </TableBody>
               </Table>
             ) : null}
+            {/* The endpoint returns a plain page (no total), so a full page means "maybe more". */}
+            {!loading && !error && (page > 0 || items.length > 0) ? (
+              <div className="flex items-center justify-end gap-3 border-t border-[#ebebeb] px-4 py-3 text-sm text-[#6a6a6a]">
+                <span>Page {page + 1}</span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={page === 0}
+                  onClick={() => setPage((current) => Math.max(0, current - 1))}
+                >
+                  Previous
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={items.length < RESERVATIONS_PAGE_SIZE}
+                  onClick={() => setPage((current) => current + 1)}
+                >
+                  Next
+                </Button>
+              </div>
+            ) : null}
           </div>
         </AdminCard>
       </div>
@@ -462,6 +605,22 @@ export function ReservationsManagementModule() {
                     status={detail?.status ?? selected.status}
                   />
                   <div className="flex flex-wrap gap-2">
+                    {canForceCancelStatus(detail?.status ?? selected.status) ? (
+                      <Button
+                        type="button"
+                        variant="destructive"
+                        className="h-10 rounded-[8px]"
+                        onClick={() => {
+                          setForceCancelReason("");
+                          setForceCancelAdminNote("");
+                          setForceCancelRefundAmount("");
+                          setForceCancelError(null);
+                          setForceCancelOpen(true);
+                        }}
+                      >
+                        Force cancel
+                      </Button>
+                    ) : null}
                     <Button
                       asChild
                       variant="outline"
@@ -474,6 +633,12 @@ export function ReservationsManagementModule() {
                     </Button>
                   </div>
                 </div>
+
+                {forceCancelSuccess ? (
+                  <div className="rounded-[12px] border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+                    {forceCancelSuccess}
+                  </div>
+                ) : null}
 
                 {detailLoading ? <AdminLoadingRows rows={3} /> : null}
                 {!detailLoading && detailError ? (
@@ -517,7 +682,7 @@ export function ReservationsManagementModule() {
                     <div className="mt-3 space-y-3">
                       <DetailLine
                         label="Name"
-                        value={detail?.guest.name ?? getGuestLabel(selected)}
+                        value={detail?.guest?.name ?? getGuestLabel(selected)}
                       />
                     </div>
                   </div>
@@ -528,7 +693,7 @@ export function ReservationsManagementModule() {
                     <div className="mt-3 space-y-3">
                       <DetailLine
                         label="Name"
-                        value={detail?.host.name ?? getHostLabel(selected)}
+                        value={detail?.host?.name ?? getHostLabel(selected)}
                       />
                     </div>
                   </div>
@@ -540,7 +705,7 @@ export function ReservationsManagementModule() {
                       <DetailLine
                         label="Title"
                         value={
-                          detail?.listing.title ?? getListingLabel(selected)
+                          detail?.listing?.title ?? getListingLabel(selected)
                         }
                       />
                     </div>
@@ -585,7 +750,8 @@ export function ReservationsManagementModule() {
                               </p>
                               <TextStatusPill
                                 tone={
-                                  refund.status === "COMPLETED"
+                                  refund.status === "COMPLETED" ||
+                                  refund.status === "SENT"
                                     ? "success"
                                     : refund.status === "FAILED"
                                       ? "danger"
@@ -596,8 +762,9 @@ export function ReservationsManagementModule() {
                               </TextStatusPill>
                             </div>
                             <p className="mt-2 text-xs text-[#6a6a6a]">
-                              {refund.businessCause.replaceAll("_", " ")} /{" "}
-                              {formatAdminDate(refund.createdAt)}
+                              {refund.businessCause?.replaceAll("_", " ") ??
+                                "Unknown"}{" "}
+                              / {formatAdminDate(refund.createdAt)}
                             </p>
                           </div>
                         ))
@@ -639,6 +806,108 @@ export function ReservationsManagementModule() {
           </div>
         </SheetContent>
       </Sheet>
+
+      <Dialog
+        open={forceCancelOpen}
+        onOpenChange={(open) => {
+          if (!open && !forceCancelling) {
+            setForceCancelOpen(false);
+            setForceCancelError(null);
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Force cancel reservation</DialogTitle>
+            <DialogDescription>
+              {selected
+                ? `Force cancel reservation ${getSummaryCode(selected)}? This sets the booking status to CANCELLED_BY_ADMIN.`
+                : ""}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <FieldLabel label="Reason *">
+              <Input
+                value={forceCancelReason}
+                onChange={(event) => {
+                  setForceCancelReason(event.target.value);
+                  if (forceCancelError) setForceCancelError(null);
+                }}
+                placeholder="Required cancellation reason"
+                disabled={forceCancelling}
+              />
+            </FieldLabel>
+            <FieldLabel label="Admin note *">
+              <Textarea
+                value={forceCancelAdminNote}
+                onChange={(event) => {
+                  setForceCancelAdminNote(event.target.value);
+                  if (forceCancelError) setForceCancelError(null);
+                }}
+                placeholder="Required internal audit note"
+                className="min-h-20"
+                disabled={forceCancelling}
+              />
+            </FieldLabel>
+            <FieldLabel label="Refund amount *">
+              <Input
+                value={forceCancelRefundAmount}
+                onChange={(event) => {
+                  setForceCancelRefundAmount(event.target.value);
+                  if (forceCancelError) setForceCancelError(null);
+                }}
+                inputMode="numeric"
+                placeholder={
+                  selected
+                    ? `Whole amount > 0 (max ${selected.totalAmount})`
+                    : "Whole amount > 0"
+                }
+                aria-invalid={forceCancelRefundInvalid || undefined}
+                disabled={forceCancelling}
+              />
+              {forceCancelRefundAmount.trim() && forceCancelRefundInvalid ? (
+                <p className="text-xs text-red-600">
+                  Enter a positive whole number.
+                </p>
+              ) : null}
+            </FieldLabel>
+            {forceCancelError ? (
+              <div
+                role="alert"
+                className="rounded-[8px] border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+              >
+                {forceCancelError}
+              </div>
+            ) : null}
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={forceCancelling}
+              onClick={() => {
+                setForceCancelOpen(false);
+                setForceCancelError(null);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={
+                !forceCancelReason.trim() ||
+                !forceCancelAdminNote.trim() ||
+                forceCancelRefundInvalid ||
+                forceCancelling
+              }
+              onClick={() => void handleForceCancel()}
+            >
+              {forceCancelling ? "Cancelling..." : "Confirm force cancel"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

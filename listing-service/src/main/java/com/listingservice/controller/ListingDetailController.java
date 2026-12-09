@@ -16,6 +16,7 @@ import com.listingservice.dto.response.ListingItemResponse;
 import com.listingservice.dto.response.ListingResponse;
 import com.listingservice.service.IListingService;
 import com.listingservice.service.Impl.ListingDetailService;
+import com.listingservice.security.CanManageListing;
 import jakarta.validation.Valid;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -81,7 +82,7 @@ public class ListingDetailController {
                         .build());
     }
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @CanManageListing
     @PutMapping("/{listingId}")
     public ResponseEntity<ApiResponse<ListingResponse>> updateListing(
             @PathVariable UUID listingId,
@@ -96,7 +97,7 @@ public class ListingDetailController {
                         .build());
     }
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @CanManageListing
     @DeleteMapping("/{listingId}")
     public ResponseEntity<ApiResponse<Void>> deleteListing(@PathVariable UUID listingId) {
         log.info("REST request to delete listing ID: {}", listingId);
@@ -114,11 +115,9 @@ public class ListingDetailController {
             @AuthenticationPrincipal Jwt jwt,
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorizationHeader) {
         log.info("REST request to get listing ID: {}", listingId);
-        ListingResponse response = listingService.getListingById(listingId);
-        listingService.recordListingActivity(
-                listingId,
-                resolveKeycloakUserId(jwt, authorizationHeader),
-                ActivityEventType.VIEW);
+        String requesterId = resolveKeycloakUserId(jwt, authorizationHeader);
+        boolean privileged = hasAnyRealmRole(jwt, "ADMIN", "ROLE_ADMIN", "SERVICE_BOOKING", "ROLE_SERVICE_BOOKING");
+        ListingResponse response = listingService.getListingById(listingId, requesterId, privileged);
         return ResponseEntity.ok(
                 ApiResponse.<ListingResponse>builder()
                         .code(1000)
@@ -150,24 +149,38 @@ public class ListingDetailController {
      */
     @PostMapping("/batch")
     public ResponseEntity<ApiResponse<List<ListingResponse>>> getListingsByIds(
-            @RequestBody ListingBatchRequest request
+            @Valid @RequestBody ListingBatchRequest request,
+            @AuthenticationPrincipal Jwt jwt
     ) {
         log.info("Internal batch listing request: {}", request.listingIds().size());
+        boolean includeNonActive = hasAnyRealmRole(jwt, "ADMIN", "ROLE_ADMIN", "SERVICE_BOOKING", "ROLE_SERVICE_BOOKING");
 
         return ResponseEntity.ok(ApiResponse.<List<ListingResponse>>builder()
-                .data(listingService.getListingsByIds(request.listingIds()))
+                .data(listingService.getListingsByIds(request.listingIds(), includeNonActive))
                 .build());
     }
 
+    /**
+     * L-6: paginated. The body keeps its old shape ({@code data} is still a plain array) so existing
+     * callers keep working; they now get the first page (default 50, max 100, newest first) instead of
+     * every ACTIVE listing. Paging metadata is returned in X-Total-Count / X-Page / X-Page-Size /
+     * X-Has-More headers.
+     */
     @GetMapping
-    public ResponseEntity<ApiResponse<List<ListingResponse>>> getAllListings() {
-        log.info("REST request to get all listings");
-        List<ListingResponse> response = listingService.getAllListings();
-        return ResponseEntity.ok(
-                ApiResponse.<List<ListingResponse>>builder()
+    public ResponseEntity<ApiResponse<List<ListingResponse>>> getAllListings(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "50") int size) {
+        log.info("REST request to get listings page={}, size={}", page, size);
+        Page<ListingResponse> response = listingService.getAllListings(page, size);
+        return ResponseEntity.ok()
+                .header("X-Total-Count", String.valueOf(response.getTotalElements()))
+                .header("X-Page", String.valueOf(response.getNumber()))
+                .header("X-Page-Size", String.valueOf(response.getSize()))
+                .header("X-Has-More", String.valueOf(response.hasNext()))
+                .body(ApiResponse.<List<ListingResponse>>builder()
                         .code(1000)
                         .message("Listings retrieved successfully")
-                        .data(response)
+                        .data(response.getContent())
                         .build());
     }
 
@@ -220,9 +233,15 @@ public class ListingDetailController {
     }
 
     @GetMapping("/host/{hostId}")
-    public ResponseEntity<ApiResponse<List<ListingResponse>>> getListingsByHost(@PathVariable String hostId) {
+    public ResponseEntity<ApiResponse<List<ListingResponse>>> getListingsByHost(
+            @PathVariable String hostId,
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorizationHeader) {
         log.info("REST request to get listings by host ID: {}", hostId);
-        List<ListingResponse> response = listingService.getListingsByHost(hostId);
+        String requesterId = resolveKeycloakUserId(jwt, authorizationHeader);
+        boolean includeAllStatuses = hasAnyRealmRole(jwt, "ADMIN", "ROLE_ADMIN", "SERVICE_BOOKING", "ROLE_SERVICE_BOOKING")
+                || (requesterId != null && requesterId.equals(hostId));
+        List<ListingResponse> response = listingService.getListingsByHost(hostId, includeAllStatuses);
         return ResponseEntity.ok(
                 ApiResponse.<List<ListingResponse>>builder()
                         .code(1000)
@@ -234,6 +253,7 @@ public class ListingDetailController {
     /**
      * Get paginated listings by host with optional status filter
      */
+    @PreAuthorize("(#status != null and #status.equalsIgnoreCase('ACTIVE')) or hasAuthority('ROLE_ADMIN') or @listingAuthorizationService.isCurrentUser(#hostId, authentication)")
     @GetMapping("/host/{hostId}/paginated")
     public ResponseEntity<Page<ListingItemResponse>> getListingsByHostPaginated(
             @PathVariable String hostId,
@@ -253,7 +273,14 @@ public class ListingDetailController {
                 Sort.by(sortDirection, normalizeHostListingsSort(sort))
         );
 
-        ListingStatus listingStatus = status != null && !status.isEmpty() ? ListingStatus.valueOf(status.trim()) : null;
+        ListingStatus listingStatus = null;
+        if (status != null && !status.isBlank()) {
+            try {
+                listingStatus = ListingStatus.valueOf(status.trim().toUpperCase(java.util.Locale.ROOT));
+            } catch (IllegalArgumentException ex) {
+                throw new com.listingservice.exception.AppException(com.listingservice.exception.ErrorCode.INVALID_LISTING_STATUS);
+            }
+        }
         Page<ListingItemResponse> response = listingService.getListingsByHostPaginated(hostId, listingStatus, keyword, pageable);
 
         return ResponseEntity.ok(response);
@@ -368,7 +395,31 @@ public class ListingDetailController {
         }
     }
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    private boolean hasAdminRole(Jwt jwt) {
+        return hasAnyRealmRole(jwt, "ADMIN", "ROLE_ADMIN");
+    }
+
+    private boolean hasAnyRealmRole(Jwt jwt, String... acceptedRoles) {
+        if (jwt == null) {
+            return false;
+        }
+
+        var realmAccess = jwt.getClaimAsMap("realm_access");
+        if (realmAccess == null || !(realmAccess.get("roles") instanceof Iterable<?> roles)) {
+            return false;
+        }
+
+        for (Object role : roles) {
+            for (String candidate : acceptedRoles) {
+                if (candidate.equals(role)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    @CanManageListing
     @PatchMapping("/{listingId}/activate")
     public ResponseEntity<ApiResponse<Void>> activateListing(@PathVariable UUID listingId) {
         log.info("REST request to activate listing ID: {}", listingId);
@@ -380,7 +431,7 @@ public class ListingDetailController {
                         .build());
     }
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @CanManageListing
     @PatchMapping("/{listingId}/deactivate")
     public ResponseEntity<ApiResponse<Void>> deactivateListing(@PathVariable UUID listingId) {
         log.info("REST request to deactivate listing ID: {}", listingId);
@@ -392,7 +443,8 @@ public class ListingDetailController {
                         .build());
     }
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    // ROLE_SERVICE_BOOKING: booking-service applies automatic host-penalty suspensions.
+    @PreAuthorize("hasAuthority('ROLE_ADMIN') or hasAuthority('ROLE_SERVICE_BOOKING')")
     @PatchMapping("/{listingId}/suspend")
     public ResponseEntity<ApiResponse<Void>> suspendListing(
             @PathVariable UUID listingId,
@@ -407,7 +459,7 @@ public class ListingDetailController {
                         .build());
     }
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     @PatchMapping("/{listingId}/unsuspend")
     public ResponseEntity<ApiResponse<Void>> unsuspendListing(
             @PathVariable UUID listingId,
@@ -420,6 +472,15 @@ public class ListingDetailController {
                         .code(1000)
                         .message("Listing unsuspended successfully")
                         .build());
+    }
+
+    /** Lightweight quote used by booking-service as the single source of truth for the charged price (B5). */
+    @GetMapping("/{listingId}/price-quote")
+    public CompositeListingResponse.PriceQuoteData getPriceQuote(
+        @PathVariable UUID listingId,
+        @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkIn,
+        @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkOut) {
+        return listingDetailService.getPriceQuote(listingId, checkIn, checkOut);
     }
 
     @GetMapping("/{listingId}/detail")

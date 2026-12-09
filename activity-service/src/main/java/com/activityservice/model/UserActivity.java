@@ -18,7 +18,16 @@ import java.time.Instant;
     indexes = {
       @Index(name = "idx_activity_user_id", columnList = "user_id"),
       @Index(name = "idx_activity_listing_id", columnList = "listing_id"),
-      @Index(name = "idx_activity_created_at", columnList = "created_at")
+      @Index(name = "idx_activity_created_at", columnList = "created_at"),
+      // AC2: one index per real query pattern (UserActivityRepository).
+      // per-day dedupe lookup (user, listing, type, created_at >= today)
+      @Index(name = "idx_activity_dedupe", columnList = "user_id,listing_id,event_type,created_at"),
+      // user's own vector inside the recommendation window
+      @Index(name = "idx_activity_user_created", columnList = "user_id,created_at"),
+      // recently viewed: user + VIEW ordered by created_at desc
+      @Index(name = "idx_activity_user_type_created", columnList = "user_id,event_type,created_at"),
+      // global recently viewed / trending by type
+      @Index(name = "idx_activity_type_created", columnList = "event_type,created_at")
     })
 public class UserActivity {
 
@@ -41,7 +50,7 @@ public class UserActivity {
   @Column(name = "event_weight", nullable = false)
   private double eventWeight;
 
-  @Column(name = "created_at", nullable = false, updatable = false)
+  @Column(name = "created_at", nullable = false)
   private Instant createdAt;
 
   @PrePersist
@@ -92,6 +101,10 @@ public class UserActivity {
 
   public Instant getCreatedAt() {
     return createdAt;
+  }
+
+  public void setCreatedAt(Instant createdAt) {
+    this.createdAt = createdAt;
   }
 }
 

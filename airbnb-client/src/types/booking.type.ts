@@ -79,13 +79,9 @@ export interface BookingTripsResponse {
 
 export interface CheckoutRequest {
   roomId: string;
-  roomName?: string;
-  userId?: string;
   checkInDate: string;
   checkOutDate: string;
-  totalAmount?: number;
   currency: string;
-  guestCount?: number;
   guestNotes?: string;
   numberOfAdults?: number;
   numberOfChildren?: number;
@@ -95,9 +91,10 @@ export interface CheckoutRequest {
 
 export interface CheckoutResponse {
   bookingId: string;
-  paymentIntentId: string;
-  clientSecret: string;
-  publishableKey: string;
+  paymentId: string;
+  provider: "VNPAY" | string;
+  merchantTransactionRef: string;
+  paymentUrl: string;
   totalAmount: number;
   currency: string;
   paymentStatus: PaymentLifecycleStatus;
@@ -170,7 +167,6 @@ export interface BookingDetailListing {
     amenityId?: string;
     name?: string;
     category?: string;
-    iconUrl?: string;
   }>;
   houseRules?: {
     checkInFrom?: string | null;
@@ -214,8 +210,8 @@ export interface BookingPaymentSummary {
   taxes: number;
   currency: string;
   refundPolicy?: string | null;
-  stripePaymentIntentId?: string | null;
-  stripePaymentStatus?: PaymentLifecycleStatus | null;
+  providerTransactionReference?: string | null;
+  paymentStatus?: PaymentLifecycleStatus | null;
 }
 
 export interface BookingCancellationPolicy {
@@ -350,6 +346,14 @@ export interface HostReservationsPageResponse {
   statusCounts: Record<string, number>;
   occupiedDates: string[];
   nextReservations: HostReservationResponse[];
+}
+
+export interface AdminComplaintsPageResponse {
+  content: ComplaintResponse[];
+  number: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
 }
 
 export interface HostReservationsQuery {

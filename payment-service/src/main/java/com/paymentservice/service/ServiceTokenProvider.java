@@ -33,7 +33,7 @@ public class ServiceTokenProvider {
                 .client_id(clientId)
                 .client_secret(clientSecret)
                 .scope("openid")
-                .build());
+                .build().toForm());
 
         cachedBearerToken = "Bearer " + token.getAccessToken();
         expiresAt = Instant.now().plusSeconds(parseExpiresIn(token.getExpiresIn()));

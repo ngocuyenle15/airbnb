@@ -6,6 +6,7 @@ import com.activityservice.repository.RecommendationCacheRepository;
 import com.activityservice.model.UserRecommendationCache;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
@@ -17,22 +18,41 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.data.domain.PageRequest;
 
 @Service
 public class CollaborativeFilteringService {
 
   private static final int DEFAULT_LIMIT = 10;
   private static final int CACHE_LIMIT = 50;
+  private static final int TARGET_LISTING_LIMIT = 500;
+  private static final int MATRIX_PAIR_LIMIT = 20_000;
+  private static final int POPULARITY_LIMIT = 1_000;
   private static final Duration CACHE_TTL = Duration.ofHours(12);
+  /**
+   * AC2: every aggregate only looks at this window, so a recompute never GROUPs BY the whole history and
+   * old behaviour stops influencing recommendations. Served by idx_activity_created_at / idx_activity_user_created.
+   */
+  static final Duration ACTIVITY_WINDOW = Duration.ofDays(90);
 
   private final UserActivityRepository userActivityRepository;
   private final RecommendationCacheRepository recommendationCacheRepository;
+  private final Clock clock;
 
+  @org.springframework.beans.factory.annotation.Autowired
   public CollaborativeFilteringService(
       UserActivityRepository userActivityRepository,
       RecommendationCacheRepository recommendationCacheRepository) {
+    this(userActivityRepository, recommendationCacheRepository, Clock.systemUTC());
+  }
+
+  CollaborativeFilteringService(
+      UserActivityRepository userActivityRepository,
+      RecommendationCacheRepository recommendationCacheRepository,
+      Clock clock) {
     this.userActivityRepository = userActivityRepository;
     this.recommendationCacheRepository = recommendationCacheRepository;
+    this.clock = clock;
   }
 
   @Transactional
@@ -46,20 +66,23 @@ public class CollaborativeFilteringService {
     List<UserRecommendationCache> cachedRecommendations = recommendationCacheRepository
         .findByKeycloakUserIdAndCalculatedAtAfterOrderByRankPositionAsc(
             keycloakUserId,
-            Instant.now().minus(CACHE_TTL));
+            clock.instant().minus(CACHE_TTL));
 
     if (!cachedRecommendations.isEmpty()) {
+      // Deduplicate by listingId preserving rank order in case concurrent cache-miss recomputations raced.
+      Set<String> seenCached = new HashSet<>();
       return cachedRecommendations.stream()
+          .filter(entry -> entry.getListingId() != null && seenCached.add(entry.getListingId()))
           .limit(safeLimit)
           .map(entry -> new RecommendationItemResponse(entry.getListingId(), round(entry.getScore()), entry.getSource()))
           .toList();
     }
 
     int computationLimit = Math.max(safeLimit, CACHE_LIMIT);
-    List<UserActivityRepository.ListingPopularityProjection> popularity = userActivityRepository.findListingPopularity();
-    Map<String, Double> popularityScores = buildPopularityIndex(popularity);
-    Map<String, Map<String, Double>> userItemMatrix = buildUserItemMatrix();
-    Map<String, Double> targetVector = userItemMatrix.getOrDefault(keycloakUserId, Map.of());
+    Instant since = clock.instant().minus(ACTIVITY_WINDOW);
+    List<UserActivityRepository.ListingPopularityProjection> popularity = userActivityRepository
+        .findListingPopularity(since, PageRequest.of(0, POPULARITY_LIMIT));
+    Map<String, Double> targetVector = buildTargetVector(keycloakUserId, since);
     Set<String> seenListings = targetVector.keySet();
 
     if (targetVector.isEmpty()) {
@@ -69,6 +92,8 @@ public class CollaborativeFilteringService {
       ).stream().limit(safeLimit).toList();
     }
 
+    Map<String, Double> popularityScores = buildPopularityIndex(popularity);
+    Map<String, Map<String, Double>> userItemMatrix = buildUserItemMatrix(since);
     Map<String, Double> candidateScores = new HashMap<>();
 
     for (Map.Entry<String, Map<String, Double>> entry : userItemMatrix.entrySet()) {
@@ -125,14 +150,24 @@ public class CollaborativeFilteringService {
     return cacheAndReturn(keycloakUserId, results).stream().limit(safeLimit).toList();
   }
 
-  private Map<String, Map<String, Double>> buildUserItemMatrix() {
+  private Map<String, Map<String, Double>> buildUserItemMatrix(Instant since) {
     Map<String, Map<String, Double>> matrix = new LinkedHashMap<>();
-    for (UserActivityRepository.UserListingWeightProjection projection : userActivityRepository.findAllUserListingWeights()) {
+    for (UserActivityRepository.UserListingWeightProjection projection : userActivityRepository
+        .findRecentUserListingWeights(since, PageRequest.of(0, MATRIX_PAIR_LIMIT))) {
       matrix
           .computeIfAbsent(projection.getKeycloakUserId(), ignored -> new HashMap<>())
           .put(projection.getListingId(), projection.getWeight());
     }
     return matrix;
+  }
+
+  private Map<String, Double> buildTargetVector(String keycloakUserId, Instant since) {
+    Map<String, Double> target = new LinkedHashMap<>();
+    for (UserActivityRepository.UserListingWeightProjection projection : userActivityRepository
+        .findUserListingWeights(keycloakUserId, since, PageRequest.of(0, TARGET_LISTING_LIMIT))) {
+      target.put(projection.getListingId(), projection.getWeight());
+    }
+    return target;
   }
 
   private Map<String, Double> buildPopularityIndex(List<UserActivityRepository.ListingPopularityProjection> popularity) {
@@ -190,7 +225,7 @@ public class CollaborativeFilteringService {
       List<RecommendationItemResponse> recommendations) {
     recommendationCacheRepository.deleteByKeycloakUserId(keycloakUserId);
 
-    Instant now = Instant.now();
+    Instant now = clock.instant();
     List<UserRecommendationCache> cacheEntries = recommendations.stream()
         .filter(item -> item != null && item.listingId() != null && !item.listingId().isBlank())
         .map(item -> {

@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  BadgeCheck,
   Ban,
   ChevronLeft,
   ChevronRight,
@@ -32,6 +31,16 @@ import {
   getAdminErrorMessage,
   TextStatusPill,
 } from "@/components/admin/admin-ui";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -42,7 +51,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { useSingleFlight } from "@/hooks/useSingleFlight";
 import { parseJwt } from "@/lib/jwt";
+import { hasRole } from "@/lib/route-access";
 
 function getInitials(name?: string | null) {
   const source = name?.trim() || "User";
@@ -57,24 +68,17 @@ function getInitials(name?: string | null) {
 
 function roleTone(user: AdminUserRecord) {
   const roles = user.roles ?? [];
-  if (roles.includes("ADMIN")) return "danger";
-  if (roles.includes("HOST")) return "brand";
+  if (hasRole(roles, "ADMIN")) return "danger";
+  if (hasRole(roles, "HOST")) return "brand";
   return "neutral";
 }
 
 function roleLabel(user: AdminUserRecord) {
   const roles = user.roles ?? [];
-  if (roles.includes("ADMIN")) return "ADMIN";
-  if (roles.includes("HOST")) return "HOST";
+  if (hasRole(roles, "ADMIN")) return "ADMIN";
+  if (hasRole(roles, "HOST")) return "HOST";
 
   return "USER";
-}
-
-function stripeTone(status?: string | null) {
-  if (status === "ACTIVE") return "success";
-  if (status === "PENDING") return "warning";
-  if (status === "RESTRICTED") return "danger";
-  return "neutral";
 }
 
 type RoleFilter = "ALL" | "HOST" | "ADMIN" | "USER";
@@ -103,22 +107,29 @@ export function UsersManagementModule() {
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [updatingUserId, setUpdatingUserId] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
+  const { run: runBlockAction, pending: blockActionPending } =
+    useSingleFlight();
+  const [pendingBlock, setPendingBlock] = useState<{
+    item: AdminUserRecord;
+    blocked: boolean;
+  } | null>(null);
 
   const loadUsers = useCallback(
-    (active: () => boolean = () => true) => {
+    (active: () => boolean = () => true): Promise<boolean> => {
       setLoading(true);
       setError(null);
 
       return listAdminUsers(token, { page, size: pageSize, role: roleFilter })
         .then((response) => {
-          if (!active()) return;
+          if (!active()) return false;
           const data = response.data;
           setPageData(data ?? null);
           setItems(data?.content ?? []);
           setActionMessage(null);
+          return true;
         })
         .catch((err) => {
-          if (!active()) return;
+          if (!active()) return false;
           setItems([]);
           setPageData(null);
           setError(
@@ -127,6 +138,7 @@ export function UsersManagementModule() {
               "Unable to load users from /users/admin/users.",
             ),
           );
+          return false;
         })
         .finally(() => {
           if (active()) setLoading(false);
@@ -147,9 +159,6 @@ export function UsersManagementModule() {
   const metrics = useMemo(
     () => ({
       total: pageData?.totalElements ?? items.length,
-      stripeActive: items.filter(
-        (item) => item.stripeAccountStatus === "ACTIVE",
-      ).length,
     }),
     [items, pageData?.totalElements],
   );
@@ -168,36 +177,38 @@ export function UsersManagementModule() {
       return;
     }
 
-    setUpdatingUserId(item.keycloakUserId);
-    setActionMessage(null);
-    try {
-      if (blocked) {
-        await blockAdminUser(token, item.keycloakUserId);
-      } else {
-        await unblockAdminUser(token, item.keycloakUserId);
+    await runBlockAction(async () => {
+      setUpdatingUserId(item.keycloakUserId);
+      setActionMessage(null);
+      try {
+        if (blocked) {
+          await blockAdminUser(token, item.keycloakUserId);
+        } else {
+          await unblockAdminUser(token, item.keycloakUserId);
+        }
+        setItems((current) =>
+          current.map((user) =>
+            user.keycloakUserId === item.keycloakUserId
+              ? { ...user, enabled: !blocked }
+              : user,
+          ),
+        );
+        setActionMessage(
+          blocked
+            ? `${item.fullName || "User"} has been blocked.`
+            : `${item.fullName || "User"} has been unblocked.`,
+        );
+      } catch (err) {
+        setActionMessage(
+          getAdminErrorMessage(
+            err,
+            blocked ? "Block user failed." : "Unblock user failed.",
+          ),
+        );
+      } finally {
+        setUpdatingUserId(null);
       }
-      setItems((current) =>
-        current.map((user) =>
-          user.keycloakUserId === item.keycloakUserId
-            ? { ...user, enabled: !blocked }
-            : user,
-        ),
-      );
-      setActionMessage(
-        blocked
-          ? `${item.fullName || "User"} has been blocked.`
-          : `${item.fullName || "User"} has been unblocked.`,
-      );
-    } catch (err) {
-      setActionMessage(
-        getAdminErrorMessage(
-          err,
-          blocked ? "Block user failed." : "Unblock user failed.",
-        ),
-      );
-    } finally {
-      setUpdatingUserId(null);
-    }
+    });
   }
 
   async function syncKeycloakUsers() {
@@ -205,10 +216,16 @@ export function UsersManagementModule() {
     setActionMessage(null);
     try {
       const response = await syncAdminUsersFromKeycloak(token);
-      await loadUsers();
-      setActionMessage(
-        `${response.data ?? 0} user account${response.data === 1 ? "" : "s"} synced from Keycloak.`,
-      );
+      const refreshed = await loadUsers();
+      if (refreshed) {
+        setActionMessage(
+          `${response.data ?? 0} user account${response.data === 1 ? "" : "s"} synced from Keycloak.`,
+        );
+      } else {
+        setActionMessage(
+          "Synced from Keycloak, but failed to refresh the user list.",
+        );
+      }
     } catch (err) {
       setActionMessage(
         getAdminErrorMessage(err, "Sync users from Keycloak failed."),
@@ -223,10 +240,10 @@ export function UsersManagementModule() {
       <AdminPageHeader
         eyebrow="User operations"
         title="User management"
-        description="Review registered users, host accounts and payment onboarding status from user-service."
+        description="Review registered users, host accounts and account access from user-service."
       />
       <div className="mx-auto max-w-[1280px] space-y-6 p-5 sm:p-8">
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid gap-4">
           <AdminMetricCard
             label="Users"
             value={metrics.total}
@@ -234,19 +251,12 @@ export function UsersManagementModule() {
             accent="brand"
             icon={UsersRound}
           />
-          <AdminMetricCard
-            label="Stripe active on page"
-            value={metrics.stripeActive}
-            note="Current page only."
-            accent="warning"
-            icon={BadgeCheck}
-          />
         </div>
 
         <AdminCard className="p-0">
           <AdminSectionHeader
             title="User directory"
-            description="Review accounts, roles, payment onboarding and Keycloak account access."
+            description="Review accounts, roles and Keycloak account access."
           />
           <div className="overflow-x-auto p-5">
             <div className="mb-4 flex flex-wrap gap-2">
@@ -302,7 +312,6 @@ export function UsersManagementModule() {
                     <TableHead>User</TableHead>
                     <TableHead>Role</TableHead>
                     <TableHead>Account</TableHead>
-                    <TableHead>Stripe</TableHead>
                     <TableHead>Joined</TableHead>
                     <TableHead className="text-right">Actions</TableHead>
                   </TableRow>
@@ -350,13 +359,6 @@ export function UsersManagementModule() {
                             {item.enabled === false ? "BLOCKED" : "ACTIVE"}
                           </TextStatusPill>
                         </TableCell>
-                        <TableCell>
-                          <TextStatusPill
-                            tone={stripeTone(item.stripeAccountStatus)}
-                          >
-                            {item.stripeAccountStatus || "NONE"}
-                          </TextStatusPill>
-                        </TableCell>
                         <TableCell>{formatAdminDate(item.createdAt)}</TableCell>
                         <TableCell className="text-right">
                           {isCurrentAdmin ? (
@@ -372,9 +374,15 @@ export function UsersManagementModule() {
                                   : "destructive"
                               }
                               size="sm"
-                              disabled={updatingUserId === item.keycloakUserId}
+                              disabled={
+                                blockActionPending ||
+                                updatingUserId === item.keycloakUserId
+                              }
                               onClick={() =>
-                                updateUserBlocked(item, item.enabled !== false)
+                                setPendingBlock({
+                                  item,
+                                  blocked: item.enabled !== false,
+                                })
                               }
                               className="gap-2"
                             >
@@ -434,6 +442,48 @@ export function UsersManagementModule() {
           </div>
         </AdminCard>
       </div>
+      <AlertDialog
+        open={pendingBlock !== null}
+        onOpenChange={(open) => {
+          if (!open && !blockActionPending) setPendingBlock(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {pendingBlock?.blocked ? "Block" : "Unblock"}{" "}
+              {pendingBlock?.item.fullName || "this user"}?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Keycloak account {pendingBlock?.item.keycloakUserId}.{" "}
+              {pendingBlock?.blocked
+                ? "The account will be disabled in Keycloak and the user will not be able to sign in until an admin unblocks it."
+                : "The account will be re-enabled in Keycloak and the user will be able to log in again."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={blockActionPending}>
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction
+              variant={pendingBlock?.blocked ? "destructive" : "default"}
+              disabled={blockActionPending}
+              onClick={(event) => {
+                event.preventDefault();
+                if (!pendingBlock) return;
+                const target = pendingBlock;
+                void updateUserBlocked(target.item, target.blocked).finally(
+                  () => {
+                    setPendingBlock(null);
+                  },
+                );
+              }}
+            >
+              {pendingBlock?.blocked ? "Block user" : "Unblock user"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }

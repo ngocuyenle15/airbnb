@@ -53,7 +53,8 @@ public class SecurityConfig {
         http
                 .securityMatcher(request ->
                         (request.getMethod().equals(HttpMethod.GET.name())
-                                && request.getRequestURI().startsWith("/listings/"))
+                                && (request.getRequestURI().equals("/listings")
+                                || request.getRequestURI().startsWith("/listings/")))
                                 || (request.getMethod().equals(HttpMethod.POST.name())
                                 && request.getRequestURI().equals("/listings/batch"))
                                 || (request.getMethod().equals(HttpMethod.POST.name())
@@ -75,6 +76,26 @@ public class SecurityConfig {
 
     @Bean
     @Order(3)
+    public SecurityFilterChain amenityChain(HttpSecurity http) throws Exception {
+        http
+                .securityMatcher("/amenities/**")
+                .csrf(AbstractHttpConfigurer::disable)
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(HttpMethod.GET, "/amenities/**").permitAll()
+                        .anyRequest().authenticated()
+                )
+                .oauth2ResourceServer(oauth -> oauth
+                        .jwt(jwt -> jwt
+                                .jwtAuthenticationConverter(
+                                        jwtAuthenticationConverter()
+                                )
+                        ));
+
+        return http.build();
+    }
+
+    @Bean
+    @Order(4)
     public SecurityFilterChain privateChain(HttpSecurity http) throws Exception {
         http
                 .securityMatcher("/listings/**")

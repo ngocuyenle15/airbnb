@@ -4,6 +4,8 @@ import com.listingservice.dto.request.AvailabilityRequest;
 import com.listingservice.dto.response.ApiResponse;
 import com.listingservice.dto.response.AvailabilityResponse;
 import com.listingservice.dto.response.ListingAvailabilityCheckResponse;
+import com.listingservice.security.CanManageListing;
+import com.listingservice.security.ListingAuthorizationService;
 import com.listingservice.service.IAvailabilityCalendarService;
 import jakarta.validation.Valid;
 import lombok.AccessLevel;
@@ -12,7 +14,7 @@ import lombok.experimental.FieldDefaults;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
@@ -27,8 +29,9 @@ import java.util.UUID;
 public class AvailabilityCalendarController {
 
     IAvailabilityCalendarService availabilityCalendarService;
+    ListingAuthorizationService listingAuthorizationService;
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @CanManageListing
     @PostMapping
     public ResponseEntity<ApiResponse<AvailabilityResponse>> setAvailability(
             @PathVariable UUID listingId,
@@ -47,9 +50,11 @@ public class AvailabilityCalendarController {
     public ResponseEntity<ApiResponse<List<AvailabilityResponse>>> getAvailability(
             @PathVariable UUID listingId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate) {
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+            Authentication authentication) {
         log.info("REST request to get availability for listing ID: {} from {} to {}",
                 listingId, startDate, endDate);
+        listingAuthorizationService.assertCanReadListing(listingId, authentication);
         List<AvailabilityResponse> response = availabilityCalendarService.getAvailability(
                 listingId, startDate, endDate);
         return ResponseEntity.ok(
@@ -64,9 +69,11 @@ public class AvailabilityCalendarController {
     public ResponseEntity<ApiResponse<Boolean>> checkAvailability(
             @PathVariable UUID listingId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate) {
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+            Authentication authentication) {
         log.info("REST request to check availability for listing ID: {} from {} to {}",
                 listingId, startDate, endDate);
+        listingAuthorizationService.assertCanReadListing(listingId, authentication);
         boolean isAvailable = availabilityCalendarService.checkAvailability(listingId, startDate, endDate);
         return ResponseEntity.ok(
                 ApiResponse.<Boolean>builder()
@@ -80,9 +87,11 @@ public class AvailabilityCalendarController {
     public ResponseEntity<ApiResponse<ListingAvailabilityCheckResponse>> checkBookableAvailability(
             @PathVariable UUID listingId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkIn,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkOut) {
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkOut,
+            Authentication authentication) {
         log.info("REST request to check bookable availability for listing ID: {} from {} to {}",
                 listingId, checkIn, checkOut);
+        listingAuthorizationService.assertCanReadListing(listingId, authentication);
         ListingAvailabilityCheckResponse response = availabilityCalendarService.checkBookableAvailability(
                 listingId, checkIn, checkOut);
         return ResponseEntity.ok(
@@ -93,7 +102,7 @@ public class AvailabilityCalendarController {
                         .build());
     }
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @CanManageListing
     @PostMapping("/block")
     public ResponseEntity<ApiResponse<Void>> blockDates(
             @PathVariable UUID listingId,
@@ -109,7 +118,7 @@ public class AvailabilityCalendarController {
                         .build());
     }
 
-    @PreAuthorize("hasAnyAuthority('ROLE_HOST', 'ROLE_ADMIN')")
+    @CanManageListing
     @PostMapping("/unblock")
     public ResponseEntity<ApiResponse<Void>> unblockDates(
             @PathVariable UUID listingId,

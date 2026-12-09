@@ -10,7 +10,10 @@ export function LoadingScreen({
   subtitle = "Preparing your experience.",
 }: LoadingScreenProps) {
   return (
-    <main className="flex min-h-[100dvh] items-center justify-center bg-white px-6">
+    <output
+      aria-live="polite"
+      className="flex min-h-[100dvh] items-center justify-center bg-white px-6"
+    >
       <div className="flex flex-col items-center gap-5 text-center">
         <div className="relative flex size-28 items-center justify-center">
           <div className="absolute inset-0 rounded-full border border-[#ebebeb]" />
@@ -31,6 +34,6 @@ export function LoadingScreen({
           <p className="text-sm text-zinc-500">{subtitle}</p>
         </div>
       </div>
-    </main>
+    </output>
   );
 }

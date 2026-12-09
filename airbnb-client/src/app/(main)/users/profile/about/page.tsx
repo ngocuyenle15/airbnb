@@ -23,6 +23,8 @@ import {
   selectIsAuthenticated,
 } from "@/features/auth/authSelectors";
 import { fetchMeThunk } from "@/features/auth/authSlice";
+import { useSingleFlight } from "@/hooks/useSingleFlight";
+import { parseJwt } from "@/lib/jwt";
 import type { AppDispatch, RootState } from "@/store";
 
 type ProfileFormState = {
@@ -82,13 +84,14 @@ function AboutPageContent() {
 
   const user = useSelector(selectCurrentUser);
   const isAuthenticated = useSelector(selectIsAuthenticated);
+  const authStatus = useSelector((state: RootState) => state.auth.status);
   const token = useSelector((state: RootState) => state.auth.token);
 
   const [profile, setProfile] = useState<MeResponse | null>(null);
   const [form, setForm] = useState<ProfileFormState>(initialForm);
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [uploading, setUploading] = useState(false);
+  const { run: runSave, pending: saving } = useSingleFlight();
+  const { run: runUpload, pending: uploading } = useSingleFlight();
   const [errorMessage, setErrorMessage] = useState("");
 
   const isEditMode = searchParams.get("editMode") === "true";
@@ -102,7 +105,21 @@ function AboutPageContent() {
 
   const avatarUrl = profile?.avatarUrl ?? user?.avatarUrl;
 
+  // M3: profile is loaded per user identity, not per token string, so a silent token refresh
+  // does not re-fetch. The latest token is read through a ref when a request is made.
+  const userSub = useMemo(
+    () => (token ? (parseJwt(token)?.sub ?? null) : null),
+    [token],
+  );
+  const tokenRef = useRef(token);
+  useEffect(() => {
+    tokenRef.current = token;
+  }, [token]);
+  // True once the user has typed into the form; such edits must not be overwritten by reloads.
+  const formDirtyRef = useRef(false);
+
   const syncForm = useCallback((nextProfile: MeResponse) => {
+    formDirtyRef.current = false;
     setForm({
       firstName: nextProfile.firstName ?? "",
       lastName: nextProfile.lastName ?? "",
@@ -112,106 +129,123 @@ function AboutPageContent() {
     });
   }, []);
 
-  const loadProfile = useCallback(async () => {
-    if (!token) {
+  useEffect(() => {
+    if (authStatus !== "ready") return;
+    let cancelled = false;
+    // A different user must never inherit the previous user's unsaved edits.
+    formDirtyRef.current = false;
+    const currentToken = tokenRef.current;
+    if (!userSub || !currentToken) {
       setLoading(false);
       return;
     }
 
     setLoading(true);
     setErrorMessage("");
-    try {
-      const response = await authAPI.getMe(token);
-      const nextProfile = response.data?.data ?? null;
-      if (!nextProfile) {
-        setErrorMessage("Unable to load profile.");
-      }
-      setProfile(nextProfile);
-      if (nextProfile) {
-        syncForm(nextProfile);
-      }
-    } catch {
-      setErrorMessage("Unable to load profile.");
-    } finally {
-      setLoading(false);
-    }
-  }, [syncForm, token]);
+    authAPI
+      .getMe(currentToken)
+      .then((response) => {
+        if (cancelled) return;
+        const nextProfile = response.data?.data ?? null;
+        if (!nextProfile) {
+          setErrorMessage("Unable to load profile.");
+        }
+        setProfile(nextProfile);
+        if (nextProfile && !formDirtyRef.current) {
+          syncForm(nextProfile);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setErrorMessage("Unable to load profile.");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
 
-  useEffect(() => {
-    void loadProfile();
-  }, [loadProfile]);
+    return () => {
+      cancelled = true;
+    };
+  }, [authStatus, syncForm, userSub]);
 
   const toggleEditMode = (enabled: boolean) => {
+    // Leaving edit mode discards unsaved edits.
+    if (!enabled && profile) syncForm(profile);
     router.push(
       enabled ? "/users/profile/about?editMode=true" : "/users/profile/about",
     );
   };
 
   const onChangeField = (field: keyof ProfileFormState, value: string) => {
+    formDirtyRef.current = true;
     setForm((prev) => ({ ...prev, [field]: value }));
   };
 
-  const onSaveProfile = async () => {
-    if (!token) return;
+  const onSaveProfile = () =>
+    runSave(async () => {
+      const accessToken = tokenRef.current;
+      if (!accessToken) return;
 
-    setSaving(true);
-    setErrorMessage("");
-    try {
-      const response = await authAPI.updateMe(token, {
-        firstName: form.firstName,
-        lastName: form.lastName,
-        dateOfBirth: form.dateOfBirth || undefined,
-        gender: form.gender,
-        bio: form.bio,
-      });
-      const nextProfile = response.data?.data;
-      if (nextProfile) {
-        setProfile(nextProfile);
-        syncForm(nextProfile);
+      setErrorMessage("");
+      try {
+        const response = await authAPI.updateMe(accessToken, {
+          firstName: form.firstName.trim() || undefined,
+          lastName: form.lastName.trim() || undefined,
+          dateOfBirth: form.dateOfBirth || undefined,
+          gender: form.gender.trim(),
+          bio: form.bio.trim(),
+        });
+        const nextProfile = response.data?.data;
+        if (nextProfile) {
+          setProfile(nextProfile);
+          syncForm(nextProfile);
+        }
+        await dispatch(fetchMeThunk(accessToken));
+        toast.success(
+          extractResponseMessage(response, "Profile updated successfully."),
+        );
+        // Not toggleEditMode(false): its closure still holds the pre-save profile.
+        router.push("/users/profile/about");
+      } catch (error) {
+        const message = extractApiMessage(error, "Unable to update profile.");
+        setErrorMessage(message);
+        toast.error(message);
       }
-      await dispatch(fetchMeThunk(token));
-      toast.success(
-        extractResponseMessage(response, "Profile updated successfully."),
-      );
-      toggleEditMode(false);
-    } catch (error) {
-      const message = extractApiMessage(error, "Unable to update profile.");
-      setErrorMessage(message);
-      toast.error(message);
-    } finally {
-      setSaving(false);
-    }
-  };
+    });
 
-  const onUploadAvatar = async (file: File) => {
-    if (!token) return;
+  const onUploadAvatar = (file: File) =>
+    runUpload(async () => {
+      const accessToken = tokenRef.current;
+      if (!accessToken) return;
 
-    setUploading(true);
-    setErrorMessage("");
-    try {
-      const response = await authAPI.uploadAvatar(token, file);
-      const nextProfile = response.data?.data;
-      if (nextProfile) {
-        setProfile(nextProfile);
-        syncForm(nextProfile);
+      setErrorMessage("");
+      try {
+        const response = await authAPI.uploadAvatar(accessToken, file);
+        const nextProfile = response.data?.data;
+        if (nextProfile) {
+          setProfile(nextProfile);
+          if (!formDirtyRef.current) syncForm(nextProfile);
+        }
+        await dispatch(fetchMeThunk(accessToken));
+        toast.success(
+          extractResponseMessage(response, "Avatar updated successfully."),
+        );
+      } catch (error) {
+        const message = extractApiMessage(error, "Unable to upload avatar.");
+        setErrorMessage(message);
+        toast.error(message);
       }
-      await dispatch(fetchMeThunk(token));
-      toast.success(
-        extractResponseMessage(response, "Avatar updated successfully."),
-      );
-    } catch (error) {
-      const message = extractApiMessage(error, "Unable to upload avatar.");
-      setErrorMessage(message);
-      toast.error(message);
-    } finally {
-      setUploading(false);
-    }
-  };
+    });
 
   const initials =
     `${form.firstName.slice(0, 1)}${form.lastName.slice(0, 1)}`
       .trim()
       .toUpperCase() || "U";
+
+  if (authStatus !== "ready") {
+    return (
+      <div className="rounded-2xl border bg-white p-6">Loading profile...</div>
+    );
+  }
 
   if (!isAuthenticated) {
     return (
@@ -253,12 +287,24 @@ function AboutPageContent() {
                   ref={fileInputRef}
                   type="file"
                   className="hidden"
-                  accept="image/*"
+                  accept="image/jpeg,image/png,image/webp"
                   onChange={(event) => {
                     const file = event.target.files?.[0];
-                    if (file) {
-                      void onUploadAvatar(file);
+                    event.target.value = "";
+                    if (!file) return;
+                    if (
+                      !["image/jpeg", "image/png", "image/webp"].includes(
+                        file.type.toLowerCase(),
+                      )
+                    ) {
+                      toast.error("Only JPG, PNG, and WebP images are supported.");
+                      return;
                     }
+                    if (file.size > 5 * 1024 * 1024) {
+                      toast.error("Avatar image must be 5 MB or smaller.");
+                      return;
+                    }
+                    void onUploadAvatar(file);
                   }}
                 />
                 <Button
@@ -310,14 +356,20 @@ function AboutPageContent() {
               </div>
               <div className="space-y-2">
                 <p className="text-sm font-medium">Gender</p>
-                <Input
+                <select
                   value={form.gender}
-                  readOnly={!isEditMode}
+                  disabled={!isEditMode}
                   onChange={(event) =>
                     onChangeField("gender", event.target.value)
                   }
-                  placeholder="Male, Female, Other"
-                />
+                  className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-base shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-60 md:text-sm"
+                >
+                  <option value="">Not specified</option>
+                  <option value="male">Male</option>
+                  <option value="female">Female</option>
+                  <option value="other">Other</option>
+                  <option value="prefer_not_to_say">Prefer not to say</option>
+                </select>
               </div>
               <div className="space-y-2 md:col-span-2">
                 <p className="text-sm font-medium">Bio</p>
@@ -337,17 +389,16 @@ function AboutPageContent() {
 
           {isEditMode && (
             <div className="flex justify-end">
-              <Button onClick={onSaveProfile} disabled={saving || uploading}>
+              <Button
+                onClick={() => void onSaveProfile()}
+                disabled={saving || uploading}
+              >
                 {saving ? "Saving..." : "Save changes"}
               </Button>
             </div>
           )}
         </CardContent>
       </Card>
-
-      <div className="border-t pt-4 text-sm text-neutral-500">
-        Reviews I have written
-      </div>
     </div>
   );
 }

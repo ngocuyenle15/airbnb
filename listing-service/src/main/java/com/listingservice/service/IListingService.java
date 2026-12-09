@@ -23,11 +23,19 @@ public interface IListingService {
     ListingResponse updateListing(UUID listingId, ListingUpdateRequest request);
     void deleteListing(UUID listingId);
     ListingResponse getListingById(UUID listingId);
+    ListingResponse getListingById(UUID listingId, String requesterId, boolean administrator);
     List<ListingResponse> getListingsByIds(List<UUID> listingIds);
-    List<ListingResponse> getAllListings();
+    default List<ListingResponse> getListingsByIds(List<UUID> listingIds, boolean includeNonActive) {
+        return getListingsByIds(listingIds);
+    }
+    /** One page of public (ACTIVE) listings; size is clamped to [1, 100], default 50. */
+    Page<ListingResponse> getAllListings(int page, int size);
     Page<ListingResponse> getAdminListings(ListingStatus status, String keyword, Pageable pageable);
     Page<ListingItemResponse> getAdminListingItems(ListingStatus status, String keyword, Pageable pageable);
     List<ListingResponse> getListingsByHost(String hostId);
+    default List<ListingResponse> getListingsByHost(String hostId, boolean includeAllStatuses) {
+        return getListingsByHost(hostId);
+    }
         List<ListingResponse> searchListings(
             String state,
             String country,
@@ -44,6 +52,9 @@ public interface IListingService {
     void deactivateListing(UUID listingId);
     void suspendListing(UUID listingId, ListingSuspensionRequest request);
     void unsuspendListing(UUID listingId, ListingUnsuspensionRequest request);
+
+    /** Lifts every suspension whose suspendedUntil is <= now; returns how many were lifted. */
+    int liftExpiredSuspensions(java.time.LocalDateTime now);
     default List<HomeSectionResponse> getHomeSections(Integer limitPerSection) {
         return getHomeSections(limitPerSection, null);
     }

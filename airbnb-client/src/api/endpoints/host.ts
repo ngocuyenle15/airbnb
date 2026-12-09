@@ -8,16 +8,6 @@ export interface ApiResponse<T> {
   data: T;
 }
 
-export interface OnboardResponse {
-  url: string;
-}
-
-export interface HostStatusResponse {
-  success: boolean;
-  description: string;
-  stripeAccountId: string;
-}
-
 export interface HostIncomeTransaction {
   id: string;
   type: string;
@@ -34,58 +24,80 @@ export interface HostIncomeTransaction {
   createdAt?: string | null;
 }
 
+export interface HostPayoutAccount {
+  id: string;
+  hostId: string;
+  bankCode: string;
+  bankName: string;
+  accountNumberMasked: string;
+  accountHolderName: string;
+  isDefault: boolean;
+  status: string;
+}
+
 const authConfig = (token: string | null) => ({
   headers: token ? { Authorization: `Bearer ${token}` } : undefined,
 });
-
-export async function startOnboarding(
-  token: string | null,
-): Promise<ApiResponse<OnboardResponse>> {
-  const headers: Record<string, string> = {};
-
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
-
-  const res = await apiClient.post(
-    `${prefix}/users/stripe/onboard`,
-    {},
-    { headers },
-  );
-  return res.data;
-}
-
-export async function checkStatus(
-  token: string | null,
-): Promise<ApiResponse<HostStatusResponse>> {
-  const headers: Record<string, string> = {};
-
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
-
-  const res = await apiClient.get(`${prefix}/users/stripe/status`, { headers });
-
-  return res.data;
-}
-
-export async function refreshLink(
-  token: string | null,
-): Promise<ApiResponse<OnboardResponse>> {
-  const res = await apiClient.get(`${prefix}/users/stripe/refresh`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  return res.data;
-}
 
 export async function listHostIncomeTransactions(
   token: string | null,
   hostId: string,
 ): Promise<HostIncomeTransaction[]> {
   const res = await apiClient.get(
-    `${prefix}/payments/transactions/host/${hostId}/income`,
+    `${prefix}/payments/transactions/host/${encodeURIComponent(hostId)}/income`,
     authConfig(token),
   );
 
   return Array.isArray(res.data) ? res.data : (res.data?.data ?? []);
+}
+
+export async function createHostPayoutAccount(
+  token: string | null,
+  data: {
+    bankCode: string;
+    bankName: string;
+    accountNumber: string;
+    accountHolderName: string;
+    isDefault: boolean;
+  },
+): Promise<ApiResponse<HostPayoutAccount>> {
+  const res = await apiClient.post(
+    `${prefix}/users/host-payout-accounts`,
+    data,
+    authConfig(token),
+  );
+  return res.data;
+}
+
+export async function listMyHostPayoutAccounts(
+  token: string | null,
+): Promise<HostPayoutAccount[]> {
+  const res = await apiClient.get(
+    `${prefix}/users/host-payout-accounts/me`,
+    authConfig(token),
+  );
+  return Array.isArray(res.data) ? res.data : (res.data?.data ?? []);
+}
+
+export async function setDefaultHostPayoutAccount(
+  token: string | null,
+  accountId: string,
+): Promise<ApiResponse<HostPayoutAccount>> {
+  const res = await apiClient.put(
+    `${prefix}/users/host-payout-accounts/${encodeURIComponent(accountId)}/default`,
+    {},
+    authConfig(token),
+  );
+  return res.data;
+}
+
+export async function deactivateHostPayoutAccount(
+  token: string | null,
+  accountId: string,
+): Promise<ApiResponse<HostPayoutAccount>> {
+  const res = await apiClient.delete(
+    `${prefix}/users/host-payout-accounts/${encodeURIComponent(accountId)}`,
+    authConfig(token),
+  );
+  return res.data;
 }

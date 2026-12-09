@@ -87,7 +87,7 @@ public class BookingController {
 
     @PostMapping("/availability/batch")
     public ResponseEntity<ApiResponse<Map<UUID, Boolean>>> getListingsAvailability(
-            @RequestBody BatchAvailabilityRequest request
+            @Valid @RequestBody BatchAvailabilityRequest request
     ) {
         return ResponseEntity.ok(ApiResponse.<Map<UUID, Boolean>>builder()
                 .success(true)
@@ -105,7 +105,7 @@ public class BookingController {
                 .build());
     }
 
-    @PostMapping
+    @PostMapping({"", "/"})
     public ResponseEntity<CreateBookingResponse> createBooking(
             @Valid @RequestBody CreateBookingRequest request) {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
@@ -117,7 +117,7 @@ public class BookingController {
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
-    @GetMapping
+    @GetMapping({"", "/"})
     public List<BookingResponse> getMyBookings(
             @RequestParam(required = false) List<BookingStatus> statuses
     ) {
@@ -126,7 +126,7 @@ public class BookingController {
 
     @GetMapping("/{id}")
     public ResponseEntity<BookingResponse> getBooking(@PathVariable UUID id) {
-        return ResponseEntity.ok(bookingService.getBooking(id));
+        return ResponseEntity.ok(bookingService.getBookingForCurrentCaller(id));
     }
 
     @GetMapping("/{id}/detail")
@@ -323,13 +323,19 @@ public class BookingController {
     }
 
     @GetMapping("/admin/complaints")
-    public ResponseEntity<ApiResponse<List<ComplaintResponse>>> getAdminComplaints(
-            @RequestParam(required = false) ComplaintStatus status
+    public ResponseEntity<ApiResponse<org.springframework.data.domain.Page<ComplaintResponse>>> getAdminComplaints(
+            @RequestParam(required = false) ComplaintStatus status,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "25") int size
     ) {
-        return ResponseEntity.ok(ApiResponse.<List<ComplaintResponse>>builder()
+        var pageable = org.springframework.data.domain.PageRequest.of(
+                Math.max(page, 0),
+                Math.min(Math.max(size, 1), 100)
+        );
+        return ResponseEntity.ok(ApiResponse.<org.springframework.data.domain.Page<ComplaintResponse>>builder()
                 .success(true)
                 .message("Get admin complaints success")
-                .data(complaintService.getAdminComplaints(status))
+                .data(complaintService.getAdminComplaints(status, pageable))
                 .build());
     }
 
@@ -447,9 +453,9 @@ public class BookingController {
     @PostMapping("/{id}/status")
     public ResponseEntity<BookingResponse> updateBookingStatus(
             @PathVariable UUID id,
-            @RequestBody UpdateBookingStatusRequest request) {
+            @Valid @RequestBody UpdateBookingStatusRequest request) {
         log.info("Updating booking {} status to {}", id, request.getStatus());
-        BookingResponse response = bookingService.updateBookingStatus(id, request);
+        BookingResponse response = bookingService.updateBookingStatusForCurrentCaller(id, request);
         return ResponseEntity.ok(response);
     }
 

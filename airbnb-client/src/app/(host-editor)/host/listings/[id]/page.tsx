@@ -23,19 +23,22 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
-  Upload,
   Users,
   Wifi,
   X,
 } from "lucide-react";
+import { isAxiosError } from "axios";
+import { format } from "date-fns";
 import Image from "next/image";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import {
   type ElementType,
   type FormEvent,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { useSelector } from "react-redux";
@@ -43,7 +46,9 @@ import {
   type AmenityResponse,
   type AvailabilityPayload,
   type HouseRulesPayload,
+  type HouseRulesResponse,
   type ListingAccessInfoPayload,
+  type ListingAccessInfoResponse,
   type ListingMutationPayload,
   type ListingPhotoResponse,
   type ListingPricingPayload,
@@ -58,11 +63,17 @@ import AmenityPicker from "@/components/listing/AmenityPicker";
 import LocationPickerMap from "@/components/listing/LocationPickerMap";
 import { formatPrice } from "@/contants";
 import { CANCELLATION_POLICY_DETAILS } from "@/lib/cancellation-policy";
-import { hasRealmRole } from "@/lib/jwt";
+import { hasRealmRole, parseJwt } from "@/lib/jwt";
+import {
+  describePhotoFailures,
+  PHOTO_ACCEPT,
+  type PhotoRejection,
+  splitValidPhotos,
+} from "@/lib/photo-upload";
+import { buildPricingPayload } from "@/lib/listing-pricing";
 import type { RootState } from "@/store";
 
 type PanelKey =
-  | "details"
   | "title"
   | "property"
   | "location"
@@ -117,14 +128,54 @@ const houseRuleOptions = [
   { field: "childrenAllowed", label: "Children allowed" },
 ] as const;
 
+const SETUP_STEP_HINTS: Record<
+  string,
+  { label: string; hint: string; panel: PanelKey | null }
+> = {
+  amenities: {
+    label: "Amenities",
+    hint: "Choose your amenities and save, then activate the listing.",
+    panel: "amenities",
+  },
+  pricing: {
+    label: "Pricing",
+    hint: "Set a nightly price and save, then activate the listing.",
+    panel: "pricing",
+  },
+  photos: {
+    label: "Photos",
+    hint: "Add at least one photo, then activate the listing.",
+    panel: "photos",
+  },
+  rules: {
+    label: "House rules",
+    hint: "Save your check-in times and house rules, then activate the listing.",
+    panel: "rules",
+  },
+  activate: {
+    label: "Activation",
+    hint: "Everything was saved; use Activate to publish the listing.",
+    panel: null,
+  },
+  unknown: {
+    label: "a setup step",
+    hint: "Review each section, then activate the listing.",
+    panel: null,
+  },
+};
+
+// Tabs for screens below lg, where the aside navigation is hidden. Mirrors the aside entries;
+// the legacy "details" panel is not listed because it renders inside a hidden block.
 const panels: Array<{ key: PanelKey; label: string; icon: ElementType }> = [
-  { key: "details", label: "Listing editor", icon: Pencil },
   { key: "photos", label: "Photo tour", icon: Camera },
-  { key: "amenities", label: "Amenities", icon: Sparkles },
+  { key: "title", label: "Title", icon: Pencil },
+  { key: "property", label: "Property type", icon: Home },
   { key: "pricing", label: "Pricing", icon: CircleDollarSign },
+  { key: "availability", label: "Availability", icon: CalendarDays },
+  { key: "amenities", label: "Amenities", icon: Sparkles },
+  { key: "location", label: "Location", icon: MapPin },
   { key: "rules", label: "House rules", icon: ShieldCheck },
   { key: "access", label: "Access info", icon: KeyRound },
-  { key: "availability", label: "Availability", icon: CalendarDays },
 ];
 
 const fallbackPreview =
@@ -173,11 +224,12 @@ function getApiErrorMessage(error: unknown, fallback: string) {
 }
 
 const defaultPricing: ListingPricingPayload = {
-  basePrice: 100,
-  currency: "USD",
+  // VNPAY settles VND only: a listing priced in USD could never be checked out.
+  basePrice: 500_000,
+  currency: "VND",
   cleaningFee: 0,
-  serviceFeePercentage: 5,
-  weekendPrice: 0,
+  // Empty = no weekend price (sent as 0, which the backend treats as unset).
+  weekendPrice: undefined,
   weeklyDiscount: 0,
   monthlyDiscount: 0,
 };
@@ -193,13 +245,52 @@ const defaultRules: HouseRulesPayload = {
   additionalRules: "",
 };
 
-const defaultAccessInfo: ListingAccessInfoPayload = {
+type GuideStepFormItem = NonNullable<
+  ListingAccessInfoPayload["checkInGuide"]
+>[number] & { _clientKey: string };
+
+type AccessInfoFormState = Omit<ListingAccessInfoPayload, "checkInGuide"> & {
+  checkInGuide: GuideStepFormItem[];
+};
+
+const defaultAccessInfo: AccessInfoFormState = {
   wifiPassword: "",
   entryCode: "",
   smartLockInstructions: "",
   keyPickupInstructions: "",
   checkInGuide: [],
 };
+
+function toAccessInfoForm(
+  info: ListingAccessInfoResponse | null | undefined,
+): AccessInfoFormState {
+  return {
+    wifiPassword: info?.wifiPassword ?? "",
+    entryCode: info?.entryCode ?? "",
+    smartLockInstructions: info?.smartLockInstructions ?? "",
+    keyPickupInstructions: info?.keyPickupInstructions ?? "",
+    checkInGuide: [...(info?.checkInGuide ?? [])]
+      .sort((left, right) => (left.stepNumber ?? 0) - (right.stepNumber ?? 0))
+      .map((step, index) => ({
+        ...step,
+        _clientKey: step.guideStepId ?? `loaded-step-${index}`,
+      })),
+  };
+}
+
+function toHouseRulesForm(
+  houseRules?: HouseRulesResponse | null,
+): HouseRulesPayload {
+  return {
+    ...defaultRules,
+    ...houseRules,
+    checkInFrom:
+      houseRules?.checkInFrom?.slice(0, 5) || defaultRules.checkInFrom,
+    checkInTo: houseRules?.checkInTo?.slice(0, 5) || defaultRules.checkInTo,
+    checkOutTime:
+      houseRules?.checkOutTime?.slice(0, 5) || defaultRules.checkOutTime,
+  };
+}
 
 function toListingForm(listing: ListingResponse): ListingMutationPayload {
   return {
@@ -218,11 +309,11 @@ function toListingForm(listing: ListingResponse): ListingMutationPayload {
     postalCode: listing.postalCode ?? "",
     latitude: listing.latitude ?? 10.762622,
     longitude: listing.longitude ?? 106.660172,
-    instantBook: !!listing.instantBook,
+    instantBook: true,
     cancellationPolicyCode: listing.cancellationPolicyCode ?? "FLEXIBLE",
-    checkInStartTime: listing.checkInStartTime ?? "",
-    checkInEndTime: listing.checkInEndTime ?? "",
-    checkOutTime: listing.checkOutTime ?? "",
+    checkInStartTime: listing.checkInStartTime?.slice(0, 5) ?? "",
+    checkInEndTime: listing.checkInEndTime?.slice(0, 5) ?? "",
+    checkOutTime: listing.checkOutTime?.slice(0, 5) ?? "",
   };
 }
 
@@ -294,15 +385,18 @@ function Stepper({
 
 function SaveButton({
   loading,
+  disabled = false,
   children,
 }: {
   loading: boolean;
+  disabled?: boolean;
   children: React.ReactNode;
 }) {
   return (
     <button
       type="submit"
-      disabled={loading}
+      disabled={loading || disabled}
+      aria-busy={loading}
       className="inline-flex h-12 items-center justify-center gap-2 rounded-lg bg-[#ff385c] px-6 text-sm font-medium text-white transition hover:bg-[#e00b41] disabled:bg-[#ffd1da]"
     >
       {loading ? <Loader2 className="size-4 animate-spin" /> : null}
@@ -311,35 +405,65 @@ function SaveButton({
   );
 }
 
-export default function EditListingPage() {
+function EditListingPageContent() {
   const params = useParams<{ id: string }>();
   const listingId = params.id;
   const token = useSelector((state: RootState) => state.auth.token);
+  const authStatus = useSelector((state: RootState) => state.auth.status);
   const router = useRouter();
   const isHost = useMemo(() => !!token && hasRealmRole(token, "HOST"), [token]);
 
   const [activePanel, setActivePanel] = useState<PanelKey>("photos");
+  // Set by the create-listing flow when the listing exists but a later setup step failed.
+  const searchParams = useSearchParams();
+  const [setupIssueDismissed, setSetupIssueDismissed] = useState(false);
+  const setupIssue =
+    !setupIssueDismissed && searchParams.get("setup") === "incomplete"
+      ? (SETUP_STEP_HINTS[searchParams.get("failed") ?? ""] ??
+        SETUP_STEP_HINTS.unknown)
+      : null;
   const [listing, setListing] = useState<ListingResponse | null>(null);
   const [form, setForm] = useState<ListingMutationPayload | null>(null);
   const [pricing, setPricing] = useState<ListingPricingPayload>(defaultPricing);
   const [rules, setRules] = useState<HouseRulesPayload>(defaultRules);
   const [accessInfo, setAccessInfo] =
-    useState<ListingAccessInfoPayload>(defaultAccessInfo);
+    useState<AccessInfoFormState>(defaultAccessInfo);
+  const nextGuideStepKeyRef = useRef(0);
   const [amenities, setAmenities] = useState<AmenityResponse[]>([]);
   const [selectedAmenityNames, setSelectedAmenityNames] = useState<string[]>(
     [],
   );
   const [photos, setPhotos] = useState<ListingPhotoResponse[]>([]);
-  const [photoUrl, setPhotoUrl] = useState("");
   const [availability, setAvailability] = useState<AvailabilityPayload>({
-    date: new Date().toISOString().slice(0, 10),
+    // Local calendar date: the UTC date is "yesterday" in Vietnam before 07:00.
+    date: format(new Date(), "yyyy-MM-dd"),
     isAvailable: true,
     minNights: 1,
     maxNights: 30,
   });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState("");
+  // One mutation at a time. The ref is checked synchronously, so a double click (or a second
+  // save started before React re-renders the disabled button) is ignored instead of sent twice.
+  const savingRef = useRef("");
+  const tryBeginSave = (key: string) => {
+    if (savingRef.current) return false;
+    savingRef.current = key;
+    setSaving(key);
+    return true;
+  };
+  const endSave = () => {
+    savingRef.current = "";
+    setSaving("");
+  };
+  // B2: access info is host-only and NOT part of the public listing payload, so it is loaded
+  // separately. Saving is blocked until it has loaded, otherwise the empty form would overwrite
+  // the stored wifi password, entry code and check-in guide.
+  const [accessInfoStatus, setAccessInfoStatus] = useState<
+    "loading" | "ready" | "error"
+  >("loading");
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const uploadLockRef = useRef(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadLabel, setUploadLabel] = useState("");
   const [error, setError] = useState("");
@@ -353,35 +477,118 @@ export default function EditListingPage() {
     [photos],
   );
 
+  // Keyed on the user (JWT sub), not the token string: a silent token refresh must not reload
+  // the form and wipe what the host is typing. The latest token is read from a ref.
+  const tokenRef = useRef(token);
+  tokenRef.current = token;
+  const userSub = token ? (parseJwt(token)?.sub ?? null) : null;
+
+  // Each listing fetch takes a new sequence number; a response is applied only if it is still the
+  // latest, so an older (slower) response can never overwrite a newer one.
+  const loadSeqRef = useRef(0);
+
   const loadListing = useCallback(async () => {
+    const currentToken = tokenRef.current;
+    if (!userSub || !currentToken) return;
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     setError("");
     try {
-      const response = await listingAPI.getRoomById(listingId);
+      const response = await listingAPI.getHostListingById(
+        currentToken,
+        listingId,
+      );
+      if (seq !== loadSeqRef.current) return;
       const nextListing = unwrapApiData(response.data);
       setListing(nextListing);
       setForm(toListingForm(nextListing));
-      setPricing({ ...defaultPricing, ...nextListing.pricing });
-      setRules({ ...defaultRules, ...nextListing.houseRules });
-      setAccessInfo({
-        ...defaultAccessInfo,
-        ...nextListing.accessInfo,
-        checkInGuide: nextListing.accessInfo?.checkInGuide ?? [],
+      setPricing({
+        ...defaultPricing,
+        ...nextListing.pricing,
+        currency: nextListing.pricing?.currency || defaultPricing.currency,
       });
+      setRules(toHouseRulesForm(nextListing.houseRules));
+      // accessInfo is intentionally NOT set here: the public payload never contains it and this
+      // function re-runs after every save, which used to reset the access form to empty (B2).
       setSelectedAmenityNames(
         nextListing.amenities?.map((amenity) => amenity.name) ?? [],
       );
       setPhotos(nextListing.photos ?? []);
-    } catch {
-      setError("Unable to load listing.");
+    } catch (fetchError: unknown) {
+      if (seq !== loadSeqRef.current) return;
+      const message = isAxiosError<{ message?: string }>(fetchError)
+        ? fetchError.response?.data?.message
+        : undefined;
+      setError(message ?? "Unable to load listing.");
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) setLoading(false);
     }
-  }, [listingId]);
+  }, [listingId, userSub]);
 
   useEffect(() => {
+    if (!userSub) return;
     void loadListing();
-  }, [loadListing]);
+    return () => {
+      loadSeqRef.current += 1;
+    };
+  }, [loadListing, userSub]);
+
+  // Background refetch after a save whose API returns no data. It never toggles the full-page
+  // `loading` state and never touches `form`, so unsaved edits in other panels survive; `apply`
+  // updates only the state owned by the panel that was saved.
+  const refreshListingSilently = useCallback(
+    async (apply?: (nextListing: ListingResponse) => void) => {
+      const currentToken = tokenRef.current;
+      if (!currentToken) return;
+      const seq = ++loadSeqRef.current;
+      try {
+        const response = await listingAPI.getHostListingById(
+          currentToken,
+          listingId,
+        );
+        if (seq !== loadSeqRef.current) return;
+        const nextListing = unwrapApiData(response.data);
+        setListing(nextListing);
+        apply?.(nextListing);
+      } catch {
+        // The save itself succeeded; a failed background refresh only leaves slightly stale data.
+      }
+    },
+    [listingId],
+  );
+
+  const loadAccessInfo = useCallback(
+    async (signal?: AbortSignal) => {
+      const currentToken = tokenRef.current;
+      if (!userSub || !currentToken) return;
+      setAccessInfoStatus("loading");
+      try {
+        const response = await listingAPI.getAccessInfo(
+          currentToken,
+          listingId,
+        );
+        if (signal?.aborted) return;
+        setAccessInfo(toAccessInfoForm(unwrapApiData(response.data)));
+        setAccessInfoStatus("ready");
+      } catch (error: unknown) {
+        if (signal?.aborted) return;
+        if (isAxiosError(error) && error.response?.status === 404) {
+          // No access info stored yet: an empty form is the real state.
+          setAccessInfo(defaultAccessInfo);
+          setAccessInfoStatus("ready");
+          return;
+        }
+        setAccessInfoStatus("error");
+      }
+    },
+    [listingId, userSub],
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadAccessInfo(controller.signal);
+    return () => controller.abort();
+  }, [loadAccessInfo]);
 
   useEffect(() => {
     listingAPI
@@ -390,9 +597,67 @@ export default function EditListingPage() {
       .catch(() => setAmenities([]));
   }, []);
 
+  useEffect(() => {
+    if (!listingId || !availability.date) return;
+    let active = true;
+    const targetDate = availability.date;
+    listingAPI
+      .getAvailability(
+        listingId,
+        {
+          startDate: targetDate,
+          endDate: targetDate,
+        },
+        tokenRef.current,
+      )
+      .then((response) => {
+        if (!active) return;
+        const rows = unwrapApiData(response.data);
+        const matched = Array.isArray(rows)
+          ? (rows.find((row) => row.date === targetDate) ?? rows[0])
+          : undefined;
+        if (matched) {
+          setAvailability((current) =>
+            current.date === targetDate
+              ? {
+                  ...current,
+                  isAvailable: matched.isAvailable,
+                  minNights: matched.minNights ?? 1,
+                  maxNights: matched.maxNights ?? 30,
+                }
+              : current,
+          );
+        }
+      })
+      .catch(() => {
+        // Keep current defaults when no persisted row exists or fetch fails.
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [listingId, availability.date]);
+
+  // One timer at a time: an older timer must not clear a newer message, and none may fire after
+  // unmount.
+  const successTimerRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (successTimerRef.current !== null) {
+        window.clearTimeout(successTimerRef.current);
+      }
+    },
+    [],
+  );
   const flashSuccess = (message: string) => {
     setSuccess(message);
-    window.setTimeout(() => setSuccess(""), 2500);
+    if (successTimerRef.current !== null) {
+      window.clearTimeout(successTimerRef.current);
+    }
+    successTimerRef.current = window.setTimeout(() => {
+      successTimerRef.current = null;
+      setSuccess("");
+    }, 2500);
   };
 
   const updateForm = <K extends keyof ListingMutationPayload>(
@@ -411,7 +676,7 @@ export default function EditListingPage() {
       return;
     }
 
-    setSaving("listing");
+    if (!tryBeginSave("listing")) return;
     setError("");
     try {
       const response = await listingAPI.updateListing(token, listingId, form);
@@ -422,7 +687,7 @@ export default function EditListingPage() {
     } catch (error: any) {
       setError(error?.response?.data?.message ?? "Unable to update listing.");
     } finally {
-      setSaving("");
+      endSave();
     }
   };
 
@@ -430,16 +695,36 @@ export default function EditListingPage() {
     event.preventDefault();
     if (!token) return;
 
-    setSaving("pricing");
+    // Sends only host-editable fields (`pricing` is seeded from the server response, which also
+    // carries the platform-owned serviceFeePercentage, B3) and validates them like the backend.
+    const built = buildPricingPayload(pricing);
+    if (!built.ok) {
+      setError(built.error);
+      return;
+    }
+
+    if (!tryBeginSave("pricing")) return;
     setError("");
     try {
-      await listingAPI.savePricing(token, listingId, pricing);
+      const response = await listingAPI.savePricing(
+        token,
+        listingId,
+        built.payload,
+      );
+      const savedPricing = unwrapApiData(response.data);
+      setPricing({
+        ...defaultPricing,
+        ...savedPricing,
+        currency: savedPricing.currency || defaultPricing.currency,
+      });
+      setListing((current) =>
+        current ? { ...current, pricing: savedPricing } : current,
+      );
       flashSuccess("Pricing saved.");
-      void loadListing();
     } catch (error: any) {
       setError(error?.response?.data?.message ?? "Unable to save pricing.");
     } finally {
-      setSaving("");
+      endSave();
     }
   };
 
@@ -447,33 +732,82 @@ export default function EditListingPage() {
     event.preventDefault();
     if (!token) return;
 
-    setSaving("rules");
+    if (!rules.checkInFrom || !rules.checkInTo || !rules.checkOutTime) {
+      setError(
+        "Check-in from, check-in until, and checkout times are required.",
+      );
+      return;
+    }
+
+    if (rules.checkInFrom >= rules.checkInTo) {
+      setError("Check-in from time must be before check-in until time.");
+      return;
+    }
+
+    if (!tryBeginSave("rules")) return;
     setError("");
     try {
-      await listingAPI.saveHouseRules(token, listingId, rules);
-      if (form) {
-        const response = await listingAPI.updateListing(token, listingId, form);
-        const nextListing = unwrapApiData(response.data);
-        setListing(nextListing);
+      const response = await listingAPI.saveHouseRules(token, listingId, rules);
+      const savedRules = unwrapApiData(response.data);
+      const normalizedRules = toHouseRulesForm(savedRules);
+      setRules(normalizedRules);
+
+      const syncedForm = form
+        ? {
+            ...form,
+            checkInStartTime: normalizedRules.checkInFrom,
+            checkInEndTime: normalizedRules.checkInTo ?? "",
+            checkOutTime: normalizedRules.checkOutTime,
+          }
+        : null;
+      if (syncedForm) {
+        setForm(syncedForm);
+      }
+
+      if (syncedForm && listing && syncedForm.maxGuests !== listing.maxGuests) {
+        const listingResponse = await listingAPI.updateListing(
+          token,
+          listingId,
+          syncedForm,
+        );
+        const nextListing = unwrapApiData(listingResponse.data);
+        setListing({ ...nextListing, houseRules: savedRules });
         setForm(toListingForm(nextListing));
+      } else {
+        setListing((current) =>
+          current
+            ? {
+                ...current,
+                checkInStartTime: normalizedRules.checkInFrom,
+                checkInEndTime: normalizedRules.checkInTo,
+                checkOutTime: normalizedRules.checkOutTime,
+                houseRules: savedRules,
+              }
+            : current,
+        );
       }
       flashSuccess("House rules saved.");
-      void loadListing();
     } catch (error: any) {
       setError(error?.response?.data?.message ?? "Unable to save rules.");
     } finally {
-      setSaving("");
+      endSave();
     }
   };
 
   const handleSaveAccessInfo = async (event: FormEvent) => {
     event.preventDefault();
     if (!token) return;
+    if (accessInfoStatus !== "ready") {
+      setError(
+        "Access info has not loaded yet. Reload it before saving so existing details are not erased.",
+      );
+      return;
+    }
 
-    setSaving("access");
+    if (!tryBeginSave("access")) return;
     setError("");
     try {
-      await listingAPI.saveAccessInfo(token, listingId, {
+      const response = await listingAPI.saveAccessInfo(token, listingId, {
         ...accessInfo,
         checkInGuide: (accessInfo.checkInGuide ?? []).map((step, index) => ({
           stepNumber: index + 1,
@@ -482,12 +816,12 @@ export default function EditListingPage() {
           imageUrl: step.imageUrl ?? "",
         })),
       });
+      setAccessInfo(toAccessInfoForm(unwrapApiData(response.data)));
       flashSuccess("Access info saved.");
-      void loadListing();
     } catch (error: unknown) {
       setError(getApiErrorMessage(error, "Unable to save access info."));
     } finally {
-      setSaving("");
+      endSave();
     }
   };
 
@@ -505,11 +839,13 @@ export default function EditListingPage() {
   };
 
   const addGuideStep = () => {
+    const clientKey = `new-step-${++nextGuideStepKeyRef.current}`;
     setAccessInfo((current) => ({
       ...current,
       checkInGuide: [
         ...(current.checkInGuide ?? []),
         {
+          _clientKey: clientKey,
           stepNumber: (current.checkInGuide?.length ?? 0) + 1,
           title: "",
           description: "",
@@ -532,7 +868,7 @@ export default function EditListingPage() {
     event.preventDefault();
     if (!token) return;
 
-    setSaving("amenities");
+    if (!tryBeginSave("amenities")) return;
     setError("");
     try {
       await listingAPI.updateListingAmenityNames(
@@ -541,39 +877,33 @@ export default function EditListingPage() {
         selectedAmenityNames,
       );
       flashSuccess("Amenities saved.");
-      void loadListing();
+      void refreshListingSilently((nextListing) =>
+        setSelectedAmenityNames(
+          nextListing.amenities?.map((amenity) => amenity.name) ?? [],
+        ),
+      );
     } catch (error: any) {
       setError(error?.response?.data?.message ?? "Unable to save amenities.");
     } finally {
-      setSaving("");
-    }
-  };
-
-  const handleAddPhotoUrl = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!token || !photoUrl.trim()) return;
-
-    setSaving("photo");
-    setError("");
-    try {
-      const response = await listingAPI.addPhoto(token, listingId, {
-        photoUrl: photoUrl.trim(),
-        caption: form?.title,
-      });
-      setPhotos((current) => [...current, unwrapApiData(response.data)]);
-      setPhotoUrl("");
-      flashSuccess("Photo added.");
-    } catch (error: any) {
-      setError(error?.response?.data?.message ?? "Unable to add photo.");
-    } finally {
-      setSaving("");
+      endSave();
     }
   };
 
   const handleUploadPhotos = async (files?: FileList | null) => {
     if (!files?.length || !token) return;
+    if (uploadLockRef.current) return;
 
-    const selectedFiles = Array.from(files);
+    // Reject wrong types / oversized files before uploading anything.
+    const { valid: selectedFiles, rejected } = splitValidPhotos(
+      Array.from(files),
+    );
+    const failures: PhotoRejection[] = [...rejected];
+    if (selectedFiles.length === 0) {
+      setError(`No photos uploaded. ${describePhotoFailures(failures)}`);
+      return;
+    }
+
+    uploadLockRef.current = true;
     const uploadedBytes = new Array(selectedFiles.length).fill(0);
     const totalBytes =
       selectedFiles.reduce((sum, file) => sum + file.size, 0) || 1;
@@ -586,7 +916,9 @@ export default function EditListingPage() {
     );
     setError("");
     try {
-      const uploadedPhotos = await Promise.all(
+      // Storage uploads run in parallel; attaching to the listing runs sequentially in the
+      // order the host selected, so photo order is deterministic.
+      const uploadResults = await Promise.allSettled(
         selectedFiles.map(async (file, index) => {
           const uploadResponse = await uploadAPI.uploadImage(
             token,
@@ -603,32 +935,52 @@ export default function EditListingPage() {
               );
             },
           );
-          uploadedBytes[index] = file.size;
-          const totalUploaded = uploadedBytes.reduce(
-            (sum, loaded) => sum + loaded,
-            0,
-          );
-          setUploadProgress(
-            Math.min(100, Math.round((totalUploaded / totalBytes) * 100)),
-          );
-          const imageUrl = uploadResponse.data.data.url;
-          const addResponse = await listingAPI.addPhoto(token, listingId, {
-            photoUrl: imageUrl,
-            caption: form?.title,
-          });
-          return unwrapApiData(addResponse.data);
+          return uploadResponse.data.data.url;
         }),
       );
 
-      setPhotos((current) => [...current, ...uploadedPhotos]);
-      flashSuccess(
-        uploadedPhotos.length === 1
-          ? "Photo uploaded."
-          : `${uploadedPhotos.length} photos uploaded.`,
-      );
-    } catch (error: any) {
-      setError(error?.response?.data?.message ?? "Unable to upload images.");
+      const uploadedPhotos: ListingPhotoResponse[] = [];
+      for (const [index, result] of uploadResults.entries()) {
+        const file = selectedFiles[index];
+        if (result.status === "rejected") {
+          failures.push({
+            file,
+            reason: getApiErrorMessage(result.reason, "upload failed"),
+          });
+          continue;
+        }
+        try {
+          const addResponse = await listingAPI.addPhoto(token, listingId, {
+            photoUrl: result.value,
+            caption: form?.title,
+          });
+          uploadedPhotos.push(unwrapApiData(addResponse.data));
+        } catch (addError: unknown) {
+          failures.push({
+            file,
+            reason: getApiErrorMessage(addError, "could not be added"),
+          });
+        }
+      }
+      setUploadProgress(100);
+
+      if (uploadedPhotos.length > 0) {
+        setPhotos((current) => [...current, ...uploadedPhotos]);
+        flashSuccess(
+          uploadedPhotos.length === 1
+            ? "Photo uploaded."
+            : `${uploadedPhotos.length} photos uploaded.`,
+        );
+      }
+      if (failures.length > 0) {
+        setError(
+          `${failures.length} photo${failures.length === 1 ? "" : "s"} not uploaded${
+            uploadedPhotos.length > 0 ? " (successful uploads were kept)" : ""
+          }. ${describePhotoFailures(failures)}`,
+        );
+      }
     } finally {
+      uploadLockRef.current = false;
       setUploadingPhoto(false);
       setUploadProgress(0);
       setUploadLabel("");
@@ -637,28 +989,32 @@ export default function EditListingPage() {
 
   const handleDeletePhoto = async (photoId: string) => {
     if (!token) return;
+    if (savingRef.current) return;
     if (!window.confirm("Delete this photo?")) return;
 
-    setSaving(`delete-photo-${photoId}`);
+    if (!tryBeginSave(`delete-photo-${photoId}`)) return;
     setError("");
     try {
       await listingAPI.deletePhoto(token, listingId, photoId);
       setPhotos((current) =>
         current.filter((photo) => photo.photoId !== photoId),
       );
-      void loadListing();
+      // The server may promote another photo to cover when the cover is deleted.
+      await refreshListingSilently((nextListing) =>
+        setPhotos(nextListing.photos ?? []),
+      );
       flashSuccess("Photo removed.");
     } catch (error: any) {
       setError(error?.response?.data?.message ?? "Unable to delete photo.");
     } finally {
-      setSaving("");
+      endSave();
     }
   };
 
   const handleSetCover = async (photoId: string) => {
     if (!token) return;
 
-    setSaving(`cover-photo-${photoId}`);
+    if (!tryBeginSave(`cover-photo-${photoId}`)) return;
     setError("");
     try {
       await listingAPI.setCoverPhoto(token, listingId, photoId);
@@ -668,14 +1024,16 @@ export default function EditListingPage() {
           isCover: photo.photoId === photoId,
         })),
       );
-      void loadListing();
+      void refreshListingSilently((nextListing) =>
+        setPhotos(nextListing.photos ?? []),
+      );
       flashSuccess("Cover photo updated.");
     } catch (error: any) {
       setError(
         error?.response?.data?.message ?? "Unable to update cover photo.",
       );
     } finally {
-      setSaving("");
+      endSave();
     }
   };
 
@@ -683,7 +1041,24 @@ export default function EditListingPage() {
     event.preventDefault();
     if (!token) return;
 
-    setSaving("availability");
+    if (!availability.date?.trim()) {
+      setError("Please select a date.");
+      return;
+    }
+    const minNights = availability.minNights ?? 1;
+    const maxNights = availability.maxNights ?? 30;
+    if (!Number.isFinite(minNights) || minNights < 1) {
+      setError("Minimum nights must be at least 1.");
+      return;
+    }
+    if (!Number.isFinite(maxNights) || maxNights < minNights) {
+      setError(
+        "Maximum nights must be greater than or equal to minimum nights.",
+      );
+      return;
+    }
+
+    if (!tryBeginSave("availability")) return;
     setError("");
     try {
       await listingAPI.saveAvailability(token, listingId, availability);
@@ -693,14 +1068,29 @@ export default function EditListingPage() {
         error?.response?.data?.message ?? "Unable to save availability.",
       );
     } finally {
-      setSaving("");
+      endSave();
     }
   };
 
   const handleStatus = async (next: "activate" | "deactivate") => {
     if (!token) return;
+    if (
+      listing?.status === "SUSPENDED" ||
+      listing?.status === "PENDING_APPROVAL"
+    ) {
+      return;
+    }
+    if (savingRef.current) return;
+    if (
+      next === "deactivate" &&
+      !window.confirm(
+        "Deactivate this listing? Guests will no longer be able to find or book it.",
+      )
+    ) {
+      return;
+    }
 
-    setSaving("status");
+    if (!tryBeginSave("status")) return;
     setError("");
     try {
       if (next === "activate") {
@@ -711,13 +1101,25 @@ export default function EditListingPage() {
       flashSuccess(
         next === "activate" ? "Listing activated." : "Listing deactivated.",
       );
-      void loadListing();
+      // Only the status changed; refresh `listing` without touching any panel's form state.
+      void refreshListingSilently();
     } catch (error: any) {
       setError(error?.response?.data?.message ?? "Unable to update status.");
     } finally {
-      setSaving("");
+      endSave();
     }
   };
+
+  if (authStatus !== "ready") {
+    return (
+      <main className="mx-auto max-w-6xl px-6 pb-12">
+        <div className="flex min-h-[360px] items-center justify-center text-neutral-500">
+          <Loader2 className="mr-3 size-5 animate-spin" />
+          Loading listing
+        </div>
+      </main>
+    );
+  }
 
   if (!token) {
     return (
@@ -751,7 +1153,7 @@ export default function EditListingPage() {
     );
   }
 
-  if (loading || !form) {
+  if (loading) {
     return (
       <main className="mx-auto max-w-6xl px-6 pb-12">
         <div className="flex min-h-[360px] items-center justify-center text-neutral-500">
@@ -762,14 +1164,103 @@ export default function EditListingPage() {
     );
   }
 
+  if (!form) {
+    return (
+      <main className="mx-auto max-w-4xl px-6 pb-12">
+        <div className="rounded-[14px] border border-[#dddddd] bg-white p-8">
+          <p className="text-[22px] font-medium text-[#222222]">
+            Unable to load listing
+          </p>
+          <p className="mt-2 text-[#6a6a6a]">
+            {error || "This listing could not be loaded right now."}
+          </p>
+          <div className="mt-6 flex flex-wrap gap-3">
+            <button
+              type="button"
+              onClick={() => void loadListing()}
+              className="inline-flex h-11 items-center justify-center rounded-lg bg-[#ff385c] px-5 text-sm font-medium text-white transition hover:bg-[#e00b41]"
+            >
+              Try again
+            </button>
+            <button
+              type="button"
+              onClick={() => router.push("/host/listings")}
+              className="inline-flex h-11 items-center justify-center rounded-lg border border-[#dddddd] px-5 text-sm font-medium text-[#222222] transition hover:bg-neutral-50"
+            >
+              Back to listings
+            </button>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
+  // listing.hostId is the owner's Keycloak subject. The backend (@CanManageListing) still rejects
+  // saves for other hosts; this only avoids showing an editor whose saves would all fail.
+  const signedInSubject = token ? parseJwt(token)?.sub : null;
+  if (
+    listing?.hostId &&
+    signedInSubject &&
+    // Admins may manage any listing (@CanManageListing allows ROLE_ADMIN).
+    !(token && hasRealmRole(token, "ADMIN")) &&
+    listing.hostId !== signedInSubject
+  ) {
+    return (
+      <main className="mx-auto max-w-xl px-6 py-20 text-center">
+        <h1 className="text-2xl font-semibold">
+          You can&apos;t edit this listing
+        </h1>
+        <p className="mt-3 text-neutral-600">
+          It belongs to another host account.
+        </p>
+      </main>
+    );
+  }
+
+  const isListingSuspended = listing?.status === "SUSPENDED";
+  const isListingPendingApproval = listing?.status === "PENDING_APPROVAL";
+  const isListingStatusLocked = isListingSuspended || isListingPendingApproval;
   const isListingActive = listing?.status === "ACTIVE";
   const statusAction = isListingActive ? "deactivate" : "activate";
   const StatusIcon = isListingActive ? PowerOff : Power;
+  // Rendered in the mobile top bar and in the desktop aside.
+  const statusControls = (
+    <>
+      <span className="hidden rounded-full bg-[#f7f7f7] px-3 py-1 text-xs font-semibold text-[#222222] sm:inline-flex">
+        {listing?.status ?? "DRAFT"}
+      </span>
+      <button
+        type="button"
+        onClick={() => handleStatus(statusAction)}
+        disabled={saving === "status" || isListingStatusLocked}
+        className={`inline-flex h-10 items-center gap-2 rounded-full px-4 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-60 ${
+          isListingStatusLocked
+            ? "border border-[#dddddd] bg-[#f7f7f7] text-[#6a6a6a]"
+            : isListingActive
+              ? "border border-[#dddddd] text-[#222222] hover:border-[#222222]"
+              : "bg-[#ff385c] text-white hover:bg-[#e00b41]"
+        }`}
+      >
+        {saving === "status" ? (
+          <Loader2 className="size-4 animate-spin" />
+        ) : (
+          <StatusIcon className="size-4" />
+        )}
+        {isListingSuspended
+          ? "Suspended"
+          : isListingPendingApproval
+            ? "Pending approval"
+            : isListingActive
+              ? "Deactivate"
+              : "Activate"}
+      </button>
+    </>
+  );
 
   return (
     <main className="min-h-[calc(100vh-96px)] bg-white text-[#222222]">
       <section className="w-full">
-        <div className="hidden items-center justify-between py-5">
+        <div className="flex items-center justify-between px-6 py-5 lg:hidden">
           <button
             type="button"
             onClick={() => router.push("/host/listings")}
@@ -779,28 +1270,7 @@ export default function EditListingPage() {
             Listings
           </button>
 
-          <div className="flex items-center gap-3">
-            <span className="hidden rounded-full bg-[#f7f7f7] px-3 py-1 text-xs font-semibold text-[#222222] sm:inline-flex">
-              {listing?.status ?? "DRAFT"}
-            </span>
-            <button
-              type="button"
-              onClick={() => handleStatus(statusAction)}
-              disabled={saving === "status"}
-              className={`inline-flex h-10 items-center gap-2 rounded-full px-4 text-sm font-medium transition disabled:opacity-60 ${
-                isListingActive
-                  ? "border border-[#dddddd] text-[#222222] hover:border-[#222222]"
-                  : "bg-[#ff385c] text-white hover:bg-[#e00b41]"
-              }`}
-            >
-              {saving === "status" ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                <StatusIcon className="size-4" />
-              )}
-              {isListingActive ? "Deactivate" : "Activate"}
-            </button>
-          </div>
+          <div className="flex items-center gap-3">{statusControls}</div>
         </div>
 
         <div className="grid min-h-[calc(100vh-96px)] lg:grid-cols-[34rem_minmax(0,1fr)]">
@@ -836,6 +1306,41 @@ export default function EditListingPage() {
               </div>
             </div>
 
+            {setupIssue ? (
+              <div
+                role="alert"
+                className="mt-5 flex items-start justify-between gap-3 rounded-[14px] border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"
+              >
+                <div>
+                  <p className="font-semibold">
+                    Your listing was created but is not published yet.
+                  </p>
+                  <p className="mt-1">
+                    Setup stopped at <strong>{setupIssue.label}</strong>.{" "}
+                    {setupIssue.hint}
+                  </p>
+                  {setupIssue.panel ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setupIssue.panel && setActivePanel(setupIssue.panel)
+                      }
+                      className="mt-2 font-semibold underline underline-offset-2"
+                    >
+                      Open {setupIssue.label}
+                    </button>
+                  ) : null}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSetupIssueDismissed(true)}
+                  aria-label="Dismiss"
+                  className="shrink-0 rounded-full p-1 hover:bg-amber-100"
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
+            ) : null}
             {error ? (
               <div className="mt-5 flex items-center gap-3 rounded-[14px] border border-red-100 bg-red-50 p-4 text-sm font-medium text-[#c13515]">
                 <X className="size-4" />
@@ -849,7 +1354,7 @@ export default function EditListingPage() {
               </div>
             ) : null}
 
-            <div className="hidden">
+            <div className="lg:hidden">
               <div className="flex gap-1 overflow-x-auto py-3">
                 {panels.map((panel) => {
                   const Icon = panel.icon;
@@ -901,12 +1406,14 @@ export default function EditListingPage() {
                         )}
                         <input
                           type="file"
-                          accept="image/*"
+                          accept={PHOTO_ACCEPT}
                           multiple
                           disabled={uploadingPhoto}
-                          onChange={(event) =>
-                            void handleUploadPhotos(event.target.files)
-                          }
+                          onChange={(event) => {
+                            const files = event.target.files;
+                            void handleUploadPhotos(files);
+                            event.target.value = "";
+                          }}
                           className="hidden"
                         />
                       </label>
@@ -1022,12 +1529,14 @@ export default function EditListingPage() {
                       </span>
                       <input
                         type="file"
-                        accept="image/*"
+                        accept={PHOTO_ACCEPT}
                         multiple
                         disabled={uploadingPhoto}
-                        onChange={(event) =>
-                          void handleUploadPhotos(event.target.files)
-                        }
+                        onChange={(event) => {
+                          const files = event.target.files;
+                          void handleUploadPhotos(files);
+                          event.target.value = "";
+                        }}
                         className="hidden"
                       />
                     </label>
@@ -1037,24 +1546,43 @@ export default function EditListingPage() {
 
               {activePanel === "title" ? (
                 <form onSubmit={handleSaveListing}>
-                  <div className="flex min-h-[560px] flex-col items-center justify-center text-center">
-                    <p className="text-sm text-[#6a6a6a]">
-                      {form.title.length}/50 available
-                    </p>
-                    <textarea
-                      value={form.title}
-                      onChange={(event) =>
-                        updateForm("title", event.target.value.slice(0, 50))
-                      }
-                      maxLength={50}
-                      rows={2}
-                      className="mt-8 w-full resize-none border-0 bg-transparent text-center text-5xl font-semibold leading-tight text-[#222222] outline-none"
-                    />
-                    <span className="mt-24 flex size-14 items-center justify-center rounded-full bg-[#f7f7f7] text-2xl">
-                      💡
-                    </span>
+                  <h2 className="text-[28px] font-semibold leading-tight text-[#222222]">
+                    Title &amp; description
+                  </h2>
+                  <div className="mt-10 space-y-8">
+                    <div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-sm font-medium text-[#222222]">
+                          Listing title
+                        </span>
+                        <span className="text-sm text-[#6a6a6a]">
+                          {form.title.length}/255
+                        </span>
+                      </div>
+                      <textarea
+                        value={form.title}
+                        onChange={(event) =>
+                          updateForm("title", event.target.value)
+                        }
+                        maxLength={255}
+                        rows={2}
+                        placeholder="Give your place a clear, memorable title"
+                        className="mt-3 w-full resize-none rounded-xl border border-[#dddddd] px-4 py-3 text-2xl font-semibold leading-tight text-[#222222] outline-none transition focus:border-2 focus:border-[#222222]"
+                      />
+                    </div>
+                    <Field label="Description" wide>
+                      <textarea
+                        value={form.description}
+                        onChange={(event) =>
+                          updateForm("description", event.target.value)
+                        }
+                        rows={6}
+                        placeholder="Tell guests what makes your place comfortable and memorable."
+                        className={textareaClass}
+                      />
+                    </Field>
                   </div>
-                  <div className="sticky bottom-0 -mx-6 flex justify-end border-t border-[#dddddd] bg-white px-6 py-5">
+                  <div className="sticky bottom-0 -mx-6 mt-12 flex justify-end border-t border-[#dddddd] bg-white px-6 py-5">
                     <SaveButton loading={saving === "listing"}>Save</SaveButton>
                   </div>
                 </form>
@@ -1151,6 +1679,13 @@ export default function EditListingPage() {
                         onChange={(value) => updateForm("maxGuests", value)}
                       />
                       <Stepper
+                        label="Bedrooms"
+                        value={form.numBedrooms}
+                        min={0}
+                        icon={Home}
+                        onChange={(value) => updateForm("numBedrooms", value)}
+                      />
+                      <Stepper
                         label="Beds"
                         value={form.numBeds}
                         min={1}
@@ -1166,6 +1701,18 @@ export default function EditListingPage() {
                         onChange={(value) => updateForm("numBathrooms", value)}
                       />
                     </div>
+                    <div className="flex w-full items-center justify-between rounded-[14px] border border-[#222222] bg-[#f7f7f7] px-4 py-4">
+                      <span>
+                        <span className="block font-semibold text-[#222222]">
+                          Instant book (always on)
+                        </span>
+                        <span className="mt-1 block text-sm text-[#6a6a6a]">
+                          All listings use Instant Book so guests confirm
+                          immediately upon payment.
+                        </span>
+                      </span>
+                      <Check className="size-5 text-[#222222]" />
+                    </div>
                   </div>
                   <div className="sticky bottom-0 -mx-6 mt-12 flex justify-end border-t border-[#dddddd] bg-white px-6 py-5">
                     <SaveButton loading={saving === "listing"}>Save</SaveButton>
@@ -1180,18 +1727,12 @@ export default function EditListingPage() {
                   </h2>
                   <p className="mt-6 max-w-xl text-base leading-6 text-[#6a6a6a]">
                     These settings apply to all nights, unless you customize
-                    them by date. <span className="underline">Learn more</span>
+                    them by date.
                   </p>
-                  <div className="mt-14 flex items-center justify-between">
+                  <div className="mt-14">
                     <h3 className="text-lg font-semibold text-[#222222]">
                       Nightly price
                     </h3>
-                    <div className="flex items-center gap-3 text-sm">
-                      Smart Pricing
-                      <span className="h-7 w-12 rounded-full bg-[#929292] p-1">
-                        <span className="block size-5 rounded-full bg-white" />
-                      </span>
-                    </div>
                   </div>
                   <input
                     type="number"
@@ -1212,15 +1753,37 @@ export default function EditListingPage() {
                     <input
                       type="number"
                       min="0"
-                      value={pricing.weekendPrice ?? 0}
+                      placeholder="Same as nightly price"
+                      value={pricing.weekendPrice || ""}
                       onChange={(event) =>
                         setPricing((current) => ({
                           ...current,
-                          weekendPrice: Number(event.target.value),
+                          // Empty means "no weekend price"; Number("") would be 0, which the
+                          // backend rejects.
+                          weekendPrice:
+                            event.target.value === ""
+                              ? undefined
+                              : Number(event.target.value),
                         }))
                       }
                       className="mt-5 w-full border-0 text-3xl font-semibold outline-none"
                     />
+                  </div>
+                  <div className="mt-6">
+                    <Field label="Cleaning fee">
+                      <input
+                        type="number"
+                        min="0"
+                        value={pricing.cleaningFee ?? 0}
+                        onChange={(event) =>
+                          setPricing((current) => ({
+                            ...current,
+                            cleaningFee: Number(event.target.value),
+                          }))
+                        }
+                        className={inputClass}
+                      />
+                    </Field>
                   </div>
                   <h3 className="mt-12 text-xl font-semibold text-[#222222]">
                     Discounts
@@ -1608,6 +2171,32 @@ export default function EditListingPage() {
                     reservations.
                   </p>
 
+                  {accessInfoStatus === "loading" ? (
+                    <p className="mt-6 flex max-w-3xl items-center gap-2 text-sm text-[#6a6a6a]">
+                      <Loader2 className="size-4 animate-spin" />
+                      Loading saved access info...
+                    </p>
+                  ) : null}
+                  {accessInfoStatus === "error" ? (
+                    <div
+                      role="alert"
+                      className="mt-6 flex max-w-3xl flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+                    >
+                      <span>
+                        Could not load the saved access info. Saving is disabled
+                        so existing wifi, entry code and check-in steps are not
+                        erased.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void loadAccessInfo()}
+                        className="rounded-full border border-red-300 px-4 py-1.5 font-medium hover:bg-red-100"
+                      >
+                        Retry
+                      </button>
+                    </div>
+                  ) : null}
+
                   <section className="mt-10 max-w-3xl">
                     <div className="grid gap-4 md:grid-cols-2">
                       <Field label="WiFi password">
@@ -1619,6 +2208,7 @@ export default function EditListingPage() {
                               wifiPassword: event.target.value,
                             }))
                           }
+                          maxLength={255}
                           className={inputClass}
                           placeholder="Shared after booking"
                         />
@@ -1632,6 +2222,7 @@ export default function EditListingPage() {
                               entryCode: event.target.value,
                             }))
                           }
+                          maxLength={100}
                           className={inputClass}
                           placeholder="Door, gate, or lockbox code"
                         />
@@ -1695,9 +2286,7 @@ export default function EditListingPage() {
                     <div className="space-y-4">
                       {(accessInfo.checkInGuide ?? []).map((step, index) => (
                         <div
-                          key={
-                            step.guideStepId ?? step.stepNumber ?? step.title
-                          }
+                          key={step._clientKey}
                           className="rounded-[14px] border border-[#dddddd] p-4"
                         >
                           <div className="mb-4 flex items-center justify-between gap-4">
@@ -1724,6 +2313,7 @@ export default function EditListingPage() {
                                     event.target.value,
                                   )
                                 }
+                                maxLength={150}
                                 className={inputClass}
                                 placeholder="Find the entrance"
                               />
@@ -1764,833 +2354,17 @@ export default function EditListingPage() {
                   </section>
 
                   <div className="sticky bottom-0 -mx-6 mt-12 flex justify-end border-t border-[#dddddd] bg-white px-6 py-5">
-                    <SaveButton loading={saving === "access"}>Save</SaveButton>
+                    <SaveButton
+                      loading={saving === "access"}
+                      disabled={accessInfoStatus !== "ready"}
+                    >
+                      Save
+                    </SaveButton>
                   </div>
                 </form>
               ) : null}
             </div>
 
-            <div className="mt-8 hidden">
-              {activePanel === "details" ? (
-                <form onSubmit={handleSaveListing} className="max-w-4xl">
-                  <div className="mb-8">
-                    <h2 className="text-[22px] font-medium leading-tight text-[#222222]">
-                      Tell guests what to expect
-                    </h2>
-                    <p className="mt-2 text-[#6a6a6a]">
-                      {form.maxGuests} guests, {form.numBedrooms} bedrooms,{" "}
-                      {form.numBeds} beds, {form.numBathrooms} baths
-                    </p>
-                  </div>
-
-                  <div className="space-y-10">
-                    <section>
-                      <h3 className="text-base font-semibold text-[#222222]">
-                        Title and description
-                      </h3>
-                      <div className="mt-5 grid gap-5">
-                        <Field label="Listing title" wide>
-                          <input
-                            value={form.title}
-                            onChange={(event) =>
-                              updateForm("title", event.target.value)
-                            }
-                            maxLength={255}
-                            className={inputClass}
-                          />
-                        </Field>
-                        <Field label="Description" wide>
-                          <textarea
-                            rows={6}
-                            value={form.description}
-                            onChange={(event) =>
-                              updateForm("description", event.target.value)
-                            }
-                            className={textareaClass}
-                          />
-                        </Field>
-                      </div>
-                    </section>
-
-                    <section>
-                      <h3 className="text-base font-semibold text-[#222222]">
-                        Property type
-                      </h3>
-                      <div className="mt-5 grid gap-3 sm:grid-cols-2">
-                        {propertyOptions.map((option) => {
-                          const active = form.propertyType === option.value;
-                          return (
-                            <button
-                              key={option.value}
-                              type="button"
-                              onClick={() =>
-                                updateForm("propertyType", option.value)
-                              }
-                              className={`flex h-16 items-center justify-between rounded-[14px] ${optionClass(active)}`}
-                            >
-                              <span className="font-medium text-[#222222]">
-                                {option.label}
-                              </span>
-                              {active ? <Check className="size-5" /> : null}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </section>
-
-                    <section>
-                      <h3 className="text-base font-semibold text-[#222222]">
-                        Room type
-                      </h3>
-                      <div className="mt-5 grid gap-3">
-                        {roomOptions.map((option) => {
-                          const active = form.roomType === option.value;
-                          return (
-                            <button
-                              key={option.value}
-                              type="button"
-                              onClick={() =>
-                                updateForm("roomType", option.value)
-                              }
-                              className={`flex items-center justify-between rounded-[14px] p-5 ${optionClass(active)}`}
-                            >
-                              <span>
-                                <span className="block text-base font-medium text-[#222222]">
-                                  {option.label}
-                                </span>
-                                <span className="mt-1 block text-sm text-[#6a6a6a]">
-                                  {option.description}
-                                </span>
-                              </span>
-                              {active ? <Check className="size-5" /> : null}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </section>
-
-                    <section>
-                      <h3 className="text-base font-semibold text-[#222222]">
-                        Basics
-                      </h3>
-                      <div className="mt-5 rounded-[14px] border border-[#dddddd] px-5">
-                        <Stepper
-                          label="Guests"
-                          value={form.maxGuests}
-                          min={1}
-                          icon={Users}
-                          onChange={(value) => updateForm("maxGuests", value)}
-                        />
-                        <Stepper
-                          label="Bedrooms"
-                          value={form.numBedrooms}
-                          min={0}
-                          icon={Home}
-                          onChange={(value) => updateForm("numBedrooms", value)}
-                        />
-                        <Stepper
-                          label="Beds"
-                          value={form.numBeds}
-                          min={1}
-                          icon={BedDouble}
-                          onChange={(value) => updateForm("numBeds", value)}
-                        />
-                        <Stepper
-                          label="Bathrooms"
-                          value={form.numBathrooms}
-                          min={0.5}
-                          step={0.5}
-                          icon={Bath}
-                          onChange={(value) =>
-                            updateForm("numBathrooms", value)
-                          }
-                        />
-                      </div>
-                    </section>
-
-                    <section>
-                      <h3 className="text-base font-semibold text-[#222222]">
-                        Location
-                      </h3>
-                      <div className="mt-5">
-                        <LocationPickerMap
-                          address={[form.address, form.city, form.country]
-                            .filter(Boolean)
-                            .join(", ")}
-                          latitude={form.latitude}
-                          longitude={form.longitude}
-                          onChange={(position) =>
-                            setForm((current) =>
-                              current
-                                ? {
-                                    ...current,
-                                    latitude: position.latitude,
-                                    longitude: position.longitude,
-                                  }
-                                : current,
-                            )
-                          }
-                        />
-                      </div>
-                      <div className="mt-5 grid gap-5 md:grid-cols-2">
-                        <Field label="Street address" wide>
-                          <input
-                            value={form.address}
-                            onChange={(event) =>
-                              updateForm("address", event.target.value)
-                            }
-                            className={inputClass}
-                          />
-                        </Field>
-                        <Field label="City">
-                          <input
-                            value={form.city}
-                            onChange={(event) =>
-                              updateForm("city", event.target.value)
-                            }
-                            className={inputClass}
-                          />
-                        </Field>
-                        <Field label="Country">
-                          <input
-                            value={form.country}
-                            onChange={(event) =>
-                              updateForm("country", event.target.value)
-                            }
-                            className={inputClass}
-                          />
-                        </Field>
-                        <Field label="State">
-                          <input
-                            value={form.state ?? ""}
-                            onChange={(event) =>
-                              updateForm("state", event.target.value)
-                            }
-                            className={inputClass}
-                          />
-                        </Field>
-                        <Field label="Postal code">
-                          <input
-                            value={form.postalCode ?? ""}
-                            onChange={(event) =>
-                              updateForm("postalCode", event.target.value)
-                            }
-                            className={inputClass}
-                          />
-                        </Field>
-                        <Field label="Latitude">
-                          <input
-                            type="number"
-                            step="0.000001"
-                            value={form.latitude}
-                            onChange={(event) =>
-                              updateForm("latitude", Number(event.target.value))
-                            }
-                            className={inputClass}
-                          />
-                        </Field>
-                        <Field label="Longitude">
-                          <input
-                            type="number"
-                            step="0.000001"
-                            value={form.longitude}
-                            onChange={(event) =>
-                              updateForm(
-                                "longitude",
-                                Number(event.target.value),
-                              )
-                            }
-                            className={inputClass}
-                          />
-                        </Field>
-                      </div>
-                    </section>
-
-                    <section>
-                      <h3 className="text-base font-semibold text-[#222222]">
-                        Check-in and check-out
-                      </h3>
-                      <div className="mt-5 grid gap-5 md:grid-cols-3">
-                        <Field label="Check-in starts">
-                          <input
-                            type="time"
-                            value={form.checkInStartTime}
-                            onChange={(event) =>
-                              updateForm("checkInStartTime", event.target.value)
-                            }
-                            className={inputClass}
-                          />
-                        </Field>
-                        <Field label="Check-in ends">
-                          <input
-                            type="time"
-                            value={form.checkInEndTime ?? ""}
-                            onChange={(event) =>
-                              updateForm(
-                                "checkInEndTime",
-                                event.target.value || undefined,
-                              )
-                            }
-                            className={inputClass}
-                          />
-                          <span className="mt-1 block text-xs text-neutral-500">
-                            Optional
-                          </span>
-                        </Field>
-                        <Field label="Check-out">
-                          <input
-                            type="time"
-                            value={form.checkOutTime}
-                            onChange={(event) =>
-                              updateForm("checkOutTime", event.target.value)
-                            }
-                            className={inputClass}
-                          />
-                        </Field>
-                      </div>
-                    </section>
-
-                    <section>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          updateForm("instantBook", !form.instantBook)
-                        }
-                        className={`flex w-full items-center justify-between rounded-[14px] p-5 ${optionClass(!!form.instantBook)}`}
-                      >
-                        <span>
-                          <span className="block text-base font-semibold text-[#222222]">
-                            Instant book
-                          </span>
-                          <span className="mt-1 block text-sm text-[#6a6a6a]">
-                            Guests can reserve without waiting for approval.
-                          </span>
-                        </span>
-                        {form.instantBook ? <Check className="size-5" /> : null}
-                      </button>
-                    </section>
-                  </div>
-
-                  <div className="mt-10 flex justify-end">
-                    <SaveButton loading={saving === "listing"}>
-                      Save listing
-                    </SaveButton>
-                  </div>
-                </form>
-              ) : null}
-
-              {activePanel === "photos" ? (
-                <section className="max-w-5xl">
-                  <div className="mb-8 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-                    <div>
-                      <h2 className="text-[22px] font-medium leading-tight text-[#222222]">
-                        Photo tour
-                      </h2>
-                      <p className="mt-2 text-[#6a6a6a]">
-                        Choose a bright cover image and keep the gallery honest.
-                      </p>
-                    </div>
-                    <label
-                      className={`inline-flex h-12 items-center justify-center gap-2 rounded-lg px-6 text-sm font-medium text-white transition ${
-                        uploadingPhoto
-                          ? "cursor-wait bg-[#ff8aa0]"
-                          : "cursor-pointer bg-[#ff385c] hover:bg-[#e00b41]"
-                      }`}
-                    >
-                      {uploadingPhoto ? (
-                        <Loader2 className="size-4 animate-spin" />
-                      ) : (
-                        <Upload className="size-4" />
-                      )}
-                      {uploadingPhoto ? "Uploading" : "Upload photos"}
-                      <input
-                        type="file"
-                        accept="image/*"
-                        multiple
-                        disabled={uploadingPhoto}
-                        onChange={(event) =>
-                          void handleUploadPhotos(event.target.files)
-                        }
-                        className="hidden"
-                      />
-                    </label>
-                  </div>
-
-                  {uploadingPhoto ? (
-                    <div className="mb-6 rounded-[14px] border border-[#dddddd] bg-[#f7f7f7] p-4">
-                      <div className="flex items-center justify-between gap-4 text-sm font-medium text-[#222222]">
-                        <span>{uploadLabel || "Uploading photos"}</span>
-                        <span>{uploadProgress}%</span>
-                      </div>
-                      <div className="mt-3 h-2 overflow-hidden rounded-full bg-[#dddddd]">
-                        <div
-                          className="h-full rounded-full bg-[#ff385c] transition-[width] duration-200"
-                          style={{ width: `${uploadProgress}%` }}
-                        />
-                      </div>
-                    </div>
-                  ) : null}
-
-                  <form
-                    onSubmit={handleAddPhotoUrl}
-                    className="mb-6 flex gap-3"
-                  >
-                    <input
-                      value={photoUrl}
-                      onChange={(event) => setPhotoUrl(event.target.value)}
-                      placeholder="Paste an image URL"
-                      className="h-12 min-w-0 flex-1 rounded-full border border-[#dddddd] px-5 text-sm outline-none transition focus:border-2 focus:border-[#222222]"
-                    />
-                    <button
-                      type="submit"
-                      disabled={saving === "photo"}
-                      className="inline-flex h-12 items-center gap-2 rounded-lg border border-[#222222] px-5 text-sm font-medium text-[#222222]"
-                    >
-                      {saving === "photo" ? (
-                        <Loader2 className="size-4 animate-spin" />
-                      ) : (
-                        <ImagePlus className="size-4" />
-                      )}
-                      Add
-                    </button>
-                  </form>
-
-                  {photos.length === 0 ? (
-                    <div className="flex aspect-[16/7] items-center justify-center rounded-[20px] border border-dashed border-[#dddddd] bg-[#f7f7f7] text-[#6a6a6a]">
-                      <Camera className="mr-3 size-6" />
-                      No photos yet
-                    </div>
-                  ) : (
-                    <div className="grid gap-4 md:grid-cols-2">
-                      {photos.map((photo, index) => (
-                        <div
-                          key={photo.photoId}
-                          className={index === 0 ? "md:col-span-2" : undefined}
-                        >
-                          <div className="group overflow-hidden rounded-[14px] border border-[#dddddd] bg-white">
-                            <div className="relative">
-                              <Image
-                                src={photo.photoUrl}
-                                alt={photo.caption ?? "Listing photo"}
-                                width={1100}
-                                height={720}
-                                className={
-                                  index === 0
-                                    ? "aspect-[16/7] w-full object-cover"
-                                    : "aspect-[4/3] w-full object-cover"
-                                }
-                                unoptimized
-                              />
-                              {photo.isCover ? (
-                                <span className="absolute left-4 top-4 rounded-full bg-white px-3 py-1 text-xs font-bold text-neutral-950 shadow-sm">
-                                  Cover
-                                </span>
-                              ) : null}
-                            </div>
-                            <div className="flex items-center justify-between p-4">
-                              <button
-                                type="button"
-                                onClick={() => handleSetCover(photo.photoId)}
-                                disabled={photo.isCover}
-                                className="text-sm font-medium text-[#222222] underline-offset-4 hover:underline disabled:text-[#929292] disabled:no-underline"
-                              >
-                                {photo.isCover ? "Cover photo" : "Make cover"}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleDeletePhoto(photo.photoId)}
-                                className="inline-flex size-10 items-center justify-center rounded-full border border-[#dddddd] text-[#c13515] transition hover:border-red-200 hover:bg-red-50"
-                              >
-                                <Trash2 className="size-4" />
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </section>
-              ) : null}
-
-              {activePanel === "amenities" ? (
-                <form onSubmit={handleSaveAmenities} className="max-w-5xl">
-                  <div className="mb-8 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-                    <div>
-                      <h2 className="text-[22px] font-medium leading-tight text-[#222222]">
-                        Amenities
-                      </h2>
-                      <p className="mt-2 text-[#6a6a6a]">
-                        Select everything guests can use during their stay.
-                      </p>
-                    </div>
-                    <p className="text-sm font-medium text-[#6a6a6a]">
-                      {selectedAmenityNames.length} selected
-                    </p>
-                  </div>
-
-                  <AmenityPicker
-                    amenities={amenities}
-                    selectedNames={selectedAmenityNames}
-                    onChange={setSelectedAmenityNames}
-                  />
-
-                  <div className="mt-10 flex justify-end">
-                    <SaveButton loading={saving === "amenities"}>
-                      Save amenities
-                    </SaveButton>
-                  </div>
-                </form>
-              ) : null}
-
-              {activePanel === "pricing" ? (
-                <form onSubmit={handleSavePricing} className="max-w-4xl">
-                  <div className="mb-8">
-                    <h2 className="text-[22px] font-medium leading-tight text-[#222222]">
-                      Set your price
-                    </h2>
-                    <p className="mt-2 text-[#6a6a6a]">
-                      Nightly rate, guest fees, and discounts stay editable
-                      anytime.
-                    </p>
-                  </div>
-
-                  <div className="rounded-[20px] border border-[#dddddd] p-6">
-                    <p className="text-sm font-medium text-[#6a6a6a]">
-                      Nightly price
-                    </p>
-                    <div className="mt-4 flex items-center gap-3">
-                      <span className="text-5xl font-semibold text-[#222222]">
-                        $
-                      </span>
-                      <input
-                        type="number"
-                        min="1"
-                        value={pricing.basePrice}
-                        onChange={(event) =>
-                          setPricing((current) => ({
-                            ...current,
-                            basePrice: Number(event.target.value),
-                          }))
-                        }
-                        className="h-20 w-full min-w-0 border-0 text-6xl font-semibold tracking-normal text-[#222222] outline-none"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="mt-6 grid gap-5 md:grid-cols-2">
-                    <Field label="Currency">
-                      <input
-                        value={pricing.currency}
-                        onChange={(event) =>
-                          setPricing((current) => ({
-                            ...current,
-                            currency: event.target.value.toUpperCase(),
-                          }))
-                        }
-                        className={inputClass}
-                      />
-                    </Field>
-                    <Field label="Cleaning fee">
-                      <input
-                        type="number"
-                        min="0"
-                        value={pricing.cleaningFee ?? 0}
-                        onChange={(event) =>
-                          setPricing((current) => ({
-                            ...current,
-                            cleaningFee: Number(event.target.value),
-                          }))
-                        }
-                        className={inputClass}
-                      />
-                    </Field>
-                    <Field label="Service fee percentage">
-                      <input
-                        type="number"
-                        min="0"
-                        max="100"
-                        value={pricing.serviceFeePercentage ?? 0}
-                        onChange={(event) =>
-                          setPricing((current) => ({
-                            ...current,
-                            serviceFeePercentage: Number(event.target.value),
-                          }))
-                        }
-                        className={inputClass}
-                      />
-                    </Field>
-                    <Field label="Weekend price">
-                      <input
-                        type="number"
-                        min="0"
-                        value={pricing.weekendPrice ?? 0}
-                        onChange={(event) =>
-                          setPricing((current) => ({
-                            ...current,
-                            weekendPrice: Number(event.target.value),
-                          }))
-                        }
-                        className={inputClass}
-                      />
-                    </Field>
-                    <Field label="Weekly discount">
-                      <input
-                        type="number"
-                        min="0"
-                        max="100"
-                        value={pricing.weeklyDiscount ?? 0}
-                        onChange={(event) =>
-                          setPricing((current) => ({
-                            ...current,
-                            weeklyDiscount: Number(event.target.value),
-                          }))
-                        }
-                        className={inputClass}
-                      />
-                    </Field>
-                    <Field label="Monthly discount">
-                      <input
-                        type="number"
-                        min="0"
-                        max="100"
-                        value={pricing.monthlyDiscount ?? 0}
-                        onChange={(event) =>
-                          setPricing((current) => ({
-                            ...current,
-                            monthlyDiscount: Number(event.target.value),
-                          }))
-                        }
-                        className={inputClass}
-                      />
-                    </Field>
-                  </div>
-
-                  <div className="mt-10 flex justify-end">
-                    <SaveButton loading={saving === "pricing"}>
-                      Save pricing
-                    </SaveButton>
-                  </div>
-                </form>
-              ) : null}
-
-              {activePanel === "rules" ? (
-                <form onSubmit={handleSaveRules} className="max-w-4xl">
-                  <div className="mb-8">
-                    <h2 className="text-[22px] font-medium leading-tight text-[#222222]">
-                      House rules
-                    </h2>
-                    <p className="mt-2 text-[#6a6a6a]">
-                      Set clear expectations before guests book.
-                    </p>
-                  </div>
-
-                  <section>
-                    <h3 className="text-base font-semibold text-[#222222]">
-                      Check-in and checkout
-                    </h3>
-                    <div className="mt-5 grid gap-5 md:grid-cols-3">
-                      <Field label="Check-in from">
-                        <input
-                          type="time"
-                          value={rules.checkInFrom}
-                          onChange={(event) =>
-                            setRules((current) => ({
-                              ...current,
-                              checkInFrom: event.target.value,
-                            }))
-                          }
-                          className={inputClass}
-                        />
-                      </Field>
-                      <Field label="Check-in until">
-                        <input
-                          type="time"
-                          value={rules.checkInTo}
-                          onChange={(event) =>
-                            setRules((current) => ({
-                              ...current,
-                              checkInTo: event.target.value,
-                            }))
-                          }
-                          className={inputClass}
-                        />
-                      </Field>
-                      <Field label="Checkout">
-                        <input
-                          type="time"
-                          value={rules.checkOutTime}
-                          onChange={(event) =>
-                            setRules((current) => ({
-                              ...current,
-                              checkOutTime: event.target.value,
-                            }))
-                          }
-                          className={inputClass}
-                        />
-                      </Field>
-                    </div>
-                  </section>
-
-                  <section className="mt-10">
-                    <h3 className="text-base font-semibold text-[#222222]">
-                      Permissions
-                    </h3>
-                    <div className="mt-5 grid gap-3 md:grid-cols-2">
-                      {[
-                        ["smokingAllowed", "Smoking allowed"],
-                        ["petsAllowed", "Pets allowed"],
-                        ["partiesAllowed", "Parties allowed"],
-                        ["childrenAllowed", "Children allowed"],
-                      ].map(([field, label]) => (
-                        <button
-                          key={field}
-                          type="button"
-                          onClick={() =>
-                            setRules((current) => ({
-                              ...current,
-                              [field]:
-                                !current[field as keyof HouseRulesPayload],
-                            }))
-                          }
-                          className={`flex h-16 items-center justify-between rounded-[14px] ${optionClass(!!rules[field as keyof HouseRulesPayload])}`}
-                        >
-                          <span className="font-medium text-[#222222]">
-                            {label}
-                          </span>
-                          {rules[field as keyof HouseRulesPayload] ? (
-                            <Check className="size-5" />
-                          ) : null}
-                        </button>
-                      ))}
-                    </div>
-                  </section>
-
-                  <section className="mt-10">
-                    <Field label="Additional rules" wide>
-                      <textarea
-                        value={rules.additionalRules ?? ""}
-                        onChange={(event) =>
-                          setRules((current) => ({
-                            ...current,
-                            additionalRules: event.target.value,
-                          }))
-                        }
-                        rows={5}
-                        className={textareaClass}
-                      />
-                    </Field>
-                  </section>
-
-                  <div className="mt-10 flex justify-end">
-                    <SaveButton loading={saving === "rules"}>
-                      Save rules
-                    </SaveButton>
-                  </div>
-                </form>
-              ) : null}
-
-              {activePanel === "availability" ? (
-                <form onSubmit={handleSaveAvailability} className="max-w-4xl">
-                  <div className="mb-8">
-                    <h2 className="text-[22px] font-medium leading-tight text-[#222222]">
-                      Availability
-                    </h2>
-                    <p className="mt-2 text-[#6a6a6a]">
-                      Open or block individual dates and set stay length.
-                    </p>
-                  </div>
-
-                  <div className="grid gap-5 md:grid-cols-2">
-                    <Field label="Date">
-                      <input
-                        type="date"
-                        value={availability.date}
-                        onChange={(event) =>
-                          setAvailability((current) => ({
-                            ...current,
-                            date: event.target.value,
-                          }))
-                        }
-                        className={inputClass}
-                      />
-                    </Field>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setAvailability((current) => ({
-                          ...current,
-                          isAvailable: !current.isAvailable,
-                        }))
-                      }
-                      className={`mt-7 flex h-14 items-center justify-between rounded-lg px-4 ${optionClass(availability.isAvailable)}`}
-                    >
-                      <span className="font-medium text-[#222222]">
-                        {availability.isAvailable ? "Available" : "Blocked"}
-                      </span>
-                      {availability.isAvailable ? (
-                        <Check className="size-5" />
-                      ) : (
-                        <X className="size-5" />
-                      )}
-                    </button>
-                    <Field label="Minimum nights">
-                      <input
-                        type="number"
-                        min="1"
-                        value={availability.minNights ?? 1}
-                        onChange={(event) =>
-                          setAvailability((current) => ({
-                            ...current,
-                            minNights: Number(event.target.value),
-                          }))
-                        }
-                        className={inputClass}
-                      />
-                    </Field>
-                    <Field label="Maximum nights">
-                      <input
-                        type="number"
-                        min="1"
-                        value={availability.maxNights ?? 30}
-                        onChange={(event) =>
-                          setAvailability((current) => ({
-                            ...current,
-                            maxNights: Number(event.target.value),
-                          }))
-                        }
-                        className={inputClass}
-                      />
-                    </Field>
-                  </div>
-
-                  <div className="mt-8 rounded-[20px] bg-[#f7f7f7] p-6">
-                    <div className="flex items-start gap-4">
-                      <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-white">
-                        <Clock className="size-5 text-[#222222]" />
-                      </span>
-                      <div>
-                        <p className="text-base font-medium text-[#222222]">
-                          {availability.date} is{" "}
-                          {availability.isAvailable
-                            ? "open for booking"
-                            : "blocked"}
-                        </p>
-                        <p className="mt-1 text-sm text-[#6a6a6a]">
-                          Guests can stay from {availability.minNights ?? 1} to{" "}
-                          {availability.maxNights ?? 30} nights on this date.
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="mt-10 flex justify-end">
-                    <SaveButton loading={saving === "availability"}>
-                      Save availability
-                    </SaveButton>
-                  </div>
-                </form>
-              ) : null}
-            </div>
           </div>
 
           <aside className="order-1 hidden h-[calc(100vh-96px)] overflow-y-auto px-10 py-10 xl:px-14 lg:block">
@@ -2607,24 +2381,7 @@ export default function EditListingPage() {
                 Listing editor
               </h1>
             </div>
-
-            <div className="mt-9 flex items-center gap-3">
-              <div className="flex h-12 rounded-full bg-[#f7f7f7] p-1">
-                <button
-                  type="button"
-                  className="h-10 rounded-full bg-white px-10 text-sm font-semibold text-[#222222] shadow-sm"
-                >
-                  Your space
-                </button>
-              </div>
-              <button
-                type="button"
-                className="flex size-12 items-center justify-center rounded-full bg-[#f7f7f7] text-[#222222]"
-                aria-label="Listing settings"
-              >
-                <ShieldCheck className="size-5" />
-              </button>
-            </div>
+            <div className="mt-6 flex items-center gap-3">{statusControls}</div>
 
             <div className="mt-7 space-y-4 pb-28">
               <button
@@ -2692,7 +2449,7 @@ export default function EditListingPage() {
                 <p className="mt-3 text-base text-[#6a6a6a]">
                   {formatPrice(
                     pricing.basePrice ?? 0,
-                    pricing.currency ?? "USD",
+                    pricing.currency ?? "VND",
                   )}{" "}
                   per night
                 </p>
@@ -2754,21 +2511,24 @@ export default function EditListingPage() {
                 <p className="text-base font-semibold text-[#222222]">
                   Location
                 </p>
-                <div className="mt-5 h-40 overflow-hidden rounded-lg bg-[#f7f7f7]">
-                  <LocationPickerMap
-                    address={[form.address, form.city, form.country]
-                      .filter(Boolean)
-                      .join(", ")}
-                    latitude={form.latitude}
-                    longitude={form.longitude}
-                    onChange={() => undefined}
-                  />
+                <div className="mt-4 flex items-center gap-3 rounded-lg border border-[#ebebeb] bg-[#f7f7f7] p-4">
+                  <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-white text-[#222222] shadow-sm">
+                    <MapPin className="size-5" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium text-[#222222]">
+                      {[form.address, form.city, form.country]
+                        .filter(Boolean)
+                        .join(", ") || "Set listing address"}
+                    </p>
+                    <p className="mt-0.5 text-xs text-[#6a6a6a]">
+                      {Number.isFinite(form.latitude) &&
+                      Number.isFinite(form.longitude)
+                        ? `${form.latitude.toFixed(5)}, ${form.longitude.toFixed(5)}`
+                        : "Coordinates not set"}
+                    </p>
+                  </div>
                 </div>
-                <p className="mt-4 text-base text-[#6a6a6a]">
-                  {[form.address, form.city, form.country]
-                    .filter(Boolean)
-                    .join(", ")}
-                </p>
               </button>
 
               <button
@@ -2816,7 +2576,13 @@ export default function EditListingPage() {
               <button
                 type="button"
                 onClick={() => router.push(`/rooms/${listingId}`)}
-                className="pointer-events-auto inline-flex h-14 items-center gap-3 rounded-full bg-[#222222] px-8 text-base font-semibold text-white shadow-lg"
+                disabled={listing?.status !== "ACTIVE"}
+                title={
+                  listing?.status !== "ACTIVE"
+                    ? "Activate listing to preview it publicly"
+                    : undefined
+                }
+                className="pointer-events-auto inline-flex h-14 items-center gap-3 rounded-full bg-[#222222] px-8 text-base font-semibold text-white shadow-lg disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Camera className="size-5" />
                 View
@@ -2826,5 +2592,22 @@ export default function EditListingPage() {
         </div>
       </section>
     </main>
+  );
+}
+
+export default function EditListingPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="mx-auto max-w-6xl px-6 pb-12">
+          <div className="flex min-h-[360px] items-center justify-center text-neutral-500">
+            <Loader2 className="mr-3 size-5 animate-spin" />
+            Loading listing
+          </div>
+        </main>
+      }
+    >
+      <EditListingPageContent />
+    </Suspense>
   );
 }

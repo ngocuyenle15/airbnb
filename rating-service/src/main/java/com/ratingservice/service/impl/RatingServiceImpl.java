@@ -1,7 +1,8 @@
-package com.ratingservice.service.impl;
+  package com.ratingservice.service.impl;
 
 import com.ratingservice.client.BookingReviewClient;
 import com.ratingservice.client.UserProfileClient;
+import com.ratingservice.client.UserUploadClient;
 import com.ratingservice.dto.BookingReviewContextDTO;
 import com.ratingservice.dto.RatingDTO;
 import com.ratingservice.dto.RatingPhotoDTO;
@@ -10,8 +11,12 @@ import com.ratingservice.entity.Rating;
 import com.ratingservice.entity.RatingPhoto;
 import com.ratingservice.repository.RatingRepository;
 import com.ratingservice.service.RatingService;
+import com.ratingservice.service.RatingServiceTokenProvider;
+import com.ratingservice.service.ReviewNotificationPublisher;
 import feign.FeignException;
-import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -21,21 +26,28 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
 @Service
-@RequiredArgsConstructor
+@Slf4j
 @Transactional(readOnly = true)
 public class RatingServiceImpl implements RatingService {
 
@@ -46,6 +58,49 @@ public class RatingServiceImpl implements RatingService {
   private final RatingRepository ratingRepository;
   private final UserProfileClient userProfileClient;
   private final BookingReviewClient bookingReviewClient;
+  private final UserUploadClient userUploadClient;
+  private final ReviewNotificationPublisher reviewNotificationPublisher;
+  private final RatingServiceTokenProvider serviceTokenProvider;
+  private final String allowedCloudName;
+
+  public RatingServiceImpl(
+      RatingRepository ratingRepository,
+      UserProfileClient userProfileClient,
+      BookingReviewClient bookingReviewClient
+  ) {
+    this(ratingRepository, userProfileClient, bookingReviewClient, null, null, null, null);
+  }
+
+  public RatingServiceImpl(
+      RatingRepository ratingRepository,
+      UserProfileClient userProfileClient,
+      BookingReviewClient bookingReviewClient,
+      UserUploadClient userUploadClient,
+      ReviewNotificationPublisher reviewNotificationPublisher,
+      String allowedCloudName
+  ) {
+    this(ratingRepository, userProfileClient, bookingReviewClient, userUploadClient,
+        reviewNotificationPublisher, null, allowedCloudName);
+  }
+
+  @Autowired
+  public RatingServiceImpl(
+      RatingRepository ratingRepository,
+      UserProfileClient userProfileClient,
+      BookingReviewClient bookingReviewClient,
+      @Autowired(required = false) UserUploadClient userUploadClient,
+      @Autowired(required = false) ReviewNotificationPublisher reviewNotificationPublisher,
+      @Autowired(required = false) RatingServiceTokenProvider serviceTokenProvider,
+      @Value("${cloudinary.cloud-name:}") String allowedCloudName
+  ) {
+    this.ratingRepository = ratingRepository;
+    this.userProfileClient = userProfileClient;
+    this.bookingReviewClient = bookingReviewClient;
+    this.userUploadClient = userUploadClient;
+    this.reviewNotificationPublisher = reviewNotificationPublisher;
+    this.serviceTokenProvider = serviceTokenProvider;
+    this.allowedCloudName = allowedCloudName != null && !allowedCloudName.isBlank() ? allowedCloudName.trim() : null;
+  }
 
   @Override
   @Transactional
@@ -83,21 +138,30 @@ public class RatingServiceImpl implements RatingService {
     rating.setLocation(ratingDTO.getLocation());
     rating.setValue(ratingDTO.getValue());
     rating.setReview(ratingDTO.getReview());
-    rating.setReviewerFullName(firstDefined(
-      ratingDTO.getReviewerFullName(),
-      profile.map(UserProfileDTO::fullName).orElse(null)));
-    rating.setReviewerAvatarUrl(firstDefined(
-      ratingDTO.getReviewerAvatarUrl(),
-      profile.map(UserProfileDTO::avatarUrl).orElse(null)));
+    rating.setReviewerFullName(profile.map(UserProfileDTO::fullName).orElse(null));
+    rating.setReviewerAvatarUrl(profile.map(UserProfileDTO::avatarUrl).orElse(null));
     rating.setCreatedAt(LocalDateTime.now());
     rating.setUpdatedAt(LocalDateTime.now());
     rating.replacePhotos(toPhotoEntities(ratingDTO.getPhotos()));
 
     try {
-      Rating savedRating = ratingRepository.save(rating);
+      // Flush immediately so a concurrent duplicate bookingId triggers DataIntegrityViolationException
+      // inside this try/catch (HTTP 409) instead of escaping at commit time as HTTP 500.
+      Rating savedRating = ratingRepository.saveAndFlush(rating);
+      if (reviewNotificationPublisher != null) {
+        reviewNotificationPublisher.publishReviewCreated(
+            savedRating.getHostId(),
+            savedRating.getId(),
+            savedRating.getListingId(),
+            savedRating.getBookingId(),
+            savedRating.getOverallRating());
+      }
       return convertToDTO(savedRating, profile);
     } catch (DataIntegrityViolationException exception) {
-      throw new ResponseStatusException(HttpStatus.CONFLICT, "This booking has already been reviewed.", exception);
+      if (ratingRepository.existsByBookingId(bookingContext.bookingId())) {
+        throw new ResponseStatusException(HttpStatus.CONFLICT, "This booking has already been reviewed.", exception);
+      }
+      throw exception;
     }
   }
 
@@ -122,31 +186,14 @@ public class RatingServiceImpl implements RatingService {
   }
 
   @Override
-  @Transactional
   public List<RatingDTO> getRatingsByListing(String listingId) {
-    List<Rating> ratings = ratingRepository.findByListingId(listingId);
+    List<Rating> ratings = ratingRepository.findTop100ByListingIdOrderByCreatedAtDesc(listingId);
     Map<String, UserProfileDTO> userProfiles = userProfileClient.getByKeycloakUserIds(
         ratings.stream()
             .map(Rating::getUserId)
             .filter(userId -> userId != null && !userId.isBlank())
             .distinct()
             .toList());
-
-    List<Rating> snapshotUpdates = ratings.stream()
-      .filter(rating -> (rating.getReviewerFullName() == null || rating.getReviewerFullName().isBlank()
-          || rating.getReviewerAvatarUrl() == null || rating.getReviewerAvatarUrl().isBlank())
-          && userProfiles.containsKey(rating.getUserId()))
-      .peek(rating -> {
-        UserProfileDTO profile = userProfiles.get(rating.getUserId());
-        rating.setReviewerFullName(firstDefined(rating.getReviewerFullName(), profile.fullName()));
-        rating.setReviewerAvatarUrl(firstDefined(rating.getReviewerAvatarUrl(), profile.avatarUrl()));
-      })
-      .filter(rating -> rating.getReviewerFullName() != null || rating.getReviewerAvatarUrl() != null)
-      .toList();
-
-    if (!snapshotUpdates.isEmpty()) {
-      ratingRepository.saveAll(snapshotUpdates);
-    }
 
     return ratings.stream()
         .map(rating -> convertToDTO(rating, Optional.ofNullable(userProfiles.get(rating.getUserId()))))
@@ -155,11 +202,11 @@ public class RatingServiceImpl implements RatingService {
 
   @Override
   public Double getAverageRating(String listingId) {
-    Object[] summary = ratingRepository.getListingRatingSummary(listingId);
-    if (summary != null && summary.length > 1 && summary[1] != null) {
-      return ((Number) summary[1]).doubleValue();
-    }
-    return 0.0;
+    RatingRepository.RatingSummaryProjection summary =
+        ratingRepository.getListingRatingSummary(listingId);
+    return summary != null && summary.getAvgRating() != null
+        ? summary.getAvgRating()
+        : 0.0;
   }
 
   @Override
@@ -178,14 +225,23 @@ public class RatingServiceImpl implements RatingService {
     rating.setLocation(ratingDTO.getLocation());
     rating.setValue(ratingDTO.getValue());
     rating.setReview(ratingDTO.getReview());
-    rating.setReviewerFullName(firstDefined(ratingDTO.getReviewerFullName(), rating.getReviewerFullName()));
-    rating.setReviewerAvatarUrl(firstDefined(ratingDTO.getReviewerAvatarUrl(), rating.getReviewerAvatarUrl()));
     rating.setUpdatedAt(LocalDateTime.now());
+    List<String> removedPublicIds = List.of();
     if (ratingDTO.getPhotos() != null) {
-      rating.replacePhotos(toPhotoEntities(ratingDTO.getPhotos()));
+      List<RatingPhoto> nextPhotos = toPhotoEntities(ratingDTO.getPhotos());
+      Set<String> retainedPublicIds = nextPhotos.stream()
+          .map(RatingPhoto::getPublicId)
+          .filter(pid -> pid != null && !pid.isBlank())
+          .collect(Collectors.toSet());
+      removedPublicIds = rating.getPhotos().stream()
+          .map(RatingPhoto::getPublicId)
+          .filter(pid -> pid != null && !pid.isBlank() && !retainedPublicIds.contains(pid))
+          .toList();
+      rating.replacePhotos(nextPhotos);
     }
 
     Rating updatedRating = ratingRepository.save(rating);
+    scheduleCloudinaryCleanup(removedPublicIds);
     return convertToDTO(updatedRating, fetchUserProfile(updatedRating.getUserId()));
   }
 
@@ -195,11 +251,15 @@ public class RatingServiceImpl implements RatingService {
     Rating rating = ratingRepository.findById(id)
         .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Rating not found with id: " + id));
     ensureCanMutateRating(rating);
+    List<String> publicIdsToDelete = rating.getPhotos().stream()
+        .map(RatingPhoto::getPublicId)
+        .filter(pid -> pid != null && !pid.isBlank())
+        .toList();
     ratingRepository.delete(rating);
+    scheduleCloudinaryCleanup(publicIdsToDelete);
   }
 
   @Override
-  @Transactional
   public Page<RatingDTO> getReviewsByHost(String hostId, Pageable pageable) {
     Page<Rating> ratingsPage = ratingRepository.findByHostId(hostId, pageable);
 
@@ -211,53 +271,36 @@ public class RatingServiceImpl implements RatingService {
             .distinct()
             .toList());
 
-    // Update snapshot if needed
-    List<Rating> snapshotUpdates = ratingsPage.getContent().stream()
-        .filter(rating -> (rating.getReviewerFullName() == null || rating.getReviewerFullName().isBlank()
-            || rating.getReviewerAvatarUrl() == null || rating.getReviewerAvatarUrl().isBlank())
-            && userProfiles.containsKey(rating.getUserId()))
-        .peek(rating -> {
-          UserProfileDTO profile = userProfiles.get(rating.getUserId());
-          rating.setReviewerFullName(firstDefined(rating.getReviewerFullName(), profile.fullName()));
-          rating.setReviewerAvatarUrl(firstDefined(rating.getReviewerAvatarUrl(), profile.avatarUrl()));
-        })
-        .toList();
-
-    if (!snapshotUpdates.isEmpty()) {
-      ratingRepository.saveAll(snapshotUpdates);
-    }
-
     return ratingsPage.map(rating -> convertToDTO(rating, Optional.ofNullable(userProfiles.get(rating.getUserId()))));
   }
 
   @Override
   public Map<String, Object> getHostRatingSummary(String hostId) {
-    Object[] summary = ratingRepository.getHostRatingSummary(hostId);
+    RatingRepository.RatingSummaryProjection summary = ratingRepository.getHostRatingSummary(hostId);
     Map<String, Object> result = new HashMap<>();
 
-    if (summary != null && summary.length > 0) {
-      result.put("reviewCount", summary[0] != null ? ((Number) summary[0]).longValue() : 0L);
-      result.put("overallRating", summary[1] != null ? ((Number) summary[1]).doubleValue() : 0.0);
-    } else {
-      result.put("reviewCount", 0L);
-      result.put("overallRating", 0.0);
-    }
+    result.put("reviewCount", summary != null && summary.getReviewCount() != null
+        ? summary.getReviewCount()
+        : 0L);
+    result.put("overallRating", summary != null && summary.getAvgRating() != null
+        ? summary.getAvgRating()
+        : 0.0);
 
     return result;
   }
 
   @Override
   public Map<String, Object> getListingRatingSummary(String listingId) {
-    Object[] summary = ratingRepository.getListingRatingSummary(listingId);
+    RatingRepository.RatingSummaryProjection summary =
+        ratingRepository.getListingRatingSummary(listingId);
     Map<String, Object> result = new HashMap<>();
 
-    if (summary != null && summary.length > 0) {
-      result.put("reviewCount", summary[0] != null ? ((Number) summary[0]).longValue() : 0L);
-      result.put("overallRating", summary[1] != null ? ((Number) summary[1]).doubleValue() : 0.0);
-    } else {
-      result.put("reviewCount", 0L);
-      result.put("overallRating", 0.0);
-    }
+    result.put("reviewCount", summary != null && summary.getReviewCount() != null
+        ? summary.getReviewCount()
+        : 0L);
+    result.put("overallRating", summary != null && summary.getAvgRating() != null
+        ? summary.getAvgRating()
+        : 0.0);
 
     return result;
   }
@@ -312,11 +355,10 @@ public class RatingServiceImpl implements RatingService {
     dto.setReview(rating.getReview());
     dto.setCreatedAt(rating.getCreatedAt());
 
-    String fallbackFullName = userProfile.map(UserProfileDTO::fullName).orElse(null);
-    String fallbackAvatarUrl = userProfile.map(UserProfileDTO::avatarUrl).orElse(null);
-    dto.setReviewerFullName(firstDefined(rating.getReviewerFullName(), fallbackFullName));
-    dto.setReviewerAvatarUrl(firstDefined(rating.getReviewerAvatarUrl(), fallbackAvatarUrl));
-    dto.setReviewerLocation(rating.getReviewerLocation());
+    String liveFullName = userProfile.map(UserProfileDTO::fullName).orElse(null);
+    String liveAvatarUrl = userProfile.map(UserProfileDTO::avatarUrl).orElse(null);
+    dto.setReviewerFullName(firstDefined(liveFullName, rating.getReviewerFullName()));
+    dto.setReviewerAvatarUrl(firstDefined(liveAvatarUrl, rating.getReviewerAvatarUrl()));
     dto.setPhotos(toPhotoDTOs(rating.getPhotos()));
     return dto;
   }
@@ -342,8 +384,8 @@ public class RatingServiceImpl implements RatingService {
       if (imageUrl.length() > 2048) {
         throw new IllegalArgumentException("Review photo URL is too long.");
       }
-      if (!isHttpUrl(imageUrl)) {
-        throw new IllegalArgumentException("Review photo URL must be an HTTP or HTTPS URL.");
+      if (!isTrustedReviewPhotoUrl(imageUrl, allowedCloudName)) {
+        throw new IllegalArgumentException("Review photo URL must be a trusted Cloudinary image URL.");
       }
       if (!seenUrls.add(imageUrl)) {
         continue;
@@ -352,8 +394,8 @@ public class RatingServiceImpl implements RatingService {
       RatingPhoto photo = new RatingPhoto();
       photo.setImageUrl(imageUrl);
       photo.setPublicId(validatePublicId(trimToNull(dto.getPublicId())));
-      photo.setSortOrder(dto.getSortOrder() != null ? dto.getSortOrder() : index);
-      photo.setCreatedAt(dto.getCreatedAt() != null ? dto.getCreatedAt() : LocalDateTime.now());
+      photo.setSortOrder(index);
+      photo.setCreatedAt(LocalDateTime.now());
       photos.add(photo);
     }
 
@@ -378,8 +420,82 @@ public class RatingServiceImpl implements RatingService {
         .toList();
   }
 
-  private boolean isHttpUrl(String value) {
-    return value.startsWith("https://") || value.startsWith("http://");
+  static boolean isTrustedReviewPhotoUrl(String value) {
+    return isTrustedReviewPhotoUrl(value, null);
+  }
+
+  static boolean isTrustedReviewPhotoUrl(String value, String allowedCloudName) {
+    try {
+      URI uri = new URI(value);
+      if (!"https".equalsIgnoreCase(uri.getScheme())
+          || !"res.cloudinary.com".equalsIgnoreCase(uri.getHost())
+          || uri.getPath() == null) {
+        return false;
+      }
+      String path = uri.getPath();
+      if (!path.contains("/image/upload/") || !path.contains("/airbnb/reviews/photos/")) {
+        return false;
+      }
+      if (allowedCloudName != null && !allowedCloudName.isBlank()) {
+        return path.startsWith("/" + allowedCloudName + "/image/upload/");
+      }
+      return true;
+    } catch (URISyntaxException exception) {
+      return false;
+    }
+  }
+
+  private void scheduleCloudinaryCleanup(List<String> publicIds) {
+    if (userUploadClient == null || publicIds == null || publicIds.isEmpty()) {
+      return;
+    }
+    String fallbackBearer = currentBearerOrNull();
+    List<String> snapshot = List.copyOf(new HashSet<>(publicIds));
+    Runnable deleteTask = () -> CompletableFuture.runAsync(() -> {
+      String bearer = resolveCleanupBearer(fallbackBearer);
+      if (bearer == null) {
+        return;
+      }
+      for (String publicId : snapshot) {
+        try {
+          userUploadClient.deleteImage(bearer, publicId);
+        } catch (RuntimeException ex) {
+          log.warn("Best-effort Cloudinary cleanup failed for review photo publicId={}", publicId, ex);
+        }
+      }
+    });
+    if (TransactionSynchronizationManager.isActualTransactionActive()) {
+      TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+        @Override
+        public void afterCommit() {
+          deleteTask.run();
+        }
+      });
+    } else {
+      deleteTask.run();
+    }
+  }
+
+  private String resolveCleanupBearer(String fallbackBearer) {
+    if (serviceTokenProvider != null) {
+      try {
+        String serviceBearer = serviceTokenProvider.bearerToken();
+        if (serviceBearer != null && !serviceBearer.isBlank()) {
+          return serviceBearer;
+        }
+      } catch (RuntimeException ex) {
+        log.warn("Could not obtain service token for review photo cleanup: {}", ex.getMessage());
+      }
+    }
+    return fallbackBearer;
+  }
+
+  private String currentBearerOrNull() {
+    Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+    if (authentication != null && authentication.getPrincipal() instanceof Jwt jwt && jwt.getTokenValue() != null) {
+      return "Bearer " + jwt.getTokenValue();
+    }
+    return null;
   }
 
   private void validateRatingInput(RatingDTO ratingDTO) {
@@ -406,7 +522,7 @@ public class RatingServiceImpl implements RatingService {
   }
 
   private void validateScore(Double value, String fieldName) {
-    if (value == null || value < 1 || value > 5) {
+    if (value == null || !Double.isFinite(value) || value < 1 || value > 5) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, fieldName + " must be between 1 and 5.");
     }
   }
@@ -414,6 +530,9 @@ public class RatingServiceImpl implements RatingService {
   private String validatePublicId(String publicId) {
     if (publicId != null && publicId.length() > 512) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Review photo publicId is too long.");
+    }
+    if (publicId != null && !publicId.startsWith("airbnb/reviews/photos/")) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Review photo publicId is not owned by the review folder.");
     }
     return publicId;
   }

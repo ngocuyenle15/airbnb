@@ -3,7 +3,8 @@ package com.ratingservice.controller;
 import com.ratingservice.dto.BatchListingRatingSummaryRequest;
 import com.ratingservice.dto.RatingDTO;
 import com.ratingservice.service.RatingService;
-import org.springframework.beans.factory.annotation.Autowired;
+import lombok.RequiredArgsConstructor;
+import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -14,13 +15,17 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @RestController
 @RequestMapping("/ratings")
+@RequiredArgsConstructor
 public class RatingController {
 
-  @Autowired
-  private RatingService ratingService;
+  private static final Set<String> ALLOWED_HOST_REVIEW_SORTS = Set.of(
+      "createdAt", "overallRating", "updatedAt");
+
+  private final RatingService ratingService;
 
   @PostMapping
   public ResponseEntity<RatingDTO> createRating(@RequestBody RatingDTO ratingDTO) {
@@ -55,7 +60,7 @@ public class RatingController {
 
   @PostMapping("/listings/summary")
   public ResponseEntity<Map<String, Map<String, Object>>> getListingRatingSummaries(
-      @RequestBody BatchListingRatingSummaryRequest request) {
+      @Valid @RequestBody BatchListingRatingSummaryRequest request) {
     return ResponseEntity.ok(ratingService.getListingRatingSummaries(request.listingIds()));
   }
 
@@ -83,8 +88,17 @@ public class RatingController {
       @RequestParam(defaultValue = "createdAt") String sort,
       @RequestParam(defaultValue = "DESC") String direction) {
 
-    Sort.Direction sortDirection = Sort.Direction.fromString(direction);
-    Pageable pageable = PageRequest.of(page, size, Sort.by(sortDirection, sort));
+    Sort.Direction sortDirection;
+    try {
+      sortDirection = Sort.Direction.fromString(direction);
+    } catch (IllegalArgumentException exception) {
+      sortDirection = Sort.Direction.DESC;
+    }
+    String safeSort = ALLOWED_HOST_REVIEW_SORTS.contains(sort) ? sort : "createdAt";
+    Pageable pageable = PageRequest.of(
+        Math.max(page, 0),
+        Math.min(Math.max(size, 1), 100),
+        Sort.by(sortDirection, safeSort));
 
     return ResponseEntity.ok(ratingService.getReviewsByHost(hostId, pageable));
   }

@@ -14,4 +14,7 @@ public interface IListingDetailService {
       Integer children,
       Integer infants,
       Integer pets);
+
+  /** Price of a stay only (no availability/host/rating calls). Used by booking-service to charge. */
+  CompositeListingResponse.PriceQuoteData getPriceQuote(UUID listingId, LocalDate checkIn, LocalDate checkOut);
 }

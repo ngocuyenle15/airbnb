@@ -12,6 +12,7 @@ import java.util.Map;
 @AllArgsConstructor
 @FieldDefaults(level = AccessLevel.PRIVATE)
 public class NotificationEvent {
+    String eventId;
     String eventType;        // USER_REGISTERED, ORDER_CONFIRMED, OTP_REQUESTED...
     String channel;          // EMAIL, SMS, PUSH
     String recipientId;      // userId

@@ -3,6 +3,10 @@
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import Image from "next/image";
 import { useEffect, useState } from "react";
+import {
+  isFlakyImageHost,
+  resolveListingImageUrl,
+} from "@/lib/safe-image-url";
 
 interface GalleryModalProps {
   images: string[];
@@ -27,9 +31,12 @@ export function GalleryModal({
 
   if (!isOpen || images.length === 0) return null;
 
+  const safeImages = images.map((image) => resolveListingImageUrl(image));
+  const currentImage = safeImages[current] ?? safeImages[0];
+
   const prev = () =>
-    setCurrent((value) => (value - 1 + images.length) % images.length);
-  const next = () => setCurrent((value) => (value + 1) % images.length);
+    setCurrent((value) => (value - 1 + safeImages.length) % safeImages.length);
+  const next = () => setCurrent((value) => (value + 1) % safeImages.length);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/95">
@@ -44,10 +51,10 @@ export function GalleryModal({
         </button>
 
         <div className="absolute top-5 left-1/2 -translate-x-1/2 text-sm text-white/60">
-          {current + 1} / {images.length}
+          {current + 1} / {safeImages.length}
         </div>
 
-        {images.length > 1 ? (
+        {safeImages.length > 1 ? (
           <>
             <button
               type="button"
@@ -70,9 +77,10 @@ export function GalleryModal({
 
         <div className="relative aspect-video w-full max-w-4xl overflow-hidden rounded-2xl">
           <Image
-            src={images[current]}
+            src={currentImage}
             alt={`${title} - photo ${current + 1}`}
             fill
+            unoptimized={isFlakyImageHost(currentImage)}
             className="object-cover"
             sizes="100vw"
             priority
@@ -80,27 +88,36 @@ export function GalleryModal({
         </div>
 
         <div className="absolute bottom-6 left-1/2 flex -translate-x-1/2 gap-2">
-          {images.map((image, index) => (
-            <button
-              key={image}
-              type="button"
-              onClick={() => setCurrent(index)}
-              className={`h-8 w-12 overflow-hidden rounded-lg ring-2 transition-all ${
-                index === current
-                  ? "ring-white"
-                  : "opacity-60 ring-transparent hover:opacity-80"
-              }`}
-              aria-label={`Open image ${index + 1}`}
-            >
-              <Image
-                src={image}
-                alt=""
-                width={48}
-                height={32}
-                className="h-full w-full object-cover"
-              />
-            </button>
-          ))}
+          {(() => {
+            const seen = new Map<string, number>();
+            return safeImages.map((image, index) => {
+              const count = (seen.get(image) ?? 0) + 1;
+              seen.set(image, count);
+              const itemKey = count === 1 ? image : `${image}#${count}`;
+              return (
+                <button
+                  key={itemKey}
+                  type="button"
+                  onClick={() => setCurrent(index)}
+                  className={`h-8 w-12 overflow-hidden rounded-lg ring-2 transition-all ${
+                    index === current
+                      ? "ring-white"
+                      : "opacity-60 ring-transparent hover:opacity-80"
+                  }`}
+                  aria-label={`Open image ${index + 1}`}
+                >
+                  <Image
+                    src={image}
+                    alt=""
+                    width={48}
+                    height={32}
+                    unoptimized={isFlakyImageHost(image)}
+                    className="h-full w-full object-cover"
+                  />
+                </button>
+              );
+            });
+          })()}
         </div>
       </div>
     </div>

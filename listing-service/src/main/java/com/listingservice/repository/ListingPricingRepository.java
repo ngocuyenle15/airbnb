@@ -2,8 +2,12 @@ package com.listingservice.repository;
 
 import com.listingservice.entity.ListingPricing;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.math.BigDecimal;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -18,4 +22,10 @@ public interface ListingPricingRepository extends JpaRepository<ListingPricing, 
     
     // Kiểm tra listing đã có pricing chưa
     boolean existsByListingListingId(UUID listingId);
+
+    /** B3: sets the platform guest service fee on every row that differs; returns rows changed. */
+    @Modifying
+    @Query("update ListingPricing p set p.serviceFeePercentage = :fee "
+            + "where p.serviceFeePercentage is null or p.serviceFeePercentage <> :fee")
+    int alignServiceFeePercentage(@Param("fee") BigDecimal fee);
 }

@@ -4,16 +4,16 @@ import { GlobeIcon } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useMemo } from "react";
+import { useEffect, useState } from "react";
 import { useSelector } from "react-redux";
 import {
   selectCurrentUser,
   selectIsAuthenticated,
 } from "@/features/auth/authSelectors";
-import { hasRealmRole } from "@/lib/jwt";
+import { toSafeImageUrl } from "@/lib/safe-image-url";
 import { cn } from "@/lib/utils";
-import type { RootState } from "@/store";
 import Logo from "../logo";
+import NotificationBell from "./notification-bell";
 import UserMenu from "./user-menu";
 
 const navItems = [
@@ -35,10 +35,15 @@ const navItems = [
 function HostHeader() {
   const pathname = usePathname();
   const user = useSelector(selectCurrentUser);
-  const isAuthenticated = useSelector(selectIsAuthenticated);
-  const token = useSelector((state: RootState) => state.auth.token);
+  const rawIsAuthenticated = useSelector(selectIsAuthenticated);
+  const [mounted, setMounted] = useState(false);
 
-  const isHost = useMemo(() => !!token && hasRealmRole(token, "HOST"), [token]);
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  const isAuthenticated = mounted && rawIsAuthenticated;
+  const safeAvatarUrl = mounted ? toSafeImageUrl(user?.avatarUrl) : null;
 
   return (
     <header className="fixed top-0 left-0 right-0 z-50 border-b bg-gray-50">
@@ -81,20 +86,24 @@ function HostHeader() {
         {/* Right side */}
         <div className="flex items-center space-x-6 text-black">
           <Link
-            href={!token ? "/login" : isHost ? "/host" : "/host/become"}
+            href="/"
             className="text-sm hidden lg:flex whitespace-nowrap"
           >
             Switch to travelling
           </Link>
 
-          {isAuthenticated && user?.avatarUrl ? (
-            <Image
-              src={user.avatarUrl}
-              alt="avatar"
-              width={32}
-              height={32}
-              className="w-8 h-8 rounded-full object-cover cursor-pointer"
-            />
+          <NotificationBell />
+
+          {isAuthenticated && safeAvatarUrl ? (
+            <Link href="/users/profile/about" aria-label="Profile">
+              <Image
+                src={safeAvatarUrl}
+                alt="avatar"
+                width={32}
+                height={32}
+                className="w-8 h-8 rounded-full object-cover cursor-pointer"
+              />
+            </Link>
           ) : (
             <GlobeIcon />
           )}

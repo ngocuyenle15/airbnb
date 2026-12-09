@@ -9,6 +9,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Index;
 import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -86,7 +87,7 @@ public class BookingComplaint {
     @Column(name = "admin_decision", length = 50)
     private AdminComplaintDecision adminDecision;
 
-    @Column(name = "refund_amount", precision = 12, scale = 2)
+    @Column(name = "refund_amount", precision = 14, scale = 2)
     private BigDecimal refundAmount;
 
     @Column(name = "resolved_at")
@@ -106,5 +107,10 @@ public class BookingComplaint {
         LocalDateTime now = LocalDateTime.now();
         this.createdAt = now;
         this.updatedAt = now;
+    }
+
+    @PreUpdate
+    protected void onUpdate() {
+        this.updatedAt = LocalDateTime.now();
     }
 }

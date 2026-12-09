@@ -2,9 +2,16 @@
 
 import { useState } from "react";
 import Image from "next/image";
-import { BadgeCheck, ChevronLeft, ChevronRight, MessageSquare, ShieldCheck } from "lucide-react";
+import {
+  BadgeCheck,
+  ChevronLeft,
+  ChevronRight,
+  MessageSquare,
+  ShieldCheck,
+} from "lucide-react";
 
 import type { PublicProfilePageData } from "@/api/endpoints/user";
+import { toSafeImageUrl } from "@/lib/safe-image-url";
 
 function initials(name?: string) {
   if (!name || !name.trim()) {
@@ -56,7 +63,10 @@ function getHostAverageRating(profile: PublicProfilePageData) {
     .map((review) => parseRating(review.rating))
     .filter((value) => value > 0);
   if (reviewRatings.length > 0) {
-    return reviewRatings.reduce((sum, value) => sum + value, 0) / reviewRatings.length;
+    return (
+      reviewRatings.reduce((sum, value) => sum + value, 0) /
+      reviewRatings.length
+    );
   }
 
   return 0;
@@ -72,6 +82,7 @@ export default function ProfileSidebar({
   joinedText: string;
 }) {
   const [open, setOpen] = useState(false);
+  const safeAvatarUrl = toSafeImageUrl(profile.host?.avatarUrl);
   const rating = getHostAverageRating(profile);
   const reviewsCount =
     profile.stats?.reviewsCount ??
@@ -88,25 +99,35 @@ export default function ProfileSidebar({
     <aside className="lg:sticky lg:top-24 lg:self-start">
       <div
         className={`overflow-hidden rounded-[20px] border border-[#ebebeb] bg-white transition-all duration-300 ease-out ${
-          open ? "w-full max-w-[320px] p-6 shadow-sm" : "w-[72px] p-3 shadow-[0_6px_24px_rgba(15,23,42,0.08)]"
+          open
+            ? "w-full max-w-[320px] p-6 shadow-sm"
+            : "w-[72px] p-3 shadow-[0_6px_24px_rgba(15,23,42,0.08)]"
         }`}
       >
-        <div className={`flex items-center ${open ? "gap-4" : "justify-center"}`}>
+        <div
+          className={`flex items-center ${open ? "gap-4" : "justify-center"}`}
+        >
           <button
             type="button"
             onClick={() => setOpen((current) => !current)}
             className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[#ebebeb] bg-white text-[#222222] transition hover:border-[#ff385c] hover:text-[#ff385c] ${open ? "" : "shadow-sm"}`}
-            aria-label={open ? "Collapse profile panel" : "Expand profile panel"}
+            aria-label={
+              open ? "Collapse profile panel" : "Expand profile panel"
+            }
           >
-            {open ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
+            {open ? (
+              <ChevronRight className="h-4 w-4" />
+            ) : (
+              <ChevronLeft className="h-4 w-4" />
+            )}
           </button>
 
           {open ? (
             <>
               <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-[18px] bg-[#f7f7f7]">
-                {profile.host?.avatarUrl ? (
+                {safeAvatarUrl ? (
                   <Image
-                    src={profile.host.avatarUrl}
+                    src={safeAvatarUrl}
                     alt={displayName}
                     width={64}
                     height={64}
@@ -148,7 +169,7 @@ export default function ProfileSidebar({
               <div className="flex items-center gap-3 rounded-[16px] bg-[#f7f7f7] px-4 py-3">
                 <ShieldCheck className="h-4 w-4 text-emerald-600" />
                 <span className="text-sm text-[#222222]">
-                  {profile.host?.identityVerified !== false
+                  {profile.host?.identityVerified === true
                     ? "Identity verified"
                     : "Identity not verified"}
                 </span>
@@ -190,7 +211,8 @@ export default function ProfileSidebar({
             </div>
 
             <p className="mt-4 text-center text-xs leading-6 text-zinc-500">
-              This profile stays compact and consistent with the rest of the Airbnb-style UI.
+              This profile stays compact and consistent with the rest of the
+              Airbnb-style UI.
             </p>
           </>
         ) : null}

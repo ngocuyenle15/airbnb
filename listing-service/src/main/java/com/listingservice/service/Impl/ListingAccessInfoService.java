@@ -82,19 +82,33 @@ public class ListingAccessInfoService implements IListingAccessInfoService {
             return;
         }
 
-        AtomicInteger fallbackStep = new AtomicInteger(1);
+        AtomicInteger sequentialStep = new AtomicInteger(1);
         guideSteps.stream()
-                .filter(step -> !isBlank(step.getTitle()) || !isBlank(step.getDescription()))
+                .filter(step -> !isBlank(step.getTitle()) || !isBlank(step.getDescription()) || !isBlank(step.getImageUrl()))
                 .sorted(Comparator.comparing(
                         ListingAccessInfoRequest.GuideStepRequest::getStepNumber,
                         Comparator.nullsLast(Integer::compareTo)))
-                .forEach(step -> accessInfo.getCheckInGuide().add(ListingGuideStep.builder()
-                        .accessInfo(accessInfo)
-                        .stepNumber(step.getStepNumber() != null ? step.getStepNumber() : fallbackStep.getAndIncrement())
-                        .title(blankToDefault(step.getTitle(), "Check-in step"))
-                        .description(blankToDefault(step.getDescription(), "Follow the host's instructions for this step."))
-                        .imageUrl(blankToNull(step.getImageUrl()))
-                        .build()));
+                .forEach(step -> {
+                    String imageUrl = validateOptionalImageUrl(step.getImageUrl());
+                    accessInfo.getCheckInGuide().add(ListingGuideStep.builder()
+                            .accessInfo(accessInfo)
+                            .stepNumber(sequentialStep.getAndIncrement())
+                            .title(blankToDefault(step.getTitle(), "Check-in step"))
+                            .description(blankToDefault(step.getDescription(), "Follow the host's instructions for this step."))
+                            .imageUrl(imageUrl)
+                            .build());
+                });
+    }
+
+    private String validateOptionalImageUrl(String value) {
+        String trimmed = blankToNull(value);
+        if (trimmed == null) {
+            return null;
+        }
+        if (!trimmed.toLowerCase(java.util.Locale.ROOT).startsWith("https://")) {
+            throw new AppException(ErrorCode.INVALID_IMAGE_URL);
+        }
+        return trimmed;
     }
 
     private String blankToNull(String value) {

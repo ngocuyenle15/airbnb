@@ -43,14 +43,12 @@ public class ListingResponse {
     LocalTime checkOutTime;
     String cancellationPolicyCode;
     LocalDateTime suspendedUntil;
-    String suspensionReason;
     ListingHostResponse host;
     
     List<ListingPhotoResponse> photos;
     List<AmenityResponse> amenities;
     ListingPricingResponse pricing;
     HouseRulesResponse houseRules;
-    ListingAccessInfoResponse accessInfo;
     
     LocalDateTime createdAt;
     LocalDateTime updatedAt;

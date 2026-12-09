@@ -36,4 +36,11 @@ public class ListingAmenity {
     @Column(name = "added_at", nullable = false)
     @Builder.Default
     LocalDateTime addedAt = LocalDateTime.now();
+
+    @PrePersist
+    protected void onCreate() {
+        if (this.addedAt == null) {
+            this.addedAt = LocalDateTime.now();
+        }
+    }
 }

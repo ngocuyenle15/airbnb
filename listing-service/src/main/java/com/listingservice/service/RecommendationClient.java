@@ -23,27 +23,13 @@ public class RecommendationClient {
     private final UserServiceFeignClient userServiceFeignClient;
 
     public List<UUID> getRecommendedListingIds(String keycloakUserId, Integer limit) {
+        if (keycloakUserId == null || keycloakUserId.isBlank()) {
+            return List.of();
+        }
         int safeLimit = normalizeLimit(limit);
-        String effectiveKeycloakUserId = (keycloakUserId == null || keycloakUserId.isBlank())
-                ? ANONYMOUS_USER_ID
-                : keycloakUserId;
 
         try {
-            List<UUID> keycloakUserResults = fetchRecommendations(effectiveKeycloakUserId, safeLimit);
-            if (!keycloakUserResults.isEmpty() || ANONYMOUS_USER_ID.equals(effectiveKeycloakUserId)) {
-                return keycloakUserResults;
-            }
-
-            String legacyUserId = resolveLegacyUserId(effectiveKeycloakUserId);
-            if (legacyUserId == null || legacyUserId.isBlank() || legacyUserId.equals(effectiveKeycloakUserId)) {
-                return keycloakUserResults;
-            }
-
-            List<UUID> legacyResults = fetchRecommendations(legacyUserId, safeLimit);
-            if (!legacyResults.isEmpty()) {
-                log.info("Recommendation fallback used legacy userId={} for keycloakUserId={}", legacyUserId, effectiveKeycloakUserId);
-            }
-            return legacyResults;
+            return fetchRecommendations(keycloakUserId.trim(), safeLimit);
         } catch (Exception ex) {
             log.warn("Failed to fetch recommendations for keycloakUserId={}", keycloakUserId, ex);
             return List.of();

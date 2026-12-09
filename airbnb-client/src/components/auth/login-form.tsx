@@ -11,6 +11,7 @@ import {
   selectAuthLoading,
 } from "@/features/auth/authSelectors";
 import { clearAuthMessages, loginThunk } from "@/features/auth/authSlice";
+import { safeNextPath } from "@/lib/route-access";
 import type { AppDispatch } from "@/store";
 
 export type LoginFormData = {
@@ -35,6 +36,19 @@ export function LoginForm({
 
   const [showPassword, setShowPassword] = useState(false);
   const [hasSubmitted, setHasSubmitted] = useState(false);
+  const [showForgotNote, setShowForgotNote] = useState(false);
+  const [nextPath, setNextPath] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (mode !== "page") return;
+    setNextPath(
+      safeNextPath(new URLSearchParams(window.location.search).get("next")),
+    );
+  }, [mode]);
+
+  const registerHref = nextPath
+    ? `/register?next=${encodeURIComponent(nextPath)}`
+    : "/register";
 
   const {
     register,
@@ -76,8 +90,14 @@ export function LoginForm({
 
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
         <div>
+          <label htmlFor="login-username" className="sr-only">
+            Username
+          </label>
           <input
+            id="login-username"
             type="text"
+            autoComplete="username"
+            aria-invalid={errors.username ? true : undefined}
             placeholder="Username"
             {...register("username", {
               required: "Username is required",
@@ -93,8 +113,14 @@ export function LoginForm({
 
         <div>
           <div className="relative">
+            <label htmlFor="login-password" className="sr-only">
+              Password
+            </label>
             <input
+              id="login-password"
               type={showPassword ? "text" : "password"}
+              autoComplete="current-password"
+              aria-invalid={errors.password ? true : undefined}
               placeholder="Password"
               {...register("password", {
                 required: "Password is required",
@@ -121,13 +147,20 @@ export function LoginForm({
             </p>
           )}
 
-          <div className="mt-2 flex justify-end">
-            <Link
-              href="#"
+          <div className="mt-2 flex flex-col items-end gap-1">
+            <button
+              type="button"
+              onClick={() => setShowForgotNote((prev) => !prev)}
               className="text-sm font-semibold text-[#222222] underline underline-offset-2 hover:text-black"
             >
               Forgot password?
-            </Link>
+            </button>
+            {showForgotNote ? (
+              <p className="text-xs text-[#717171]">
+                Self-service password reset is not available yet. Please contact
+                support.
+              </p>
+            ) : null}
           </div>
         </div>
 
@@ -162,7 +195,7 @@ export function LoginForm({
           </button>
         ) : (
           <Link
-            href="/register"
+            href={registerHref}
             className="font-semibold text-[#222222] hover:underline"
           >
             Sign up

@@ -61,7 +61,7 @@ spring:
 eureka:
   client:
     service-url:
-      defaultZone: ${EUREKA_DEFAULT_ZONE:http://localhost:8761/eureka/}
+      defaultZone: ${EUREKA_DEFAULT_ZONE}
     register-with-eureka: true
     fetch-registry: true
   instance:
@@ -75,12 +75,16 @@ logging:
 idp:
   url: ${IDP_URL:http://localhost:8080}
   client-id: ${PAYMENT_SERVICE_IDP_CLIENT_ID:payment_service}
-  client-secret: ${PAYMENT_SERVICE_IDP_CLIENT_SECRET:by2n65zqJJrNemDHwVRSiOtl3f5CwdgK}
+  client-secret: ${PAYMENT_SERVICE_IDP_CLIENT_SECRET}
 
-stripe:
-  secret-key: ${STRIPE_SECRET_KEY:}
-  webhook-secret: ${STRIPE_WEBHOOK_SECRET:}
-  publishable-key: ${STRIPE_PUBLISHABLE_KEY:}
+vnpay:
+  tmn-code: ${VNPAY_TMN_CODE}
+  hash-secret: ${VNPAY_HASH_SECRET}
+  pay-url: ${VNPAY_PAY_URL:https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}
+  api-url: ${VNPAY_API_URL:https://sandbox.vnpayment.vn/merchant_webapi/api/transaction}
+  return-url: ${VNPAY_RETURN_URL:http://localhost:8888/api/v1/payments/vnpay/return}
+  frontend-result-url: ${VNPAY_FRONTEND_RESULT_URL:http://localhost:3000/payment/result}
+  version: ${VNPAY_VERSION:2.1.0}
 
 kafka:
   topics:
@@ -88,12 +92,14 @@ kafka:
     payout-completed: payout.completed
     refund-completed: refund.completed
     refund-failed: refund.failed
-    notifications: notifications
+    # Must match notification-service notification.kafka.topic (review: refund notifications were lost)
+    notifications: ${KAFKA_NOTIFICATION_TOPIC:notification.events}
 
 payout:
   scheduler-delay-ms: ${PAYOUT_SCHEDULER_DELAY_MS:60000}
+  manual-only: ${PAYOUT_MANUAL_ONLY:true}
 
 payment:
   reconciliation:
-    enabled: ${PAYMENT_RECONCILIATION_ENABLED:false}
-    delay-ms: ${PAYMENT_RECONCILIATION_DELAY_MS:3600000}
+    enabled: ${PAYMENT_RECONCILIATION_ENABLED:true}
+    delay-ms: ${PAYMENT_RECONCILIATION_DELAY_MS:180000}

@@ -5,12 +5,9 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
-import java.util.Map;
 import java.util.UUID;
 
 @Entity
@@ -30,6 +27,10 @@ public class Payout {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID payoutId;
 
+    @Version
+    @Column(nullable = false)
+    private Long version;
+
     @Column(nullable = false)
     private UUID hostId;
 
@@ -39,20 +40,22 @@ public class Payout {
     @Column(name = "payment_id")
     private UUID paymentId;
 
-    @Column(name = "host_stripe_account_id")
-    private String hostStripeAccountId;
+    @Column(name = "payout_account_id")
+    private UUID payoutAccountId;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "transaction_id")
-    private Transaction transaction;
+    @Column(name = "settled_by")
+    private UUID settledBy;
 
-    @Column(nullable = false, precision = 10, scale = 2)
-    private BigDecimal payoutAmount;
+    @Column(name = "bank_transaction_reference", unique = true)
+    private String bankTransactionReference;
 
-    @Column(nullable = false, precision = 10, scale = 2)
+    @Column(name = "settlement_note", columnDefinition = "TEXT")
+    private String settlementNote;
+
+    @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal platformFee;
 
-    @Column(nullable = false, precision = 10, scale = 2)
+    @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal hostEarnings;
 
     @Column(length = 3, nullable = false)
@@ -61,26 +64,12 @@ public class Payout {
     @Column(nullable = false, length = 50)
     private String payoutMethod; // BANK_TRANSFER, PAYPAL
 
-    @Column(name = "stripe_transfer_id", unique = true)
-    private String stripeTransferId;
-
-    @Column(name = "stripe_transfer_reversal_id")
-    private String stripeTransferReversalId;
-
-    @JdbcTypeCode(SqlTypes.JSON)
-    @Column(columnDefinition = "jsonb")
-    private Map<String, Object> payoutDetails;
-
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 50)
     private PayoutStatus status; // Vòng đời payout được chuẩn hóa trong PayoutStatus.
 
     @Column(columnDefinition = "TEXT")
     private String failureReason;
-
-    @Column(nullable = false)
-    @Builder.Default
-    private Integer retryCount = 0;
 
     private LocalDateTime nextRetryAt;
 

@@ -6,6 +6,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Instant;
 import java.util.Map;
@@ -56,6 +58,7 @@ public class NotificationEventPublisher {
             Map<String, Object> payload
     ) {
         NotificationEvent event = new NotificationEvent(
+                UUID.randomUUID().toString(),
                 eventType,
                 DEFAULT_CHANNEL,
                 recipientId,
@@ -67,17 +70,30 @@ public class NotificationEventPublisher {
                 Instant.now()
         );
 
-        try {
-            kafkaTemplate.send(notificationsTopic, eventType + ":" + (recipientId != null ? recipientId : recipientRole), event)
-                    .whenComplete((result, ex) -> {
-                        if (ex != null) {
-                            log.warn("Failed to publish notification eventType={} recipientId={} role={}",
-                                    eventType, recipientId, recipientRole, ex);
-                        }
-                    });
-        } catch (RuntimeException ex) {
-            log.warn("Failed to enqueue notification eventType={} recipientId={} role={}",
-                    eventType, recipientId, recipientRole, ex);
+        Runnable sendAction = () -> java.util.concurrent.CompletableFuture.runAsync(() -> {
+            try {
+                kafkaTemplate.send(notificationsTopic, eventType + ":" + (recipientId != null ? recipientId : recipientRole), event)
+                        .whenComplete((result, ex) -> {
+                            if (ex != null) {
+                                log.warn("Failed to publish notification eventType={} recipientId={} role={}",
+                                        eventType, recipientId, recipientRole, ex);
+                            }
+                        });
+            } catch (RuntimeException ex) {
+                log.warn("Failed to enqueue notification eventType={} recipientId={} role={}",
+                        eventType, recipientId, recipientRole, ex);
+            }
+        });
+
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    sendAction.run();
+                }
+            });
+        } else {
+            sendAction.run();
         }
     }
 }

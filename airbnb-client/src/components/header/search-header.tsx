@@ -24,15 +24,72 @@ import {
   selectIsAuthenticated,
 } from "@/features/auth/authSelectors";
 import { hasRealmRole } from "@/lib/jwt";
+import { toSafeImageUrl } from "@/lib/safe-image-url";
+import {
+  applySearchFilters,
+  DIALOG_AMENITY_LABELS,
+  EMPTY_SEARCH_FILTERS,
+  FILTER_PRICE_MAX,
+  FILTER_PRICE_MIN,
+  FILTER_PRICE_STEP,
+  parseSearchFilters,
+  type SearchFilterState,
+} from "@/lib/search-filters";
 import { cn } from "@/lib/utils";
 import type { RootState } from "@/store";
 import Logo from "../logo";
+import NotificationBell from "./notification-bell";
 import SearchBar from "./search-bar";
 import UserMenu from "./user-menu";
 
 // ─── Compact Search Bar ───────────────────────────────────────────────────────
 
+function formatCompactDateRange(checkIn: string | null, checkOut: string | null) {
+  if (!checkIn || !checkOut) return "Anytime";
+  const [sy, sm, sd] = checkIn.split("-").map(Number);
+  const [ey, em, ed] = checkOut.split("-").map(Number);
+  if (!sy || !sm || !sd || !ey || !em || !ed) return "Anytime";
+  const start = new Date(sy, sm - 1, sd);
+  const end = new Date(ey, em - 1, ed);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+    return "Anytime";
+  }
+  const fmt = (d: Date) =>
+    d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return `${fmt(start)} - ${fmt(end)}`;
+}
+
+function formatCompactGuests(searchParams: URLSearchParams) {
+  const parsePositive = (key: string) => {
+    const raw = searchParams.get(key);
+    if (!raw) return 0;
+    const n = Math.floor(Number(raw));
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  };
+  const guests = parsePositive("guests");
+  const adults = parsePositive("adults");
+  const children = parsePositive("children");
+  const total = guests > 0 ? guests : adults + children;
+  if (total <= 0) return "Add guests";
+  return `${total} guest${total > 1 ? "s" : ""}`;
+}
+
 function CompactSearchBar({ onClick }: { onClick: () => void }) {
+  const searchParams = useSearchParams();
+  const params = useMemo(
+    () => new URLSearchParams(searchParams.toString()),
+    [searchParams],
+  );
+
+  const destinationLabel =
+    params.get("q")?.trim() ||
+    (params.get("latitude") && params.get("longitude") ? "Nearby" : "Anywhere");
+  const dateLabel = formatCompactDateRange(
+    params.get("checkIn"),
+    params.get("checkOut"),
+  );
+  const guestLabel = formatCompactGuests(params);
+
   return (
     <button
       type="button"
@@ -48,22 +105,24 @@ function CompactSearchBar({ onClick }: { onClick: () => void }) {
           height={20}
           className="h-auto w-12 object-contain"
         />
-        <span className="text-sm font-semibold whitespace-nowrap">
-          Anywhere
+        <span className="max-w-[140px] truncate text-sm font-semibold whitespace-nowrap">
+          {destinationLabel}
         </span>
         <div className="absolute right-0 top-1/2 h-6 w-px -translate-y-1/2 bg-gray-300" />
       </div>
 
       {/* Anytime */}
       <div className="relative flex h-full items-center px-4">
-        <span className="text-sm font-semibold whitespace-nowrap">Anytime</span>
+        <span className="text-sm font-semibold whitespace-nowrap">
+          {dateLabel}
+        </span>
         <div className="absolute right-0 top-1/2 h-6 w-px -translate-y-1/2 bg-gray-300" />
       </div>
 
       {/* Guests */}
       <div className="flex h-full items-center gap-2 pl-4 pr-2">
         <span className="text-sm font-semibold whitespace-nowrap">
-          Add guests
+          {guestLabel}
         </span>
         <div className="rounded-full bg-[#e51d54] p-1.5 text-white">
           <Search className="h-4 w-4" strokeWidth={2} />
@@ -90,16 +149,7 @@ function FiltersButton({ onClick }: { onClick: () => void }) {
 
 // ─── Filter Dialog ────────────────────────────────────────────────────────────
 
-type FilterState = {
-  recommended: string[];
-  placeTypes: Array<"room" | "entire">;
-  priceMin: number;
-  priceMax: number;
-  bedrooms: number | null;
-  beds: number | null;
-  bathrooms: number | null;
-  amenities: string[];
-};
+type FilterState = SearchFilterState;
 
 function StepperControl({
   label,
@@ -143,43 +193,36 @@ function StepperControl({
 }
 
 const RECOMMENDED_FILTERS = [
-  { id: "washer", label: "Washing machine", icon: "🫧" },
-  { id: "pets", label: "Allows pets", icon: "🐾" },
+  { id: "washer", label: "Washer", icon: "🫧" },
   { id: "parking", label: "Free parking", icon: "🅿️" },
-  { id: "free_cancel", label: "Free cancellation", icon: "📅" },
 ];
 
 const AMENITIES = [
-  { id: "ac", label: "Air conditioning", icon: "❄️" },
-  { id: "wifi", label: "Wifi", icon: "📶" },
-  { id: "tv", label: "TV", icon: "📺" },
-  { id: "pool", label: "Pool", icon: "🏊" },
-  { id: "kitchen", label: "Kitchen", icon: "🍳" },
-  { id: "beachfront", label: "Beachfront", icon: "🏖️" },
+  { id: "ac", label: DIALOG_AMENITY_LABELS.ac, icon: "❄️" },
+  { id: "wifi", label: DIALOG_AMENITY_LABELS.wifi, icon: "📶" },
+  { id: "tv", label: DIALOG_AMENITY_LABELS.tv, icon: "📺" },
+  { id: "pool", label: DIALOG_AMENITY_LABELS.pool, icon: "🏊" },
+  { id: "kitchen", label: DIALOG_AMENITY_LABELS.kitchen, icon: "🍳" },
+  { id: "beachfront", label: DIALOG_AMENITY_LABELS.beachfront, icon: "🏖️" },
 ];
 
 const PRICE_HISTOGRAM_BARS = Array.from({ length: 40 }, (_, index) => ({
   id: `price-bar-${index}`,
   height: Math.max(10, ((index * 37) % 91) + 10),
 }));
-const PRICE_MIN = 0;
-const PRICE_MAX = 50000000;
-const PRICE_STEP = 100000;
-const RECOMMENDED_AMENITY_LABELS: Record<string, string> = {
-  washer: "Washing machine",
-  parking: "Free parking",
-};
+const PRICE_MIN = FILTER_PRICE_MIN;
+const PRICE_MAX = FILTER_PRICE_MAX;
+const PRICE_STEP = FILTER_PRICE_STEP;
 
 const QUICK_FILTERS = [
-  { label: "Washer", type: "amenity", value: "Washing machine" },
-  { label: "Wifi", type: "amenity", value: "Wifi" },
-  { label: "Instant Book", type: "instantBook", value: "true" },
-  { label: "Free parking", type: "amenity", value: "Free parking" },
+  { label: "Washer", type: "amenity", value: "Washer" },
+  { label: "Wi-Fi", type: "amenity", value: "Wi-Fi" },
+  { label: "Free parking", type: "amenity", value: "Free parking on premises" },
   { label: "Air conditioning", type: "amenity", value: "Air conditioning" },
   { label: "TV", type: "amenity", value: "TV" },
-  { label: "Allows pets", type: "petsAllowed", value: "true" },
+  { label: "Beach access", type: "amenity", value: "Beach access" },
   { label: "1+ bathrooms", type: "bathrooms", value: "1" },
-  { label: "Gym", type: "amenity", value: "Gym" },
+  { label: "Gym", type: "amenity", value: "Exercise equipment" },
   { label: "Iron", type: "amenity", value: "Iron" },
 ] as const;
 
@@ -280,16 +323,21 @@ function FilterDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const router = useRouter();
-  const [filters, setFilters] = useState<FilterState>({
-    recommended: [],
-    placeTypes: [],
-    priceMin: PRICE_MIN,
-    priceMax: PRICE_MAX,
-    bedrooms: null,
-    beds: null,
-    bathrooms: null,
-    amenities: [],
-  });
+  const searchParams = useSearchParams();
+  const [filters, setFilters] = useState<FilterState>(() =>
+    parseSearchFilters(new URLSearchParams(searchParams.toString())),
+  );
+  // Re-read the URL every time the dialog opens so it reflects filters set elsewhere (quick chips,
+  // back/forward). Adjusting state during render avoids a flash of stale values.
+  const [syncedOpen, setSyncedOpen] = useState(open);
+  if (open !== syncedOpen) {
+    setSyncedOpen(open);
+    if (open) {
+      setFilters(
+        parseSearchFilters(new URLSearchParams(searchParams.toString())),
+      );
+    }
+  }
 
   const toggleRecommended = (id: string) => {
     setFilters((f) => ({
@@ -356,84 +404,13 @@ function FilterDialog({
     }));
   };
 
-  const clearAll = () =>
-    setFilters({
-      recommended: [],
-      placeTypes: [],
-      priceMin: PRICE_MIN,
-      priceMax: PRICE_MAX,
-      bedrooms: null,
-      beds: null,
-      bathrooms: null,
-      amenities: [],
-    });
+  const clearAll = () => setFilters(EMPTY_SEARCH_FILTERS);
 
   const applyFilters = () => {
-    const params = new URLSearchParams(window.location.search);
-
-    const roomTypes = filters.placeTypes
-      .map((type) => (type === "room" ? "PRIVATE_ROOM" : "ENTIRE_PLACE"))
-      .join(",");
-
-    if (roomTypes) {
-      params.set("roomType", roomTypes);
-    } else {
-      params.delete("roomType");
-    }
-
-    if (filters.bedrooms !== null) {
-      params.set("bedrooms", String(filters.bedrooms));
-    } else {
-      params.delete("bedrooms");
-    }
-
-    if (filters.beds !== null) {
-      params.set("beds", String(filters.beds));
-    } else {
-      params.delete("beds");
-    }
-
-    if (filters.bathrooms !== null) {
-      params.set("bathrooms", String(filters.bathrooms));
-    } else {
-      params.delete("bathrooms");
-    }
-
-    if (filters.priceMin !== PRICE_MIN || filters.priceMax !== PRICE_MAX) {
-      params.set("minPrice", String(filters.priceMin));
-      params.set("maxPrice", String(filters.priceMax));
-    } else {
-      params.delete("minPrice");
-      params.delete("maxPrice");
-    }
-
-    if (filters.recommended.includes("pets")) {
-      params.set("petsAllowed", "true");
-    } else {
-      params.delete("petsAllowed");
-    }
-
-    if (filters.recommended.includes("free_cancel")) {
-      params.set("freeCancellation", "true");
-    } else {
-      params.delete("freeCancellation");
-    }
-
-    const selectedAmenities = [
-      ...filters.amenities
-        .map((id) => AMENITIES.find((item) => item.id === id)?.label)
-        .filter((label): label is string => Boolean(label)),
-      ...filters.recommended
-        .map((id) => RECOMMENDED_AMENITY_LABELS[id])
-        .filter((label): label is string => Boolean(label)),
-    ];
-    const uniqueAmenities = Array.from(new Set(selectedAmenities));
-
-    if (uniqueAmenities.length > 0) {
-      params.set("amenities", uniqueAmenities.join(","));
-    } else {
-      params.delete("amenities");
-    }
+    const params = applySearchFilters(
+      new URLSearchParams(window.location.search),
+      filters,
+    );
 
     const queryString = params.toString();
     router.replace(`/search${queryString ? `?${queryString}` : ""}`, {
@@ -460,7 +437,7 @@ function FilterDialog({
             <h2 className="text-lg font-semibold text-gray-900 mb-4">
               Recommended for you
             </h2>
-            <div className="grid grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 gap-3">
               {RECOMMENDED_FILTERS.map((item) => {
                 const active = filters.recommended.includes(item.id);
                 return (
@@ -539,7 +516,7 @@ function FilterDialog({
               Price range
             </h2>
             <p className="text-sm text-gray-500 mb-4">
-              Trip price, includes all fees
+              Nightly base price
             </p>
             <div className="flex items-end gap-0.5 h-16 mb-4">
               {PRICE_HISTOGRAM_BARS.map((bar) => {
@@ -591,7 +568,8 @@ function FilterDialog({
               <div className="flex-1 rounded-xl border border-gray-300 px-4 py-3">
                 <p className="text-xs text-gray-500">Maximum</p>
                 <p className="text-sm font-semibold text-gray-900">
-                  {formatPrice(filters.priceMax)}+
+                  {formatPrice(filters.priceMax)}
+                  {filters.priceMax >= PRICE_MAX ? "+" : ""}
                 </p>
               </div>
             </div>
@@ -669,7 +647,7 @@ function FilterDialog({
             onClick={applyFilters}
             className="rounded-xl bg-gray-900 px-6 py-3 text-sm font-semibold text-white hover:bg-black transition"
           >
-            Show 1,000+ places
+            Show places
           </button>
         </DialogFooter>
       </DialogContent>
@@ -689,10 +667,18 @@ function FilterDialog({
  */
 function SearchHeader() {
   const user = useSelector(selectCurrentUser);
-  const isAuthenticated = useSelector(selectIsAuthenticated);
-  const token = useSelector((state: RootState) => state.auth.token);
+  const rawIsAuthenticated = useSelector(selectIsAuthenticated);
+  const rawToken = useSelector((state: RootState) => state.auth.token);
+  const [mounted, setMounted] = useState(false);
 
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  const token = mounted ? rawToken : null;
+  const isAuthenticated = mounted && rawIsAuthenticated;
   const isHost = useMemo(() => !!token && hasRealmRole(token, "HOST"), [token]);
+  const safeAvatarUrl = mounted ? toSafeImageUrl(user?.avatarUrl) : null;
 
   const pathname = usePathname();
 
@@ -736,6 +722,8 @@ function SearchHeader() {
       <button
         type="button"
         aria-label="Close search"
+        tabIndex={searchExpanded ? 0 : -1}
+        aria-hidden={!searchExpanded}
         className={cn(
           "fixed inset-0 z-30 bg-black transition-opacity duration-300",
           searchExpanded
@@ -760,6 +748,7 @@ function SearchHeader() {
 
           {/* Nav items — hiển thị khi expanded */}
           <nav
+            inert={!showFullSearch ? true : undefined}
             className={cn(
               "hidden md:flex items-center gap-3 font-medium transition-all duration-300 absolute left-1/2 -translate-x-1/2",
               showFullSearch
@@ -817,23 +806,25 @@ function SearchHeader() {
 
           {/* Right side */}
           <div className="flex items-center space-x-6">
-            {token && (
-              <Link
-                href={!token ? "/login" : isHost ? "/host" : "/host/become"}
-                className="text-sm hidden lg:flex whitespace-nowrap"
-              >
-                {isHost ? "Welcoming guests" : "Become a host"}
-              </Link>
-            )}
+            <Link
+              href={!token ? "/login" : isHost ? "/host" : "/host/become"}
+              className="text-sm hidden lg:flex whitespace-nowrap"
+            >
+              {isHost ? "Welcoming guests" : "Become a host"}
+            </Link>
 
-            {isAuthenticated && user?.avatarUrl ? (
-              <Image
-                src={user.avatarUrl}
-                alt="avatar"
-                width={32}
-                height={32}
-                className="w-8 h-8 rounded-full object-cover cursor-pointer"
-              />
+            <NotificationBell />
+
+            {isAuthenticated && safeAvatarUrl ? (
+              <Link href="/users/profile/about" aria-label="Profile">
+                <Image
+                  src={safeAvatarUrl}
+                  alt="avatar"
+                  width={32}
+                  height={32}
+                  className="w-8 h-8 rounded-full object-cover cursor-pointer"
+                />
+              </Link>
             ) : (
               <GlobeIcon />
             )}
@@ -846,6 +837,7 @@ function SearchHeader() {
 
         {/* Expanded Search Bar */}
         <div
+          inert={!showFullSearch ? true : undefined}
           className={cn(
             "transition-all duration-300 overflow-visible",
             showFullSearch
@@ -853,7 +845,10 @@ function SearchHeader() {
               : "opacity-0 pointer-events-none h-0 mt-0",
           )}
         >
-          <SearchBar className="mt-0" />
+          <SearchBar
+            className="mt-0"
+            onSearch={() => setSearchExpanded(false)}
+          />
         </div>
       </header>
     </>

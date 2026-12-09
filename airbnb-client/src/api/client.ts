@@ -18,7 +18,7 @@ const apiClient: AxiosInstance = axios.create({
   timeout: 20000,
 });
 
-const prefix = process.env.NEXT_PUBLIC_PREFIX as string;
+const prefix = process.env.NEXT_PUBLIC_PREFIX ?? "";
 const refreshEndpoint = `${prefix}/users/auth/refresh`;
 
 type RetryableRequestConfig = InternalAxiosRequestConfig & {
@@ -79,7 +79,8 @@ const isAuthEndpoint = (url?: string) => {
   return (
     url.includes("/users/auth/login") ||
     url.includes("/users/auth/register") ||
-    url.includes("/users/auth/refresh")
+    url.includes("/users/auth/refresh") ||
+    url.includes("/users/auth/logout")
   );
 };
 
@@ -96,14 +97,7 @@ const extractAccessToken = (response: AxiosResponse<AuthRefreshResponse>) => {
 };
 
 const refreshAccessToken = async () => {
-  const tokenBeforeRefresh = authStorage.getAccessToken();
-
-  // Nếu frontend không có access token thì đây không phải case recover token
-  // hết hạn. Ở góc nhìn client, user đang anonymous; gọi /refresh lúc này chỉ
-  // tạo thêm một request 401 không cần thiết khi vừa mở app.
-  if (!tokenBeforeRefresh) {
-    return null;
-  }
+  const revisionBeforeRefresh = authStorage.getRevision();
 
   // Dùng axios gốc, không dùng apiClient.
   // apiClient đang gắn response interceptor này. Nếu /refresh cũng dùng
@@ -111,7 +105,7 @@ const refreshAccessToken = async () => {
   // tiếp, tạo vòng lặp. Refresh endpoint là cơ chế recover, nó không được tự
   // recover lại chính nó.
   const response = await axios.post<AuthRefreshResponse>(
-    `${process.env.NEXT_PUBLIC_API_BASE_URL}${refreshEndpoint}`,
+    `${apiBaseURL ?? ""}${refreshEndpoint}`,
     {},
     {
       timeout: 20000,
@@ -133,7 +127,7 @@ const refreshAccessToken = async () => {
   // Nếu thiếu check này, response refresh cũ có thể ghi access token mới sau
   // khi logout và âm thầm đăng nhập user trở lại. Ý định mới nhất của user phải
   // thắng mọi network response đã cũ.
-  if (!authStorage.getAccessToken()) {
+  if (authStorage.getRevision() !== revisionBeforeRefresh) {
     throw new AuthRefreshCancelledError();
   }
 
@@ -141,6 +135,26 @@ const refreshAccessToken = async () => {
 
   return token;
 };
+
+/**
+ * The ONLY way to call /users/auth/refresh. Session restore on page load and the 401 interceptor
+ * both go through this single-flight promise (S5): two concurrent refreshes would each rotate the
+ * refresh-token cookie, and with Keycloak refresh-token revocation the loser gets 401 and logs a
+ * perfectly valid user out.
+ */
+export const refreshAccessTokenOnce = (): Promise<string | null> => {
+  if (!refreshPromise) {
+    refreshPromise = refreshAccessToken().finally(() => {
+      // Dọn lock sau cả success lẫn failure để session tương lai vẫn có thể
+      // thử refresh lại. Nếu giữ một rejected Promise ở đây, mọi request 401
+      // sau đó sẽ fail ngay mà không gọi /refresh.
+      refreshPromise = null;
+    });
+  }
+  return refreshPromise;
+};
+
+export { AuthRefreshCancelledError };
 
 apiClient.interceptors.request.use((config) => {
   const requestConfig = config as RetryableRequestConfig;
@@ -179,9 +193,11 @@ apiClient.interceptors.response.use(
      *   cho caller xử lý, không được kích hoạt session recovery toàn cục
      */
     if (
+      typeof window === "undefined" ||
       status !== 401 ||
       !originalRequest ||
       originalRequest._retry ||
+      originalRequest._skipAuth ||
       originalRequest._skipAuthRefresh ||
       isAuthEndpoint(originalRequest.url)
     ) {
@@ -194,18 +210,9 @@ apiClient.interceptors.response.use(
     originalRequest._retry = true;
 
     try {
-      // Request 401 đầu tiên sẽ bắt đầu refresh. Các request 401 đến sau chỉ
-      // await cùng Promise này; đây chính là queue mechanism của implementation.
-      if (!refreshPromise) {
-        refreshPromise = refreshAccessToken().finally(() => {
-          // Dọn lock sau cả success lẫn failure để session tương lai vẫn có thể
-          // thử refresh lại. Nếu giữ một rejected Promise ở đây, mọi request 401
-          // sau đó sẽ fail ngay mà không gọi /refresh.
-          refreshPromise = null;
-        });
-      }
-
-      const token = await refreshPromise;
+      // Request 401 đầu tiên sẽ bắt đầu refresh. Các request 401 đến sau (và
+      // restoreSessionThunk) chỉ await cùng Promise này.
+      const token = await refreshAccessTokenOnce();
 
       if (!token) {
         // Không có token nghĩa là refresh fail, cookie refresh bị thiếu/hết hạn,

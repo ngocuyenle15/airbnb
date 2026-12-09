@@ -3,7 +3,6 @@ package com.bookingservice.service;
 import com.bookingservice.dto.request.AdminComplaintDecisionRequest;
 import com.bookingservice.dto.request.AdminForceCancelRequest;
 import com.bookingservice.dto.request.AdminListingStatusRequest;
-import com.bookingservice.dto.request.BookingRefundRequest;
 import com.bookingservice.dto.request.CreateComplaintRequest;
 import com.bookingservice.dto.request.HostComplaintResponseRequest;
 import com.bookingservice.dto.request.ListingSuspensionRequest;
@@ -22,11 +21,14 @@ import com.bookingservice.exception.BusinessException;
 import com.bookingservice.repository.BookingComplaintRepository;
 import com.bookingservice.repository.BookingRepository;
 import com.bookingservice.repository.client.ListingClient;
-import com.bookingservice.repository.client.PaymentClient;
+import com.bookingservice.security.ServiceTokenProvider;
 import jakarta.validation.Valid;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -42,11 +44,11 @@ import java.util.Map;
 import java.util.UUID;
 
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class ComplaintService {
     private static final int COMPLAINT_WINDOW_HOURS = 24;
     private static final int HOST_RESPONSE_DEADLINE_HOURS = 24;
+    private static final int COMPLAINT_SCHEDULER_BATCH_SIZE = 100;
 
     private static final List<ComplaintStatus> ACTIVE_COMPLAINT_STATUSES = List.of(
             ComplaintStatus.WAITING_HOST_RESPONSE,
@@ -87,9 +89,38 @@ public class ComplaintService {
 
     private final BookingComplaintRepository complaintRepository;
     private final BookingRepository bookingRepository;
-    private final PaymentClient paymentClient;
     private final ListingClient listingClient;
     private final NotificationEventPublisher notificationEventPublisher;
+    private final RefundOutboxService refundOutboxService;
+    private final ServiceTokenProvider serviceTokenProvider;
+
+    public ComplaintService(
+            BookingComplaintRepository complaintRepository,
+            BookingRepository bookingRepository,
+            ListingClient listingClient,
+            NotificationEventPublisher notificationEventPublisher,
+            RefundOutboxService refundOutboxService
+    ) {
+        this(complaintRepository, bookingRepository, listingClient,
+                notificationEventPublisher, refundOutboxService, null);
+    }
+
+    @Autowired
+    public ComplaintService(
+            BookingComplaintRepository complaintRepository,
+            BookingRepository bookingRepository,
+            ListingClient listingClient,
+            NotificationEventPublisher notificationEventPublisher,
+            RefundOutboxService refundOutboxService,
+            ServiceTokenProvider serviceTokenProvider
+    ) {
+        this.complaintRepository = complaintRepository;
+        this.bookingRepository = bookingRepository;
+        this.listingClient = listingClient;
+        this.notificationEventPublisher = notificationEventPublisher;
+        this.refundOutboxService = refundOutboxService;
+        this.serviceTokenProvider = serviceTokenProvider;
+    }
 
     @Transactional
     public ComplaintResponse createComplaint(UUID bookingId, CreateComplaintRequest request) {
@@ -106,7 +137,7 @@ public class ComplaintService {
             throw BusinessException.conflict("Booking already has an active complaint");
         }
 
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(BookingService.BUSINESS_ZONE);
         BookingComplaint complaint = complaintRepository.save(BookingComplaint.builder()
                 .bookingId(booking.getBookingId())
                 .guestId(booking.getGuestId())
@@ -141,13 +172,12 @@ public class ComplaintService {
     }
 
     @Transactional(readOnly = true)
-    public List<ComplaintResponse> getAdminComplaints(ComplaintStatus status) {
+    public Page<ComplaintResponse> getAdminComplaints(ComplaintStatus status, Pageable pageable) {
         requireAdmin(currentJwt());
-        return complaintRepository.findAll()
-                .stream()
-                .filter(complaint -> status == null || complaint.getStatus() == status)
-                .map(this::mapToResponse)
-                .toList();
+        Page<BookingComplaint> complaints = status == null
+                ? complaintRepository.findAllByOrderByCreatedAtDesc(pageable)
+                : complaintRepository.findByStatusOrderByCreatedAtDesc(status, pageable);
+        return complaints.map(this::mapToResponse);
     }
 
     @Transactional
@@ -162,11 +192,14 @@ public class ComplaintService {
         if (complaint.getStatus() != ComplaintStatus.WAITING_HOST_RESPONSE) {
             throw BusinessException.conflict("Complaint is not waiting for host response");
         }
+        LocalDateTime now = LocalDateTime.now(BookingService.BUSINESS_ZONE);
         complaint.setHostResponse(request.getResponse().trim());
-        complaint.setHostRespondedAt(LocalDateTime.now());
+        complaint.setHostRespondedAt(now);
         complaint.setStatus(ComplaintStatus.OPEN);
-        complaint.setUpdatedAt(LocalDateTime.now());
-        return mapToResponse(complaintRepository.save(complaint));
+        complaint.setUpdatedAt(now);
+        BookingComplaint saved = complaintRepository.save(complaint);
+        publishComplaintEvent("COMPLAINT_RESPONDED", saved, true, false, false);
+        return mapToResponse(saved);
     }
 
     @Transactional
@@ -180,9 +213,10 @@ public class ComplaintService {
         if (complaint.getStatus() != ComplaintStatus.OPEN) {
             throw BusinessException.conflict("Complaint is not open");
         }
+        LocalDateTime now = LocalDateTime.now(BookingService.BUSINESS_ZONE);
         complaint.setStatus(ComplaintStatus.RESOLVED);
-        complaint.setResolvedAt(LocalDateTime.now());
-        complaint.setUpdatedAt(LocalDateTime.now());
+        complaint.setResolvedAt(now);
+        complaint.setUpdatedAt(now);
         BookingComplaint saved = complaintRepository.save(complaint);
         publishComplaintEvent("COMPLAINT_RESOLVED", saved, true, true, false);
         return mapToResponse(saved);
@@ -220,7 +254,7 @@ public class ComplaintService {
             throw BusinessException.conflict("Decision is not allowed for complaint type");
         }
 
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(BookingService.BUSINESS_ZONE);
         complaint.setAdminDecision(request.getDecision());
         complaint.setAdminNote(request.getAdminNote().trim());
         complaint.setUpdatedAt(now);
@@ -242,6 +276,11 @@ public class ComplaintService {
                         || amount.compareTo(totalAmount(booking)) >= 0) {
                     throw BusinessException.badRequest("Partial refund must be greater than zero and less than total amount");
                 }
+                if (!com.bookingservice.constant.CurrencyAmounts.isWholeUnits(amount, booking.getCurrency())) {
+                    // B1: payment-service transfers whole currency units only (VND has no decimals).
+                    throw BusinessException.badRequest("Refund amount has more decimals than " + booking.getCurrency() + " allows");
+                }
+                assertRefundWithinRemainingTotal(booking, amount);
                 complaint.setRefundAmount(money(amount));
                 createRefund(jwt, booking, money(amount), "COMPLAINT_PARTIAL_REFUND", "Complaint decision " + complaintId,
                         "COMPLAINT_DECISION", complaintId);
@@ -251,12 +290,15 @@ public class ComplaintService {
                 publishComplaintEvent("COMPLAINT_RESOLVED", complaint, true, true, false);
             }
             case FULL_REFUND -> {
-                BigDecimal amount = totalAmount(booking);
+                BigDecimal amount = remainingRefundableAmount(booking);
+                if (amount.compareTo(BigDecimal.ZERO) <= 0) {
+                    throw BusinessException.conflict("Booking has already been fully refunded or queued for full refund");
+                }
                 complaint.setRefundAmount(amount);
                 createRefund(jwt, booking, amount, "COMPLAINT_FULL_REFUND", "Complaint decision " + complaintId,
                         "COMPLAINT_DECISION", complaintId);
                 publishRefundCreated(booking, amount, "COMPLAINT_DECISION", complaintId);
-                if (booking.getStatus() == BookingStatus.CHECKED_IN) {
+                if (booking.getStatus() == BookingStatus.CHECKED_IN || isCheckedInForComplaint(booking, now)) {
                     booking.setStatus(BookingStatus.CANCELLED_BY_ADMIN);
                     booking.setCancelledAt(now);
                     booking.setCancellationReason("Admin complaint full refund: " + request.getAdminNote().trim());
@@ -268,7 +310,7 @@ public class ComplaintService {
                 publishComplaintEvent("COMPLAINT_RESOLVED", complaint, true, true, false);
             }
             case SUSPEND_LISTING -> {
-                listingClient.suspendListing("Bearer " + jwt.getTokenValue(), complaint.getListingId(),
+                listingClient.suspendListing(serviceBearerOrAdmin(jwt), complaint.getListingId(),
                         ListingSuspensionRequest.builder()
                                 .suspendedUntil(now.plusDays(7))
                                 .reason("Admin complaint decision: " + request.getAdminNote().trim())
@@ -299,22 +341,33 @@ public class ComplaintService {
             throw BusinessException.conflict("Admin can force cancel only confirmed or checked-in bookings");
         }
 
-        LocalDateTime now = LocalDateTime.now();
+        BigDecimal refundAmount = request.getRefundAmount();
+        if (refundAmount != null && refundAmount.compareTo(BigDecimal.ZERO) > 0) {
+            if (refundAmount.compareTo(totalAmount(booking)) > 0) {
+                throw BusinessException.badRequest("Refund amount cannot exceed total booking amount");
+            }
+            if (!com.bookingservice.constant.CurrencyAmounts.isWholeUnits(refundAmount, booking.getCurrency())) {
+                throw BusinessException.badRequest("Refund amount has more decimals than " + booking.getCurrency() + " allows");
+            }
+            assertRefundWithinRemainingTotal(booking, refundAmount);
+        }
+
+        LocalDateTime now = LocalDateTime.now(BookingService.BUSINESS_ZONE);
         booking.setStatus(BookingStatus.CANCELLED_BY_ADMIN);
         booking.setCancelledAt(now);
         booking.setCancellationReason(request.getReason() + " - " + request.getAdminNote());
         Booking saved = bookingRepository.save(booking);
         publishBookingCancelledByAdmin(saved);
 
-        if (request.getRefundAmount() != null && request.getRefundAmount().compareTo(BigDecimal.ZERO) > 0) {
-            createRefund(jwt, saved, money(request.getRefundAmount()), "ADMIN_FORCE_CANCELLATION",
+        if (refundAmount != null && refundAmount.compareTo(BigDecimal.ZERO) > 0) {
+            createRefund(jwt, saved, money(refundAmount), "ADMIN_FORCE_CANCELLATION",
                     "Admin force cancellation: " + request.getAdminNote(), "ADMIN_FORCE_CANCELLATION", saved.getBookingId());
-            publishRefundCreated(saved, money(request.getRefundAmount()), "ADMIN_FORCE_CANCELLATION", saved.getBookingId());
+            publishRefundCreated(saved, money(refundAmount), "ADMIN_FORCE_CANCELLATION", saved.getBookingId());
         }
 
         return ReservationDetailResponse.builder()
                 .reservationId(saved.getBookingId())
-                .reservationCode(saved.getBookingId().toString().substring(0, 8).toUpperCase())
+                .reservationCode("AIR-" + saved.getBookingId().toString().substring(0, 8).toUpperCase())
                 .listingId(saved.getListingId())
                 .hostId(saved.getHostId())
                 .guestId(saved.getGuestId())
@@ -347,7 +400,9 @@ public class ComplaintService {
         requireAdmin(jwt);
         ListingNotificationContext listingContext =
                 resolveListingNotificationContext("Bearer " + jwt.getTokenValue(), listingId);
-        listingClient.suspendListing("Bearer " + jwt.getTokenValue(), listingId,
+        // Use SERVICE_BOOKING token so listing-service's ListingNotificationPublisher does not duplicate
+        // the LISTING_SUSPENDED event that booking-service publishes below.
+        listingClient.suspendListing(serviceBearerOrAdmin(jwt), listingId,
                 ListingSuspensionRequest.builder()
                         .suspendedUntil(request.getSuspendedUntil())
                         .reason(request.getReason())
@@ -366,7 +421,7 @@ public class ComplaintService {
         requireAdmin(jwt);
         ListingNotificationContext listingContext =
                 resolveListingNotificationContext("Bearer " + jwt.getTokenValue(), listingId);
-        listingClient.unsuspendListing("Bearer " + jwt.getTokenValue(), listingId,
+        listingClient.unsuspendListing(serviceBearerOrAdmin(jwt), listingId,
                 ListingUnsuspensionRequest.builder()
                         .reason(request.getReason())
                         .build());
@@ -380,12 +435,45 @@ public class ComplaintService {
         );
     }
 
+    private String serviceBearerOrAdmin(Jwt jwt) {
+        if (serviceTokenProvider != null) {
+            try {
+                String token = serviceTokenProvider.bearerToken();
+                if (token != null && !token.isBlank()) {
+                    return token;
+                }
+            } catch (RuntimeException ex) {
+                log.warn("Could not obtain SERVICE_BOOKING token; falling back to admin JWT: {}", ex.getMessage());
+            }
+        }
+        return "Bearer " + jwt.getTokenValue();
+    }
+
+    private BigDecimal remainingRefundableAmount(Booking booking) {
+        BigDecimal total = totalAmount(booking);
+        BigDecimal alreadyQueued = refundOutboxService.sumActiveRefundAmountByBookingId(booking.getBookingId());
+        if (alreadyQueued == null) {
+            alreadyQueued = BigDecimal.ZERO;
+        }
+        return money(total.subtract(alreadyQueued).max(BigDecimal.ZERO));
+    }
+
+    private void assertRefundWithinRemainingTotal(Booking booking, BigDecimal requested) {
+        BigDecimal remaining = remainingRefundableAmount(booking);
+        if (requested.compareTo(remaining) > 0) {
+            throw BusinessException.conflict(
+                    "Requested refund exceeds remaining refundable booking amount (" + remaining + ")");
+        }
+    }
+
     @Scheduled(fixedDelayString = "${booking.complaints.auto-escalate-delay-ms:60000}")
     @Transactional
     public void autoEscalateOverdueComplaints() {
-        List<BookingComplaint> overdue = complaintRepository.findByStatusAndHostResponseDeadlineBefore(
+        List<BookingComplaint> overdue = complaintRepository
+                .findByStatusAndHostResponseDeadlineBeforeOrderByHostResponseDeadlineAsc(
                 ComplaintStatus.WAITING_HOST_RESPONSE,
-                LocalDateTime.now()
+                LocalDateTime.now(BookingService.BUSINESS_ZONE),
+                PageRequest.of(0, COMPLAINT_SCHEDULER_BATCH_SIZE)
         );
         overdue.forEach(complaint -> {
             BookingComplaint escalated = escalateComplaint(complaint);
@@ -396,33 +484,79 @@ public class ComplaintService {
     @Scheduled(fixedDelayString = "${booking.complaints.auto-close-delay-ms:300000}")
     @Transactional
     public void autoCloseFinalizedComplaints() {
-        LocalDateTime closeBefore = LocalDateTime.now().minusHours(24);
-        List<BookingComplaint> finalized = complaintRepository.findByStatusInAndResolvedAtBefore(
+        LocalDateTime now = LocalDateTime.now(BookingService.BUSINESS_ZONE);
+        LocalDateTime closeBefore = now.minusHours(24);
+        List<BookingComplaint> finalized = complaintRepository
+                .findByStatusInAndResolvedAtBeforeOrderByResolvedAtAsc(
                 List.of(ComplaintStatus.RESOLVED, ComplaintStatus.REJECTED),
-                closeBefore
+                closeBefore,
+                PageRequest.of(0, COMPLAINT_SCHEDULER_BATCH_SIZE)
         );
         finalized.forEach(complaint -> {
             complaint.setStatus(ComplaintStatus.CLOSED);
-            complaint.setClosedAt(LocalDateTime.now());
-            complaint.setUpdatedAt(LocalDateTime.now());
+            complaint.setClosedAt(now);
+            complaint.setUpdatedAt(now);
             complaintRepository.save(complaint);
         });
     }
 
     private void validateComplaintCreationEligibility(Booking booking) {
-        if (booking.getStatus() != BookingStatus.CHECKED_IN) {
+        LocalDateTime now = LocalDateTime.now(BookingService.BUSINESS_ZONE);
+        if (!isCheckedInForComplaint(booking, now)) {
             throw BusinessException.conflict("Complaint can be created only for checked-in bookings");
         }
-        if (booking.getCheckedInAt() == null
-                || booking.getCheckedInAt().plusHours(COMPLAINT_WINDOW_HOURS).isBefore(LocalDateTime.now())) {
+        LocalDateTime effectiveCheckedInAt = resolveEffectiveCheckedInAt(booking);
+        if (effectiveCheckedInAt == null
+                || effectiveCheckedInAt.plusHours(COMPLAINT_WINDOW_HOURS).isBefore(now)) {
             throw BusinessException.conflict("Complaint window has expired");
         }
     }
 
+    private boolean isCheckedInForComplaint(Booking booking, LocalDateTime now) {
+        if (booking.getStatus() == BookingStatus.CHECKED_IN) {
+            return true;
+        }
+        if (booking.getStatus() != BookingStatus.CONFIRMED || booking.getPaidAt() == null) {
+            return false;
+        }
+        LocalDateTime scheduledCheckInAt = resolveScheduledCheckInAt(booking);
+        LocalDateTime scheduledCheckOutAt = resolveScheduledCheckOutAt(booking);
+        return scheduledCheckInAt != null
+                && scheduledCheckOutAt != null
+                && !now.isBefore(scheduledCheckInAt)
+                && now.isBefore(scheduledCheckOutAt);
+    }
+
+    private LocalDateTime resolveEffectiveCheckedInAt(Booking booking) {
+        if (booking.getCheckedInAt() != null) {
+            return booking.getCheckedInAt();
+        }
+        return resolveScheduledCheckInAt(booking);
+    }
+
+    private LocalDateTime resolveScheduledCheckInAt(Booking booking) {
+        if (booking.getScheduledCheckInAt() != null) {
+            return booking.getScheduledCheckInAt();
+        }
+        return booking.getCheckInDate() != null
+                ? booking.getCheckInDate().atTime(15, 0)
+                : null;
+    }
+
+    private LocalDateTime resolveScheduledCheckOutAt(Booking booking) {
+        if (booking.getScheduledCheckOutAt() != null) {
+            return booking.getScheduledCheckOutAt();
+        }
+        return booking.getCheckOutDate() != null
+                ? booking.getCheckOutDate().atTime(11, 0)
+                : null;
+    }
+
     private BookingComplaint escalateComplaint(BookingComplaint complaint) {
+        LocalDateTime now = LocalDateTime.now(BookingService.BUSINESS_ZONE);
         complaint.setStatus(ComplaintStatus.ESCALATED_TO_ADMIN);
-        complaint.setEscalatedAt(LocalDateTime.now());
-        complaint.setUpdatedAt(LocalDateTime.now());
+        complaint.setEscalatedAt(now);
+        complaint.setUpdatedAt(now);
         return complaintRepository.save(complaint);
     }
 
@@ -435,17 +569,8 @@ public class ComplaintService {
             String businessCause,
             UUID businessCauseId
     ) {
-        paymentClient.createBookingRefund(
-                "Bearer " + jwt.getTokenValue(),
-                booking.getBookingId(),
-                BookingRefundRequest.builder()
-                        .refundAmount(amount)
-                        .refundReason(reason)
-                        .refundDetails(details)
-                        .businessCause(businessCause)
-                        .businessCauseId(businessCauseId)
-                        .build()
-        );
+        // A1: recorded in the decision transaction, sent to payment-service after commit.
+        refundOutboxService.enqueue(booking.getBookingId(), amount, reason, details, businessCause, businessCauseId);
     }
 
     private BigDecimal totalAmount(Booking booking) {
@@ -571,7 +696,7 @@ public class ComplaintService {
         payload.put("listingName", listingName != null && !listingName.isBlank()
                 ? listingName
                 : "Listing " + listingId);
-        payload.put("suspendedAt", LocalDateTime.now());
+        payload.put("suspendedAt", LocalDateTime.now(BookingService.BUSINESS_ZONE));
         payload.put("suspendedUntil", suspendedUntil);
         payload.put("content", content != null ? content : "");
 
@@ -644,17 +769,6 @@ public class ComplaintService {
     }
 
     private boolean isAdmin(Jwt jwt) {
-        Object realmAccess = jwt.getClaims().get("realm_access");
-        if (!(realmAccess instanceof Map<?, ?> realmAccessMap)) {
-            return false;
-        }
-        Object roles = realmAccessMap.get("roles");
-        if (!(roles instanceof Collection<?> roleCollection)) {
-            return false;
-        }
-        return roleCollection.stream()
-                .filter(String.class::isInstance)
-                .map(String.class::cast)
-                .anyMatch(role -> role.equals("ADMIN") || role.equals("ROLE_ADMIN"));
+        return com.bookingservice.security.ServiceRoles.isAdmin(jwt);
     }
 }

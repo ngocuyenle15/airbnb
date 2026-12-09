@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useSelector } from "react-redux";
 import {
   type AmenityResponse,
@@ -36,9 +36,17 @@ import { uploadAPI } from "@/api/endpoints/upload";
 import AmenityPicker from "@/components/listing/AmenityPicker";
 import LocationPickerMap from "@/components/listing/LocationPickerMap";
 import { formatPrice } from "@/contants";
+import { useSingleFlight } from "@/hooks/useSingleFlight";
 import { CANCELLATION_POLICY_DETAILS } from "@/lib/cancellation-policy";
 import { hasRealmRole } from "@/lib/jwt";
+import {
+  describePhotoFailures,
+  PHOTO_ACCEPT,
+  type PhotoRejection,
+  splitValidPhotos,
+} from "@/lib/photo-upload";
 import type { RootState } from "@/store";
+import { extractApiErrorMessage } from "@/types/api.type";
 
 type StepKey =
   | "place"
@@ -47,6 +55,11 @@ type StepKey =
   | "location"
   | "photos"
   | "publish";
+
+const LISTING_CURRENCY = "VND";
+
+/** Steps after the listing exists; read back by the editor from `?failed=`. */
+type SetupStep = "amenities" | "pricing" | "photos" | "rules" | "activate";
 
 const steps: Array<{
   key: StepKey;
@@ -185,7 +198,7 @@ const initialForm: ListingMutationPayload = {
   postalCode: "",
   latitude: 10.762622,
   longitude: 106.660172,
-  instantBook: false,
+  instantBook: true,
   cancellationPolicyCode: "FLEXIBLE",
   checkInStartTime: "",
   checkInEndTime: "",
@@ -257,8 +270,12 @@ export default function NewListingPage() {
 
   const [stepIndex, setStepIndex] = useState(0);
   const [form, setForm] = useState<ListingMutationPayload>(initialForm);
-  const [basePrice, setBasePrice] = useState(100);
-  const [photoUrls, setPhotoUrls] = useState<string[]>([]);
+  // VNPAY (the only payment provider) settles VND only; a USD listing could never be booked.
+  const [basePrice, setBasePrice] = useState(500_000);
+  const [photoUrls, setPhotoUrls] = useState<Array<{ id: string; url: string }>>(
+    [],
+  );
+  const nextPhotoIdRef = useRef(0);
   const [amenities, setAmenities] = useState<AmenityResponse[]>([]);
   const [selectedAmenityNames, setSelectedAmenityNames] = useState<string[]>(
     [],
@@ -266,7 +283,9 @@ export default function NewListingPage() {
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadLabel, setUploadLabel] = useState("");
-  const [saving, setSaving] = useState(false);
+  // Locked synchronously so a double click cannot create two listings; stays locked while
+  // navigating to the editor after a successful publish.
+  const { run: runPublish, pending: saving } = useSingleFlight();
   const [error, setError] = useState("");
 
   const currentStep = steps[stepIndex];
@@ -293,24 +312,40 @@ export default function NewListingPage() {
     setForm((current) => ({ ...current, [field]: value }));
   };
 
-  const canContinue = () => {
-    if (currentStep.key === "location")
+  const isStepComplete = (key: StepKey) => {
+    if (key === "location")
       return (
-        !!form.address.trim() && !!form.city.trim() && !!form.country.trim()
+        !!form.address.trim() &&
+        !!form.city.trim() &&
+        !!form.country.trim() &&
+        Number.isFinite(form.latitude) &&
+        form.latitude >= -90 &&
+        form.latitude <= 90 &&
+        Number.isFinite(form.longitude) &&
+        form.longitude >= -180 &&
+        form.longitude <= 180
       );
-    if (currentStep.key === "photos")
-      return !!form.title.trim() && !!form.description.trim();
-    if (currentStep.key === "publish")
+    if (key === "photos")
+      return (
+        !!form.title.trim() &&
+        !!form.description.trim() &&
+        photoUrls.some((photo) => photo.url.trim().length > 0)
+      );
+    if (key === "publish")
       return (
         basePrice > 0 &&
         !!form.checkInStartTime &&
+        !!form.checkInEndTime &&
         !!form.checkOutTime &&
         hasValidCheckInWindow(form)
       );
     return true;
   };
 
+  const canContinue = () => isStepComplete(currentStep.key);
+
   const goNext = () => {
+    if (uploading) return;
     if (!canContinue()) {
       setError(
         form.checkInEndTime && !hasValidCheckInWindow(form)
@@ -329,24 +364,49 @@ export default function NewListingPage() {
     setStepIndex((index) => Math.max(index - 1, 0));
   };
 
-  const handleSubmit = async (event: FormEvent) => {
+  // B6: pressing Enter in a field (e.g. the title on the photos step) submits the <form>. That must
+  // never publish: it only advances to the next step. Publishing happens solely from the button.
+  const handleFormSubmit = (event: FormEvent) => {
     event.preventDefault();
-    if (!token) return;
+    if (currentStep.key !== "publish") goNext();
+  };
 
-    if (!canContinue()) {
+  const publishListing = async () => {
+    if (!token || currentStep.key !== "publish" || uploading) return;
+
+    // Validate every step, not only the current one.
+    const incompleteIndex = steps.findIndex(
+      (step) => !isStepComplete(step.key),
+    );
+    if (incompleteIndex !== -1) {
       setError(
         form.checkInEndTime && !hasValidCheckInWindow(form)
           ? "Check-in start time must be before check-in end time."
-          : "Please complete the required fields before publishing.",
+          : `Please complete "${steps[incompleteIndex].title}" before publishing.`,
       );
+      if (incompleteIndex !== stepIndex) setStepIndex(incompleteIndex);
       return;
     }
 
-    setSaving(true);
     setError("");
+    try {
+      await runPublish(createAndPublish, { keepLockedOnSuccess: true });
+    } catch (error: unknown) {
+      setError(extractApiErrorMessage(error, "Unable to create listing."));
+    }
+  };
+
+  // Throws only when the listing could not be created at all; later failures redirect to the
+  // editor of the already-created listing.
+  const createAndPublish = async () => {
+    if (!token) return;
+    let createdListingId: string | null = null;
+    // Which setup step was running, so the editor can tell the host what to finish.
+    let step: SetupStep = "amenities";
     try {
       const response = await listingAPI.createListing(token, form);
       const created = unwrapApiData(response.data);
+      createdListingId = created.listingId;
 
       if (selectedAmenityNames.length > 0) {
         await listingAPI.updateListingAmenityNames(
@@ -356,34 +416,65 @@ export default function NewListingPage() {
         );
       }
 
+      step = "pricing";
       await listingAPI.savePricing(token, created.listingId, {
         basePrice,
-        currency: "USD",
+        currency: LISTING_CURRENCY,
         cleaningFee: 0,
-        serviceFeePercentage: 5,
       });
 
-      for (const [index, url] of photoUrls.entries()) {
-        if (url.trim()) {
+      step = "photos";
+      for (const [index, photo] of photoUrls.entries()) {
+        if (photo.url.trim()) {
           await listingAPI.addPhoto(token, created.listingId, {
-            photoUrl: url.trim(),
-            caption: index === 0 ? form.title : `${form.title} ${index + 1}`,
+            photoUrl: photo.url.trim(),
+            caption:
+              index === 0
+                ? form.title.slice(0, 255)
+                : `${form.title.slice(0, 245)} ${index + 1}`.slice(0, 255),
           });
         }
       }
 
+      step = "rules";
+      await listingAPI.saveHouseRules(token, created.listingId, {
+        checkInFrom: form.checkInStartTime,
+        checkInTo: form.checkInEndTime ?? "",
+        checkOutTime: form.checkOutTime,
+        smokingAllowed: false,
+        petsAllowed: false,
+        partiesAllowed: false,
+        childrenAllowed: true,
+      });
+
+      step = "activate";
+      await listingAPI.activateListing(token, created.listingId);
+
       router.push(`/host/listings/${created.listingId}`);
-    } catch (error: any) {
-      setError(error?.response?.data?.message ?? "Unable to create listing.");
-    } finally {
-      setSaving(false);
+    } catch (error) {
+      if (createdListingId) {
+        // The listing exists; never let a retry create a second one.
+        router.replace(
+          `/host/listings/${createdListingId}?setup=incomplete&failed=${step}`,
+        );
+        return;
+      }
+      throw error;
     }
   };
 
   const handleUploadPhotos = async (files?: FileList | null) => {
-    if (!files?.length || !token) return;
+    if (!files?.length || !token || uploading) return;
 
-    const selectedFiles = Array.from(files);
+    // Reject wrong types / oversized files before uploading anything.
+    const { valid: selectedFiles, rejected } = splitValidPhotos(
+      Array.from(files),
+    );
+    const failures: PhotoRejection[] = [...rejected];
+    if (selectedFiles.length === 0) {
+      setError(`No photos uploaded. ${describePhotoFailures(failures)}`);
+      return;
+    }
     const uploadedBytes = new Array(selectedFiles.length).fill(0);
     const totalBytes =
       selectedFiles.reduce((sum, file) => sum + file.size, 0) || 1;
@@ -396,7 +487,7 @@ export default function NewListingPage() {
     );
     setError("");
     try {
-      const uploadedUrls = await Promise.all(
+      const uploadResults = await Promise.allSettled(
         selectedFiles.map(async (file, index) => {
           const response = await uploadAPI.uploadImage(
             token,
@@ -424,10 +515,37 @@ export default function NewListingPage() {
           return response.data.data.url;
         }),
       );
+      // allSettled keeps the selection order, so photos stay in the order the host picked.
+      const uploadedUrls: string[] = [];
+      uploadResults.forEach((result, index) => {
+        if (result.status === "fulfilled") uploadedUrls.push(result.value);
+        else
+          failures.push({
+            file: selectedFiles[index],
+            reason:
+              (result.reason as { response?: { data?: { message?: string } } })
+                ?.response?.data?.message ?? "upload failed",
+          });
+      });
 
-      setPhotoUrls((current) => [...current, ...uploadedUrls]);
-    } catch (error: any) {
-      setError(error?.response?.data?.message ?? "Unable to upload images.");
+      if (uploadedUrls.length > 0) {
+        setPhotoUrls((current) => [
+          ...current,
+          ...uploadedUrls.map((url) => ({
+            id: `photo-${++nextPhotoIdRef.current}`,
+            url,
+          })),
+        ]);
+      }
+      if (failures.length > 0) {
+        setError(
+          `${failures.length} photo${failures.length === 1 ? "" : "s"} not uploaded${
+            uploadedUrls.length > 0 ? " (successful uploads were kept)" : ""
+          }. ${describePhotoFailures(failures)}`,
+        );
+      }
+    } catch (error: unknown) {
+      setError(extractApiErrorMessage(error, "Unable to upload images."));
     } finally {
       setUploading(false);
       setUploadProgress(0);
@@ -435,8 +553,8 @@ export default function NewListingPage() {
     }
   };
 
-  const handleRemovePhoto = (url: string) => {
-    setPhotoUrls((current) => current.filter((photoUrl) => photoUrl !== url));
+  const handleRemovePhoto = (photoId: string) => {
+    setPhotoUrls((current) => current.filter((photo) => photo.id !== photoId));
   };
 
   if (!token) {
@@ -498,7 +616,7 @@ export default function NewListingPage() {
             </p>
           </div>
 
-          <form onSubmit={handleSubmit} className="mt-10 max-w-3xl">
+          <form onSubmit={handleFormSubmit} className="mt-10 max-w-3xl">
             {currentStep.key === "place" && (
               <div className="grid gap-4 sm:grid-cols-2">
                 {propertyOptions.map((option) => {
@@ -758,12 +876,14 @@ export default function NewListingPage() {
                       {uploading ? "Uploading" : "Choose photos"}
                       <input
                         type="file"
-                        accept="image/*"
+                        accept={PHOTO_ACCEPT}
                         multiple
                         disabled={uploading}
-                        onChange={(event) =>
-                          void handleUploadPhotos(event.target.files)
-                        }
+                        onChange={(event) => {
+                          const files = event.target.files;
+                          void handleUploadPhotos(files);
+                          event.target.value = "";
+                        }}
                         className="hidden"
                       />
                     </label>
@@ -786,15 +906,15 @@ export default function NewListingPage() {
 
                   {photoUrls.length > 0 ? (
                     <div className="mt-5 grid gap-3 sm:grid-cols-2">
-                      {photoUrls.map((url, index) => (
+                      {photoUrls.map((photo, index) => (
                         <div
-                          key={url}
+                          key={photo.id}
                           className={index === 0 ? "sm:col-span-2" : undefined}
                         >
                           <div className="group overflow-hidden rounded-2xl border border-neutral-200">
                             <div className="relative">
                               <Image
-                                src={url}
+                                src={photo.url}
                                 alt={
                                   index === 0
                                     ? "Cover preview"
@@ -816,7 +936,7 @@ export default function NewListingPage() {
                               ) : null}
                               <button
                                 type="button"
-                                onClick={() => handleRemovePhoto(url)}
+                                onClick={() => handleRemovePhoto(photo.id)}
                                 className="absolute right-4 top-4 flex size-9 items-center justify-center rounded-full bg-white text-neutral-950 shadow-sm"
                                 aria-label="Remove photo"
                               >
@@ -845,11 +965,12 @@ export default function NewListingPage() {
                   </p>
                   <div className="mt-5 flex items-center gap-3">
                     <span className="text-5xl font-semibold text-neutral-950">
-                      $
+                      ₫
                     </span>
                     <input
                       type="number"
-                      min="1"
+                      min="1000"
+                      step="1000"
                       value={basePrice}
                       onChange={(event) =>
                         setBasePrice(Number(event.target.value))
@@ -858,8 +979,9 @@ export default function NewListingPage() {
                     />
                   </div>
                   <p className="mt-4 text-sm text-neutral-500">
-                    Cleaning fee starts at 0 and service fee is set to 5%. You
-                    can change both after publishing.
+                    Cleaning fee starts at 0; the guest service fee is set by
+                    the platform. You can change the cleaning fee after
+                    publishing.
                   </p>
                 </div>
 
@@ -892,16 +1014,10 @@ export default function NewListingPage() {
                         type="time"
                         value={form.checkInEndTime ?? ""}
                         onChange={(event) =>
-                          update(
-                            "checkInEndTime",
-                            event.target.value || undefined,
-                          )
+                          update("checkInEndTime", event.target.value)
                         }
                         className="mt-2 h-12 w-full rounded-xl border border-neutral-300 px-4 outline-none focus:border-neutral-950"
                       />
-                      <span className="mt-1 block text-xs text-neutral-500">
-                        Optional
-                      </span>
                     </label>
                     <label className="block">
                       <span className="text-sm font-semibold text-neutral-950">
@@ -919,27 +1035,18 @@ export default function NewListingPage() {
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => update("instantBook", !form.instantBook)}
-                  className={`flex w-full items-center justify-between rounded-2xl border p-5 text-left transition ${
-                    form.instantBook
-                      ? "border-neutral-950 bg-neutral-50"
-                      : "border-neutral-200 hover:border-neutral-950"
-                  }`}
-                >
+                <div className="flex w-full items-center justify-between rounded-2xl border border-neutral-950 bg-neutral-50 p-5 text-left">
                   <span>
                     <span className="block text-lg font-semibold text-neutral-950">
-                      Instant book
+                      Instant book (always on)
                     </span>
                     <span className="mt-1 block text-sm text-neutral-500">
-                      Let guests book without waiting for approval.
+                      All listings on this platform use Instant Book so guests
+                      confirm immediately upon payment.
                     </span>
                   </span>
-                  {form.instantBook ? (
-                    <Check className="size-5 text-neutral-950" />
-                  ) : null}
-                </button>
+                  <Check className="size-5 text-neutral-950" />
+                </div>
 
                 <div className="rounded-2xl border border-neutral-200 p-6">
                   <p className="text-base font-semibold text-neutral-950">
@@ -993,9 +1100,9 @@ export default function NewListingPage() {
                     Ready to publish?
                   </p>
                   <p className="mt-1 text-sm leading-6 text-neutral-500">
-                    Your listing starts as a backend listing with pricing and
-                    uploaded photos. Add rules and availability from the edit
-                    page.
+                    Your listing will be published with pricing, photos, and
+                    safe default house rules. You can customize rules and
+                    availability from the edit page.
                   </p>
                 </div>
               </div>
@@ -1012,7 +1119,7 @@ export default function NewListingPage() {
             <div className="overflow-hidden rounded-3xl border border-neutral-200 bg-white shadow-[0_18px_55px_rgba(15,23,42,0.12)]">
               <div className="relative aspect-[4/3] bg-neutral-100">
                 <Image
-                  src={photoUrls[0] || fallbackPreview}
+                  src={photoUrls[0]?.url || fallbackPreview}
                   alt="Listing preview"
                   fill
                   className="object-cover"
@@ -1035,7 +1142,7 @@ export default function NewListingPage() {
                     </p>
                   </div>
                   <p className="shrink-0 text-sm font-semibold text-neutral-950">
-                    {formatPrice(basePrice, "USD")}
+                    {formatPrice(basePrice, LISTING_CURRENCY)}
                   </p>
                 </div>
 
@@ -1084,10 +1191,9 @@ export default function NewListingPage() {
           {currentStep.key === "publish" ? (
             <button
               type="button"
-              onClick={(event) =>
-                void handleSubmit(event as unknown as FormEvent)
-              }
+              onClick={() => void publishListing()}
               disabled={saving || uploading}
+              aria-busy={saving}
               className="inline-flex h-12 items-center gap-2 rounded-full bg-rose-500 px-7 text-sm font-semibold text-white transition hover:bg-rose-600 disabled:opacity-60"
             >
               {saving ? <Loader2 className="size-4 animate-spin" /> : null}

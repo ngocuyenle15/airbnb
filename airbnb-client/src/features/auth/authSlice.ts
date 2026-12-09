@@ -1,6 +1,12 @@
 import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
+import { refreshAccessTokenOnce } from "@/api/client";
 import authAPI from "@/api/endpoints/auth";
-import { authStorage, type StoredAuthUser } from "@/lib/auth-storage";
+import {
+  authStorage,
+  purgeUserScopedStorage,
+  type StoredAuthUser,
+} from "@/lib/auth-storage";
+import { clearServerSession } from "@/lib/server-session";
 import { isJwtExpired, parseJwt } from "@/lib/jwt";
 import type { RootState } from "@/store";
 
@@ -11,10 +17,18 @@ interface User extends StoredAuthUser {
   name?: string;
 }
 
+/**
+ * S6: the access token lives only in memory, so after a reload the app is anonymous until
+ * /refresh answers. "restoring" lets guards show a skeleton instead of "please sign in" during
+ * that window; "ready" means the session state is known (signed in or anonymous).
+ */
+export type AuthStatus = "restoring" | "ready";
+
 interface AuthState {
   user: User | null;
   token: string | null;
   isAuthenticated: boolean;
+  status: AuthStatus;
   loading: boolean;
   error: string | null;
   registerSuccessMessage: string | null;
@@ -142,13 +156,30 @@ const normalizeAuthResponse = (payload: unknown) => {
 
 // Khai báo fetchMeThunk trước để loginThunk/refreshThunk có thể dùng chung một
 // đường hydrate profile sau khi lấy được token.
+export const STALE_PROFILE_RESPONSE = "stale-profile-response";
+
 export const fetchMeThunk = createAsyncThunk<
   unknown,
   string,
   { rejectValue: string }
 >("auth/fetchMe", async (token, { rejectWithValue }) => {
+  // S1: a /me response that arrives after logout (or after another user logged in) must not be
+  // written to Redux or localStorage. clearAuth() bumps the revision; the subject check covers a
+  // different user signing in on the same revision.
+  const revisionAtStart = authStorage.getRevision();
+  const subjectAtStart = decodeKeycloakUserIdFromToken(token);
   try {
     const response = await authAPI.getMe(token);
+    const currentSubject = decodeKeycloakUserIdFromToken(
+      authStorage.getAccessToken(),
+    );
+    if (
+      authStorage.getRevision() !== revisionAtStart ||
+      !currentSubject ||
+      currentSubject !== subjectAtStart
+    ) {
+      return rejectWithValue(STALE_PROFILE_RESPONSE);
+    }
     return response.data;
   } catch (error: unknown) {
     return rejectWithValue(
@@ -160,19 +191,16 @@ export const loginThunk = createAsyncThunk<
   unknown,
   LoginCredentials,
   { rejectValue: string }
->("auth/login", async (credentials, { rejectWithValue, dispatch }) => {
+>("auth/login", async (credentials, { rejectWithValue }) => {
   try {
     const response = await authAPI.login(credentials);
     const normalized = normalizeAuthResponse(response.data);
 
     // Login là thời điểm session frontend mới bắt đầu. Persist token trước khi
-    // gọi /me giúp provider/interceptor khác nhìn thấy token ngay lập tức.
+    // trả về giúp provider/interceptor nhìn thấy token ngay lập tức; AuthInitializer
+    // chịu trách nhiệm gọi fetchMeThunk khi token trong Redux thay đổi.
     if (normalized.token || normalized.user) {
       saveAuthToStorage(normalized);
-    }
-
-    if (normalized.token) {
-      dispatch(fetchMeThunk(normalized.token));
     }
 
     return response.data;
@@ -188,6 +216,12 @@ export const registerThunk = createAsyncThunk<
 >("auth/register", async (userData, { rejectWithValue }) => {
   try {
     const response = await authAPI.register(userData);
+    const normalized = normalizeAuthResponse(response.data);
+
+    if (normalized.token || normalized.user) {
+      saveAuthToStorage(normalized);
+    }
+
     return response.data;
   } catch (error: unknown) {
     return rejectWithValue(getErrorMessage(error, "Đăng ký thất bại"));
@@ -198,35 +232,44 @@ export const refreshThunk = createAsyncThunk<
   unknown,
   void,
   { rejectValue: string }
->("auth/refresh", async (_, { rejectWithValue, dispatch }) => {
+>("auth/refresh", async (_, { rejectWithValue }) => {
   try {
-    const response = await authAPI.refresh();
-    const normalized = normalizeAuthResponse(response.data);
-
+    // S5: same single-flight refresh as the 401 interceptor; never call /refresh directly.
     // refreshThunk thủ công dùng cho các flow rõ ràng bên ngoài interceptor
-    // (ví dụ sau khi đổi role). Interceptor xử lý recover request transparent;
-    // thunk này dùng khi app chủ động muốn refresh auth state trong Redux/storage.
-    if (normalized.token || normalized.user) {
-      saveAuthToStorage(normalized);
+    // (ví dụ sau khi đổi role). AuthInitializer sẽ gọi fetchMeThunk khi token mới được sync.
+    const token = await refreshAccessTokenOnce();
+    if (!token) {
+      return rejectWithValue("Refresh token thất bại");
     }
 
-    if (normalized.token) {
-      // Đây là lý do Network tab có thể thấy /refresh xong gọi /me khi dùng
-      // refreshThunk. Việc này hữu ích sau các flow có thể đổi profile/role,
-      // nhưng không bắt buộc cho cơ chế retry của interceptor.
-      dispatch(fetchMeThunk(normalized.token));
-    }
-
-    return response.data;
+    return { access_token: token };
   } catch (error: unknown) {
     return rejectWithValue(getErrorMessage(error, "Refresh token thất bại"));
   }
 });
 
+export const restoreSessionThunk = createAsyncThunk(
+  "auth/restoreSession",
+  async () => {
+    try {
+      // S5: shares the interceptor's single-flight refresh. Pages fire API calls on mount that
+      // 401 without a token and trigger the interceptor at the same moment; two parallel
+      // /refresh calls would race on the rotating refresh-token cookie.
+      // The token is stored by refreshAccessTokenOnce (auth-token-refreshed -> Redux hydrate);
+      // the provider then loads /me for the new token.
+      await refreshAccessTokenOnce();
+    } catch {
+      // Missing or expired refresh cookies simply mean this visitor is anonymous.
+    }
+  },
+);
+
 const initialState: AuthState = {
   user: null,
   token: null,
   isAuthenticated: false,
+  // Every page load starts by restoring the session from the refresh cookie (provider.tsx).
+  status: "restoring",
   loading: false,
   error: null,
   registerSuccessMessage: null,
@@ -244,7 +287,15 @@ const authSlice = createSlice({
       const user = authStorage.getUser<User>();
 
       if (isJwtExpired(token)) {
-        authStorage.clearAuth();
+        if (token) {
+          // A real expired token: end that session (bumps the auth revision).
+          authStorage.clearAuth();
+        } else {
+          // No token yet (page load, restore pending). Not a logout: bumping the revision here
+          // would cancel the in-flight session restore, e.g. when React StrictMode re-runs the
+          // mount effect. Only drop the cached profile.
+          authStorage.setUser(null);
+        }
         state.token = null;
         state.user = null;
         state.isAuthenticated = false;
@@ -254,6 +305,8 @@ const authSlice = createSlice({
       state.token = token;
       state.user = user;
       state.isAuthenticated = !!token;
+      // A valid in-memory token means the session is known; no restore is pending for it.
+      state.status = "ready";
 
       // `/me` của user-service hiện không trả `keycloakUserId`, nên fallback quan
       // trọng là lấy từ JWT `sub` (Keycloak subject) để khớp `senderId` trong chat.
@@ -276,6 +329,7 @@ const authSlice = createSlice({
       state.user = null;
       state.token = null;
       state.isAuthenticated = false;
+      state.status = "ready";
       state.loading = false;
       state.error = null;
       state.registerSuccessMessage = null;
@@ -284,6 +338,17 @@ const authSlice = createSlice({
 
   extraReducers: (builder) => {
     builder
+      // RESTORE SESSION (S6)
+      .addCase(restoreSessionThunk.pending, (state) => {
+        state.status = "restoring";
+      })
+      .addCase(restoreSessionThunk.fulfilled, (state) => {
+        state.status = "ready";
+      })
+      .addCase(restoreSessionThunk.rejected, (state) => {
+        state.status = "ready";
+      })
+
       // LOGIN
       .addCase(loginThunk.pending, (state) => {
         state.loading = true;
@@ -298,6 +363,7 @@ const authSlice = createSlice({
         // header/menu vẫn hiện logged out".
         state.loading = false;
         state.error = null;
+        state.status = "ready";
         state.user = normalized.user;
         state.token = normalized.token;
         state.isAuthenticated = !!normalized.token;
@@ -327,6 +393,7 @@ const authSlice = createSlice({
 
         state.loading = false;
         state.error = null;
+        state.status = "ready";
         state.registerSuccessMessage =
           normalized.message || "Đăng ký thành công";
 
@@ -429,6 +496,25 @@ const authSlice = createSlice({
 
 export const { hydrateAuthFromStorage, clearAuthMessages, logout } =
   authSlice.actions;
+
+export const logoutThunk = createAsyncThunk(
+  "auth/logout",
+  async (_, { dispatch }) => {
+    // Clear first so a refresh response already in flight cannot restore the session.
+    dispatch(authSlice.actions.logout());
+    // S3: an explicit logout also removes the user's private trip notes from this browser.
+    purgeUserScopedStorage({ includeTripNotes: true });
+    // Drop the server-side gating cookie so /admin and /host are no longer served.
+    await clearServerSession();
+    const { useWishlistStore } = await import("@/hooks/useWishlistStore");
+    useWishlistStore.getState().reset();
+    try {
+      await authAPI.logout();
+    } catch {
+      // The user remains logged out locally if Keycloak or the API is unavailable.
+    }
+  },
+);
 
 export const selectAuthState = (state: RootState) => state.auth;
 

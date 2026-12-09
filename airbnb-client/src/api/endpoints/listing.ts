@@ -1,6 +1,7 @@
 import type { AxiosRequestConfig, AxiosResponse } from "axios";
 import type { CancellationPolicyCode } from "@/lib/cancellation-policy";
 import apiClient from "../client";
+import { authStorage } from "@/lib/auth-storage";
 
 const prefix = process.env.NEXT_PUBLIC_PREFIX as string;
 type PublicRequestConfig = AxiosRequestConfig & {
@@ -85,6 +86,16 @@ export interface ListingPricingResponse {
   monthlyDiscount?: number;
 }
 
+export interface ListingPriceQuoteResponse {
+  basePrice: number;
+  discount?: number | null;
+  discountType?: string | null;
+  cleaningFee: number;
+  serviceFee: number;
+  totalPrice: number;
+  nightlyPrices?: Array<{ date: string; price: number }>;
+}
+
 export interface HouseRulesResponse {
   ruleId?: string;
   listingId?: string;
@@ -120,7 +131,6 @@ export interface AmenityResponse {
   amenityId: string;
   name: string;
   category: string;
-  iconUrl?: string;
 }
 
 export interface AvailabilityResponse {
@@ -160,7 +170,6 @@ export interface ListingResponse {
   amenities?: AmenityResponse[];
   pricing?: ListingPricingResponse;
   houseRules?: HouseRulesResponse;
-  accessInfo?: ListingAccessInfoResponse;
   createdAt?: string;
   updatedAt?: string;
   host?: ListingHostResponse;
@@ -252,7 +261,8 @@ export interface ListingPricingPayload {
   basePrice: number;
   currency: string;
   cleaningFee?: number;
-  serviceFeePercentage?: number;
+  // No serviceFeePercentage: the guest service fee is a platform setting the host cannot change
+  // (B3). The server ignores it if sent.
   weekendPrice?: number;
   weeklyDiscount?: number;
   monthlyDiscount?: number;
@@ -265,7 +275,7 @@ export interface ListingPhotoPayload {
 
 export interface HouseRulesPayload {
   checkInFrom: string;
-  checkInTo?: string;
+  checkInTo: string;
   checkOutTime: string;
   smokingAllowed?: boolean;
   petsAllowed?: boolean;
@@ -298,7 +308,7 @@ export interface AvailabilityPayload {
 const getCurrentToken = (token: string | null) => {
   if (typeof window === "undefined") return token;
 
-  return localStorage.getItem("access_token") ?? token;
+  return authStorage.getAccessToken() ?? token;
 };
 
 const withAuth = (token: string | null) => {
@@ -343,7 +353,72 @@ export const listingAPI = {
   getRoomById: (
     id: string,
   ): Promise<AxiosResponse<ApiResponse<ListingResponse>>> => {
-    return apiClient.get(`${prefix}/listings/${id}`, publicRequest);
+    return apiClient.get(
+      `${prefix}/listings/${encodeURIComponent(id)}`,
+      publicRequest,
+    );
+  },
+
+  /** Authenticated variant for the host/admin editor so DRAFT/INACTIVE/SUSPENDED listings load. */
+  getHostListingById: (
+    token: string,
+    id: string,
+  ): Promise<AxiosResponse<ApiResponse<ListingResponse>>> => {
+    return apiClient.get(
+      `${prefix}/listings/${encodeURIComponent(id)}`,
+      withAuth(token),
+    );
+  },
+
+  getListingsByIds: async (
+    listingIds: string[],
+  ): Promise<AxiosResponse<ApiResponse<ListingResponse[]>>> => {
+    const uniqueIds = Array.from(
+      new Set(listingIds.map((id) => id?.trim()).filter(Boolean) as string[]),
+    );
+    if (uniqueIds.length <= 100) {
+      return apiClient.post(
+        `${prefix}/listings/batch`,
+        { listingIds: uniqueIds },
+        publicRequest,
+      );
+    }
+    const chunks: string[][] = [];
+    for (let i = 0; i < uniqueIds.length; i += 100) {
+      chunks.push(uniqueIds.slice(i, i + 100));
+    }
+    const settled = await Promise.allSettled(
+      chunks.map((chunk) =>
+        apiClient.post<ApiResponse<ListingResponse[]>>(
+          `${prefix}/listings/batch`,
+          { listingIds: chunk },
+          publicRequest,
+        ),
+      ),
+    );
+    const merged: ListingResponse[] = [];
+    let firstSuccess: AxiosResponse<ApiResponse<ListingResponse[]>> | null =
+      null;
+    for (const result of settled) {
+      if (result.status === "fulfilled") {
+        if (!firstSuccess) firstSuccess = result.value;
+        const rows = unwrapApiData(result.value.data);
+        if (Array.isArray(rows)) merged.push(...rows);
+      }
+    }
+    if (!firstSuccess) {
+      const firstRejection = settled.find((r) => r.status === "rejected");
+      throw firstRejection?.status === "rejected"
+        ? firstRejection.reason
+        : new Error("Failed to load listings batch");
+    }
+    return {
+      ...firstSuccess,
+      data: {
+        ...firstSuccess.data,
+        data: merged,
+      },
+    };
   },
 
   getAllListings: (): Promise<
@@ -357,7 +432,6 @@ export const listingAPI = {
   },
 
   searchListings: (params: {
-    city?: string;
     state?: string;
     country?: string;
     maxGuests?: number;
@@ -383,6 +457,20 @@ export const listingAPI = {
     });
   },
 
+  getPriceQuote: (
+    listingId: string,
+    checkIn: string,
+    checkOut: string,
+  ): Promise<AxiosResponse<ListingPriceQuoteResponse>> => {
+    return apiClient.get(
+      `${prefix}/listings/${encodeURIComponent(listingId)}/price-quote`,
+      {
+        params: { checkIn, checkOut },
+        ...publicRequest,
+      },
+    );
+  },
+
   getListingDetail: (
     id: string,
     params: {
@@ -394,10 +482,13 @@ export const listingAPI = {
       pets?: number;
     },
   ): Promise<AxiosResponse<any>> => {
-    return apiClient.get(`${prefix}/listings/${id}/detail`, {
-      params,
-      ...publicRequest,
-    });
+    return apiClient.get(
+      `${prefix}/listings/${encodeURIComponent(id)}/detail`,
+      {
+        params,
+        ...publicRequest,
+      },
+    );
   },
 
   getListingsByHost: (
@@ -413,9 +504,12 @@ export const listingAPI = {
       PageResponse<ListingItemResponse> | ApiResponse<ListingResponse[]>
     >
   > => {
-    return apiClient.get(`${prefix}/listings/host/${hostId}/paginated`, {
-      params,
-    });
+    return apiClient.get(
+      `${prefix}/listings/host/${encodeURIComponent(hostId)}/paginated`,
+      {
+        params,
+      },
+    );
   },
 
   createListing: (
@@ -431,7 +525,7 @@ export const listingAPI = {
     payload: Partial<ListingMutationPayload>,
   ): Promise<AxiosResponse<ApiResponse<ListingResponse>>> => {
     return apiClient.put(
-      `${prefix}/listings/${listingId}`,
+      `${prefix}/listings/${encodeURIComponent(listingId)}`,
       payload,
       withAuth(token),
     );
@@ -441,7 +535,10 @@ export const listingAPI = {
     token: string | null,
     listingId: string,
   ): Promise<AxiosResponse<ApiResponse<null>>> => {
-    return apiClient.delete(`${prefix}/listings/${listingId}`, withAuth(token));
+    return apiClient.delete(
+      `${prefix}/listings/${encodeURIComponent(listingId)}`,
+      withAuth(token),
+    );
   },
 
   activateListing: (
@@ -449,7 +546,7 @@ export const listingAPI = {
     listingId: string,
   ): Promise<AxiosResponse<ApiResponse<null>>> => {
     return apiClient.patch(
-      `${prefix}/listings/${listingId}/activate`,
+      `${prefix}/listings/${encodeURIComponent(listingId)}/activate`,
       {},
       withAuth(token),
     );
@@ -460,7 +557,7 @@ export const listingAPI = {
     listingId: string,
   ): Promise<AxiosResponse<ApiResponse<null>>> => {
     return apiClient.patch(
-      `${prefix}/listings/${listingId}/deactivate`,
+      `${prefix}/listings/${encodeURIComponent(listingId)}/deactivate`,
       {},
       withAuth(token),
     );
@@ -472,7 +569,7 @@ export const listingAPI = {
     payload: ListingPricingPayload,
   ): Promise<AxiosResponse<ApiResponse<ListingPricingResponse>>> => {
     return apiClient.post(
-      `${prefix}/listings/${listingId}/pricing`,
+      `${prefix}/listings/${encodeURIComponent(listingId)}/pricing`,
       payload,
       withAuth(token),
     );
@@ -484,7 +581,7 @@ export const listingAPI = {
     payload: ListingPhotoPayload,
   ): Promise<AxiosResponse<ApiResponse<ListingPhotoResponse>>> => {
     return apiClient.post(
-      `${prefix}/listings/${listingId}/photos`,
+      `${prefix}/listings/${encodeURIComponent(listingId)}/photos`,
       payload,
       withAuth(token),
     );
@@ -496,7 +593,7 @@ export const listingAPI = {
     photoId: string,
   ): Promise<AxiosResponse<ApiResponse<null>>> => {
     return apiClient.delete(
-      `${prefix}/listings/${listingId}/photos/${photoId}`,
+      `${prefix}/listings/${encodeURIComponent(listingId)}/photos/${encodeURIComponent(photoId)}`,
       withAuth(token),
     );
   },
@@ -505,9 +602,9 @@ export const listingAPI = {
     token: string | null,
     listingId: string,
     photoId: string,
-  ): Promise<AxiosResponse<ApiResponse<ListingPhotoResponse>>> => {
+  ): Promise<AxiosResponse<ApiResponse<null>>> => {
     return apiClient.patch(
-      `${prefix}/listings/${listingId}/photos/${photoId}/set-cover`,
+      `${prefix}/listings/${encodeURIComponent(listingId)}/photos/${encodeURIComponent(photoId)}/set-cover`,
       {},
       withAuth(token),
     );
@@ -519,8 +616,23 @@ export const listingAPI = {
     payload: HouseRulesPayload,
   ): Promise<AxiosResponse<ApiResponse<HouseRulesResponse>>> => {
     return apiClient.post(
-      `${prefix}/listings/${listingId}/house-rules`,
+      `${prefix}/listings/${encodeURIComponent(listingId)}/house-rules`,
       payload,
+      withAuth(token),
+    );
+  },
+
+  /**
+   * Host-only access info (wifi, entry code, check-in guide). The public listing endpoint never
+   * returns it, so the editor must load it from here before allowing a save (B2). Answers 404 when
+   * the listing has no access info yet.
+   */
+  getAccessInfo: (
+    token: string | null,
+    listingId: string,
+  ): Promise<AxiosResponse<ApiResponse<ListingAccessInfoResponse>>> => {
+    return apiClient.get(
+      `${prefix}/listings/${encodeURIComponent(listingId)}/access-info`,
       withAuth(token),
     );
   },
@@ -531,7 +643,7 @@ export const listingAPI = {
     payload: ListingAccessInfoPayload,
   ): Promise<AxiosResponse<ApiResponse<ListingAccessInfoResponse>>> => {
     return apiClient.post(
-      `${prefix}/listings/${listingId}/access-info`,
+      `${prefix}/listings/${encodeURIComponent(listingId)}/access-info`,
       payload,
       withAuth(token),
     );
@@ -543,7 +655,7 @@ export const listingAPI = {
     amenityIds: string[],
   ): Promise<AxiosResponse<ApiResponse<null>>> => {
     return apiClient.put(
-      `${prefix}/listings/${listingId}/amenities`,
+      `${prefix}/listings/${encodeURIComponent(listingId)}/amenities`,
       amenityIds,
       withAuth(token),
     );
@@ -555,7 +667,7 @@ export const listingAPI = {
     amenityNames: string[],
   ): Promise<AxiosResponse<ApiResponse<null>>> => {
     return apiClient.put(
-      `${prefix}/listings/${listingId}/amenities/names`,
+      `${prefix}/listings/${encodeURIComponent(listingId)}/amenities/names`,
       amenityNames,
       withAuth(token),
     );
@@ -567,7 +679,7 @@ export const listingAPI = {
     payload: AvailabilityPayload,
   ): Promise<AxiosResponse<ApiResponse<AvailabilityResponse>>> => {
     return apiClient.post(
-      `${prefix}/listings/${listingId}/availability`,
+      `${prefix}/listings/${encodeURIComponent(listingId)}/availability`,
       payload,
       withAuth(token),
     );
@@ -580,10 +692,13 @@ export const listingAPI = {
       endDate: string;
     },
   ): Promise<AxiosResponse<ApiResponse<boolean>>> => {
-    return apiClient.get(`${prefix}/listings/${listingId}/availability/check`, {
-      params,
-      ...publicRequest,
-    });
+    return apiClient.get(
+      `${prefix}/listings/${encodeURIComponent(listingId)}/availability/check`,
+      {
+        params,
+        ...publicRequest,
+      },
+    );
   },
 
   getAvailability: (
@@ -592,11 +707,20 @@ export const listingAPI = {
       startDate: string;
       endDate: string;
     },
+    token?: string | null,
   ): Promise<AxiosResponse<ApiResponse<AvailabilityResponse[]>>> => {
-    return apiClient.get(`${prefix}/listings/${listingId}/availability`, {
-      params,
-      ...publicRequest,
-    });
+    return apiClient.get(
+      `${prefix}/listings/${encodeURIComponent(listingId)}/availability`,
+      token
+        ? {
+            params,
+            ...withAuth(token),
+          }
+        : {
+            params,
+            ...publicRequest,
+          },
+    );
   },
 };
 

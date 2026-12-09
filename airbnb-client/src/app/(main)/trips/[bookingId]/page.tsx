@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useSelector } from "react-redux";
 import {
@@ -42,6 +42,23 @@ import { ReviewCard } from "@/components/trips/ReviewCard";
 import { TripDetailSkeleton } from "@/components/trips/SkeletonLoader";
 import { TripTimeline } from "@/components/trips/TripTimeline";
 import { usePaymentCountdown } from "@/components/trips/usePaymentCountdown";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { useResumePayment } from "@/hooks/useResumePayment";
+import { useSingleFlight } from "@/hooks/useSingleFlight";
+import {
+  isFlakyImageHost,
+  resolveListingImageUrl,
+} from "@/lib/safe-image-url";
+import { parseBackendInstant, serverNow } from "@/lib/server-clock";
 import { formatDate, getNights } from "@/lib/utils";
 import type { RootState } from "@/store";
 import { extractApiErrorMessage } from "@/types/api.type";
@@ -88,26 +105,27 @@ function formatTime(value?: string | null, fallback = "Time not provided") {
   return value.slice(0, 5);
 }
 
-function parseDateTime(value?: string | null) {
+function parseDateTimeMs(value?: string | null) {
   if (!value) return null;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date;
+  const ms = parseBackendInstant(value);
+  return Number.isFinite(ms) ? ms : null;
 }
 
-function dateAtTime(date: string, time?: string | null) {
+function dateAtTimeMs(date: string, time?: string | null) {
   const normalizedTime = time?.slice(0, 8) || "00:00:00";
-  const parsed = new Date(`${date}T${normalizedTime}`);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
+  const ms = parseBackendInstant(`${date}T${normalizedTime}`);
+  return Number.isFinite(ms) ? ms : null;
 }
 
-function scheduledCheckOutAt(booking: BookingDetailResponse) {
+function scheduledCheckOutAtMs(booking: BookingDetailResponse) {
   return (
-    parseDateTime(booking.scheduledCheckOutAt) ??
-    dateAtTime(
+    parseDateTimeMs(booking.scheduledCheckOutAt) ??
+    dateAtTimeMs(
       booking.checkOutDate,
-      booking.listing?.checkOutTime ?? booking.listing?.houseRules?.checkOutTime,
+      booking.listing?.checkOutTime ??
+        booking.listing?.houseRules?.checkOutTime,
     ) ??
-    dateAtTime(booking.checkOutDate)
+    dateAtTimeMs(booking.checkOutDate)
   );
 }
 
@@ -141,16 +159,16 @@ function getAddress(booking: BookingDetailResponse) {
 }
 
 function mapPaymentStatus(booking: BookingDetailResponse) {
-  const stripeStatus = booking.payment?.stripePaymentStatus;
-  if (stripeStatus === "PAID") return "paid";
-  if (stripeStatus === "PAYMENT_FAILED" || stripeStatus === "REFUND_FAILED") {
+  const paymentStatus = booking.payment?.paymentStatus;
+  if (paymentStatus === "PAID") return "paid";
+  if (paymentStatus === "PAYMENT_FAILED" || paymentStatus === "REFUND_FAILED") {
     return "failed";
   }
-  if (stripeStatus === "PAYMENT_CANCELLED") return "cancelled";
+  if (paymentStatus === "PAYMENT_CANCELLED") return "cancelled";
   if (
-    stripeStatus === "REFUND_PENDING" ||
-    stripeStatus === "PARTIALLY_REFUNDED" ||
-    stripeStatus === "REFUNDED"
+    paymentStatus === "REFUND_PENDING" ||
+    paymentStatus === "PARTIALLY_REFUNDED" ||
+    paymentStatus === "REFUNDED"
   ) {
     return "refunded";
   }
@@ -210,8 +228,14 @@ function RuleItem({ label, value }: { label: string; value: string }) {
 
 export default function BookingDetailPage() {
   const params = useParams<{ bookingId: string }>();
-  const router = useRouter();
   const token = useSelector((state: RootState) => state.auth.token);
+  const authStatus = useSelector((state: RootState) => state.auth.status);
+  // B1: resume this booking's own payment; going through /checkout would create a new booking.
+  const {
+    resume: handlePayNow,
+    pending: payNowPending,
+    error: payNowError,
+  } = useResumePayment(params.bookingId);
 
   const [booking, setBooking] = useState<BookingDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -225,9 +249,11 @@ export default function BookingDetailPage() {
     useState<GuestCancellationQuoteResponse | null>(null);
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [quoteError, setQuoteError] = useState<string | null>(null);
-  const [cancelSubmitting, setCancelSubmitting] = useState(false);
+  const { run: runCancel, pending: cancelSubmitting } = useSingleFlight();
+  const [abandonConfirmOpen, setAbandonConfirmOpen] = useState(false);
 
   useEffect(() => {
+    if (authStatus !== "ready") return;
     let cancelled = false;
 
     async function fetchDetail() {
@@ -264,7 +290,7 @@ export default function BookingDetailPage() {
     return () => {
       cancelled = true;
     };
-  }, [params.bookingId, token]);
+  }, [authStatus, params.bookingId, token]);
 
   const isPaymentPending = booking?.status === "PENDING_PAYMENT";
   const countdown = usePaymentCountdown(
@@ -274,13 +300,15 @@ export default function BookingDetailPage() {
   const effectiveStatus: BookingStatus = isPaymentExpired
     ? "EXPIRED"
     : (booking?.status ?? "PENDING_PAYMENT");
-  const resolvedScheduledCheckOutAt = booking ? scheduledCheckOutAt(booking) : null;
+  const resolvedScheduledCheckOutAtMs = booking
+    ? scheduledCheckOutAtMs(booking)
+    : null;
   const canReviewStay =
     !!booking &&
     isPaidStayStatus(effectiveStatus) &&
     booking.paidAt != null &&
-    resolvedScheduledCheckOutAt != null &&
-    Date.now() >= resolvedScheduledCheckOutAt.getTime();
+    resolvedScheduledCheckOutAtMs != null &&
+    serverNow() >= resolvedScheduledCheckOutAtMs;
 
   const address = useMemo(
     () => (booking ? getAddress(booking) : ""),
@@ -289,7 +317,7 @@ export default function BookingDetailPage() {
   const images = useMemo(() => {
     const urls =
       booking?.listing?.photos
-        ?.map((photo) => photo.photoUrl)
+        ?.map((photo) => resolveListingImageUrl(photo.photoUrl, fallbackImage))
         .filter((url): url is string => !!url) ?? [];
     return urls.length > 0 ? urls : [fallbackImage];
   }, [booking]);
@@ -305,7 +333,7 @@ export default function BookingDetailPage() {
   if (error || !booking) {
     return (
       <div className="min-h-screen bg-[#fafaf9]">
-        <main className="mx-auto max-w-3xl px-4 py-12">
+        <div className="mx-auto max-w-3xl px-4 py-12">
           <div className="rounded-2xl border border-slate-100 bg-white p-8 text-center shadow-sm">
             <h1 className="font-display text-2xl font-semibold text-slate-900">
               Booking not found
@@ -321,7 +349,7 @@ export default function BookingDetailPage() {
               Back to trips
             </Link>
           </div>
-        </main>
+        </div>
       </div>
     );
   }
@@ -333,9 +361,12 @@ export default function BookingDetailPage() {
     (booking.numAdults ?? 0) +
     (booking.numChildren ?? 0) +
     (booking.numInfants ?? 0);
+  const numPets = booking.numPets ?? 0;
   const showManage =
     !isPaymentExpired &&
-    (booking.status === "CONFIRMED" || booking.status === "PENDING_PAYMENT");
+    (booking.status === "CONFIRMED" ||
+      booking.status === "PENDING_PAYMENT" ||
+      booking.status === "CHECKED_IN");
   const directionsQuery = getDirectionsQuery(booking);
   const directionsUrl = `https://maps.google.com/?q=${encodeURIComponent(directionsQuery)}`;
   const checkInTime = formatTime(
@@ -347,8 +378,11 @@ export default function BookingDetailPage() {
     "Before host check-out time",
   );
   const amenities = listing?.amenities ?? [];
-  const rating = Number(booking.reviewSummary?.averageRating ?? 4.8).toFixed(2);
+  const rawRating = Number(booking.reviewSummary?.averageRating);
   const reviewCount = booking.reviewSummary?.reviewCount ?? 0;
+  const hasRating =
+    Number.isFinite(rawRating) && rawRating > 0 && reviewCount > 0;
+  const rating = hasRating ? rawRating.toFixed(2) : null;
   const paymentStatus = mapPaymentStatus(booking);
   const guestBreakdown = [
     { label: "Adults", value: booking.numAdults ?? 0 },
@@ -362,21 +396,6 @@ export default function BookingDetailPage() {
   const openGallery = (index: number) => {
     setGalleryIndex(index);
     setGalleryOpen(true);
-  };
-
-  const handlePayNow = () => {
-    const query = new URLSearchParams({
-      checkin: booking.checkInDate,
-      checkout: booking.checkOutDate,
-      numberOfAdults: String(booking.numAdults),
-      numberOfChildren: String(booking.numChildren),
-      numberOfInfants: String(booking.numInfants),
-      numberOfPets: String(booking.numPets),
-      guestCurrency: booking.currency,
-      bookingId: booking.bookingId,
-    });
-
-    router.push(`/checkout/${booking.listingId}?${query.toString()}`);
   };
 
   const loadCancellationQuote = async () => {
@@ -409,23 +428,25 @@ export default function BookingDetailPage() {
 
   const handleAbandonPendingHold = async () => {
     if (!booking) return;
+    const bookingId = booking.bookingId;
 
     try {
-      await cancelBooking(
-        token,
-        booking.bookingId,
-        "Guest abandoned unpaid hold",
-      );
-      setBooking((current) =>
-        current
-          ? {
-              ...current,
-              status: "EXPIRED",
-              statusDisplayName: "Expired",
-            }
-          : current,
-      );
-      setCancelRequestSent(true);
+      // One cancel at a time: a double click used to send a second request that failed and
+      // showed "Cancellation failed" although the hold was already released.
+      await runCancel(async () => {
+        await cancelBooking(token, bookingId, "Guest abandoned unpaid hold");
+        setBooking((current) =>
+          current
+            ? {
+                ...current,
+                status: "EXPIRED",
+                statusDisplayName: "Expired",
+              }
+            : current,
+        );
+        setCancelRequestSent(true);
+        setAbandonConfirmOpen(false);
+      });
     } catch (err) {
       console.error("Failed to expire pending booking", err);
       setQuoteError(
@@ -437,21 +458,24 @@ export default function BookingDetailPage() {
   const handleCancelReservation = async (reason: string, quoteId: string) => {
     if (!booking) return;
 
+    const bookingId = booking.bookingId;
+
     try {
-      setCancelSubmitting(true);
-      await confirmCancellationQuote(token, booking.bookingId, quoteId, reason);
-      setBooking((current) =>
-        current
-          ? {
-              ...current,
-              status: "CANCELLED_BY_GUEST",
-              statusDisplayName: "Cancelled by guest",
-            }
-          : current,
-      );
-      setCancelRequestSent(true);
-      setCancelOpen(false);
-      setCancellationQuote(null);
+      await runCancel(async () => {
+        await confirmCancellationQuote(token, bookingId, quoteId, reason);
+        setBooking((current) =>
+          current
+            ? {
+                ...current,
+                status: "CANCELLED_BY_GUEST",
+                statusDisplayName: "Cancelled by guest",
+              }
+            : current,
+        );
+        setCancelRequestSent(true);
+        setCancelOpen(false);
+        setCancellationQuote(null);
+      });
     } catch (err) {
       console.error("Failed to cancel booking", err);
       setQuoteError(
@@ -460,14 +484,12 @@ export default function BookingDetailPage() {
           "Cancellation failed. Request a new quote and try again.",
         ),
       );
-    } finally {
-      setCancelSubmitting(false);
     }
   };
 
   return (
     <div className="min-h-screen bg-[#fafaf9]">
-      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+      <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
         <div className="mb-6 animate-fade-in-up">
           <Link
             href="/trips"
@@ -488,14 +510,18 @@ export default function BookingDetailPage() {
               <div className="flex flex-wrap items-center gap-2 text-slate-500">
                 <MapPin className="h-4 w-4 text-rose-400" />
                 <span>{address || "Address not available"}</span>
-                <span className="text-slate-300">-</span>
-                <div className="flex items-center gap-1">
-                  <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
-                  <span>{rating}</span>
-                  <span className="text-slate-400">
-                    ({reviewCount} reviews)
-                  </span>
-                </div>
+                {rating ? (
+                  <>
+                    <span className="text-slate-300">-</span>
+                    <div className="flex items-center gap-1">
+                      <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                      <span>{rating}</span>
+                      <span className="text-slate-400">
+                        ({reviewCount} review{reviewCount === 1 ? "" : "s"})
+                      </span>
+                    </div>
+                  </>
+                ) : null}
               </div>
             </div>
 
@@ -524,9 +550,18 @@ export default function BookingDetailPage() {
                 isCritical={countdown.isCritical}
                 expiresAt={booking.expiresAt}
                 onPayNow={handlePayNow}
-                onCancel={handleAbandonPendingHold}
+                payNowPending={payNowPending}
+                onCancel={() => setAbandonConfirmOpen(true)}
               />
             )}
+            {payNowError ? (
+              <div
+                role="alert"
+                className="mt-3 rounded-xl border border-red-100 bg-red-50 p-3 text-sm font-medium text-red-700"
+              >
+                {payNowError}
+              </div>
+            ) : null}
             {quoteError && !cancelOpen ? (
               <div className="mt-3 rounded-xl border border-red-100 bg-red-50 p-3 text-sm font-medium text-red-700">
                 {quoteError}
@@ -545,36 +580,46 @@ export default function BookingDetailPage() {
               src={images[0]}
               alt={listing?.title ?? "Property photo"}
               fill
+              unoptimized={isFlakyImageHost(images[0])}
               className="object-cover transition-transform duration-300 group-hover:scale-105"
               sizes="50vw"
               priority
             />
             <div className="absolute inset-0 bg-black/0 transition-colors group-hover:bg-black/10" />
           </button>
-          {images.slice(1, 5).map((image, index) => (
-            <button
-              type="button"
-              key={image}
-              className="group relative cursor-pointer overflow-hidden"
-              onClick={() => openGallery(index + 1)}
-            >
-              <Image
-                src={image}
-                alt={`${listing?.title ?? "Property"} ${index + 2}`}
-                fill
-                className="object-cover transition-transform duration-300 group-hover:scale-105"
-                sizes="25vw"
-              />
-              <div className="absolute inset-0 bg-black/0 transition-colors group-hover:bg-black/10" />
-              {index === 3 && images.length > 5 ? (
-                <div className="absolute inset-0 flex items-center justify-center bg-black/40">
-                  <span className="flex items-center gap-1.5 font-semibold text-white">
-                    <Grid3X3 className="h-4 w-4" />+{images.length - 4} more
-                  </span>
-                </div>
-              ) : null}
-            </button>
-          ))}
+          {(() => {
+            const seen = new Map<string, number>();
+            return images.slice(1, 5).map((image, index) => {
+              const count = (seen.get(image) ?? 0) + 1;
+              seen.set(image, count);
+              const itemKey = count === 1 ? image : `${image}#${count}`;
+              return (
+                <button
+                  type="button"
+                  key={itemKey}
+                  className="group relative cursor-pointer overflow-hidden"
+                  onClick={() => openGallery(index + 1)}
+                >
+                  <Image
+                    src={image}
+                    alt={`${listing?.title ?? "Property"} ${index + 2}`}
+                    fill
+                    unoptimized={isFlakyImageHost(image)}
+                    className="object-cover transition-transform duration-300 group-hover:scale-105"
+                    sizes="25vw"
+                  />
+                  <div className="absolute inset-0 bg-black/0 transition-colors group-hover:bg-black/10" />
+                  {index === 3 && images.length > 5 ? (
+                    <div className="absolute inset-0 flex items-center justify-center bg-black/40">
+                      <span className="flex items-center gap-1.5 font-semibold text-white">
+                        <Grid3X3 className="h-4 w-4" />+{images.length - 4} more
+                      </span>
+                    </div>
+                  ) : null}
+                </button>
+              );
+            });
+          })()}
         </div>
 
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-3">
@@ -616,7 +661,10 @@ export default function BookingDetailPage() {
                     Guests
                   </div>
                   <p className="text-base font-semibold text-slate-900">
-                    {totalGuests} guests
+                    {totalGuests} {totalGuests === 1 ? "guest" : "guests"}
+                    {numPets > 0
+                      ? `, ${numPets} ${numPets === 1 ? "pet" : "pets"}`
+                      : ""}
                   </p>
                   <p className="text-sm text-slate-500">{nights} nights</p>
                 </div>
@@ -664,7 +712,8 @@ export default function BookingDetailPage() {
               </div>
             </div>
 
-            {effectiveStatus !== "EXPIRED" &&
+            {effectiveStatus !== "PENDING_PAYMENT" &&
+            effectiveStatus !== "EXPIRED" &&
             effectiveStatus !== "CANCELLED_BY_GUEST" &&
             effectiveStatus !== "CANCELLED_BY_HOST" &&
             effectiveStatus !== "CANCELLED_BY_ADMIN" ? (
@@ -745,6 +794,13 @@ export default function BookingDetailPage() {
                               <p className="mt-1 text-sm leading-relaxed text-slate-600">
                                 {step.description}
                               </p>
+                              {step.imageUrl ? (
+                                <img
+                                  src={step.imageUrl}
+                                  alt={step.title}
+                                  className="mt-2 max-h-48 w-full max-w-sm rounded-lg border border-slate-200 object-cover"
+                                />
+                              ) : null}
                             </div>
                           </div>
                         ))}
@@ -890,9 +946,7 @@ export default function BookingDetailPage() {
                   </p>
                 </div>
               </div>
-              {!isPaymentExpired &&
-              booking.status === "CONFIRMED" &&
-              booking.cancellationPolicy?.refundable ? (
+              {!isPaymentExpired && booking.status === "CONFIRMED" ? (
                 <button
                   type="button"
                   onClick={openCancellationModal}
@@ -941,7 +995,7 @@ export default function BookingDetailPage() {
             </div>
           </div>
         </div>
-      </main>
+      </div>
 
       <GalleryModal
         images={images}
@@ -963,6 +1017,38 @@ export default function BookingDetailPage() {
         onRetryQuote={loadCancellationQuote}
         onConfirm={handleCancelReservation}
       />
+
+      <AlertDialog
+        open={abandonConfirmOpen}
+        onOpenChange={(open) => {
+          if (!cancelSubmitting) setAbandonConfirmOpen(open);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Cancel this reservation?</AlertDialogTitle>
+            <AlertDialogDescription>
+              The dates held for you are released immediately and you
+              haven&apos;t been charged. This cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={cancelSubmitting}>
+              Keep reservation
+            </AlertDialogCancel>
+            <AlertDialogAction
+              disabled={cancelSubmitting}
+              onClick={(event) => {
+                // Keep the dialog open until the request finishes.
+                event.preventDefault();
+                void handleAbandonPendingHold();
+              }}
+            >
+              {cancelSubmitting ? "Cancelling..." : "Cancel reservation"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

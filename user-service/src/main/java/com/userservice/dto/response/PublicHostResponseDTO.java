@@ -9,6 +9,7 @@ public record PublicHostResponseDTO(
     String fullName,
     String avatarUrl,
     Boolean superHost,
+    Boolean identityVerified,
     Instant joinedAt) {
 }
 

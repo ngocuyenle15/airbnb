@@ -100,7 +100,26 @@ public class AdminUserController {
         .build());
   }
 
+  @GetMapping("/internal/admin-ids")
+  public ResponseEntity<ApiResponse<List<String>>> getActiveAdminIds(@AuthenticationPrincipal Jwt jwt) {
+    if (!hasAnyRealmRole(jwt, "ADMIN", "ROLE_ADMIN", "SERVICE_NOTIFICATION", "SERVICE_BOOKING", "SERVICE_PAYMENT")) {
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Service or admin role required");
+    }
+    return ResponseEntity.ok(ApiResponse.<List<String>>builder()
+        .success(true)
+        .message("Active admin IDs retrieved")
+        .data(userService.getActiveAdminKeycloakIds())
+        .build());
+  }
+
   private boolean hasRealmRole(Jwt jwt, String role) {
+    if ("ADMIN".equals(role)) {
+      return hasAnyRealmRole(jwt, "ADMIN", "ROLE_ADMIN");
+    }
+    return hasAnyRealmRole(jwt, role);
+  }
+
+  private boolean hasAnyRealmRole(Jwt jwt, String... acceptedRoles) {
     if (jwt == null) {
       return false;
     }
@@ -111,6 +130,14 @@ public class AdminUserController {
     }
 
     Object roles = access.get("roles");
-    return roles instanceof List<?> roleList && roleList.contains(role);
+    if (!(roles instanceof java.util.Collection<?> roleCollection)) {
+      return false;
+    }
+    for (String candidate : acceptedRoles) {
+      if (roleCollection.contains(candidate)) {
+        return true;
+      }
+    }
+    return false;
   }
 }

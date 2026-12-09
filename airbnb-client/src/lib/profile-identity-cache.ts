@@ -20,9 +20,13 @@ const readStorage = (key: string) => {
 
     return {
       fullName:
-        typeof parsed.fullName === "string" ? parsed.fullName.trim() : undefined,
+        typeof parsed.fullName === "string"
+          ? parsed.fullName.trim()
+          : undefined,
       avatarUrl:
-        typeof parsed.avatarUrl === "string" ? parsed.avatarUrl.trim() : undefined,
+        typeof parsed.avatarUrl === "string"
+          ? parsed.avatarUrl.trim()
+          : undefined,
     } satisfies ProfileIdentity;
   } catch {
     return null;

@@ -1,11 +1,15 @@
 package com.bookingservice.exception;
 
 import feign.FeignException;
+import jakarta.persistence.OptimisticLockException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -40,6 +44,14 @@ public class GlobalExceptionHandler {
                 message.isBlank() ? "Invalid request" : message, request);
     }
 
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ErrorResponse> handleUnreadableMessage(
+            HttpMessageNotReadableException exception,
+            HttpServletRequest request
+    ) {
+        return build(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "Malformed or invalid request body", request);
+    }
+
     @ExceptionHandler({
             ConstraintViolationException.class,
             MissingServletRequestParameterException.class,
@@ -66,11 +78,23 @@ public class GlobalExceptionHandler {
         return build(status, errorCode(status), safeMessage(exception, status.getReasonPhrase()), request);
     }
 
+    @ExceptionHandler({
+            ObjectOptimisticLockingFailureException.class,
+            OptimisticLockException.class,
+            DataIntegrityViolationException.class
+    })
+    public ResponseEntity<ErrorResponse> handleConflict(Exception exception, HttpServletRequest request) {
+        log.warn("Data conflict userId={} requestId={} path={} type={}",
+                currentUserId(), requestId(request), request.getRequestURI(), exception.getClass().getSimpleName());
+        return build(HttpStatus.CONFLICT, "CONFLICT",
+                "The booking was modified or conflicts with an existing record. Please refresh and try again.", request);
+    }
+
     @ExceptionHandler(FeignException.class)
     public ResponseEntity<ErrorResponse> handleFeign(FeignException exception, HttpServletRequest request) {
         log.error("Downstream service failure userId={} requestId={} path={} status={}",
                 currentUserId(), requestId(request), request.getRequestURI(), exception.status(), exception);
-        return build(HttpStatus.INTERNAL_SERVER_ERROR, "DOWNSTREAM_SERVICE_FAILURE",
+        return build(HttpStatus.SERVICE_UNAVAILABLE, "DOWNSTREAM_SERVICE_FAILURE",
                 "A dependent service is currently unavailable. Please try again later.", request);
     }
 

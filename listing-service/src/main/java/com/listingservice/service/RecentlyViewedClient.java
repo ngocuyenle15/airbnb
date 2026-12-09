@@ -23,27 +23,13 @@ public class RecentlyViewedClient {
     private final UserServiceFeignClient userServiceFeignClient;
 
     public List<UUID> getRecentlyViewedListingIds(String keycloakUserId, Integer limit) {
+        if (keycloakUserId == null || keycloakUserId.isBlank()) {
+            return List.of();
+        }
         int safeLimit = normalizeLimit(limit);
-        String effectiveKeycloakUserId = (keycloakUserId == null || keycloakUserId.isBlank())
-                ? ANONYMOUS_USER_ID
-                : keycloakUserId;
 
         try {
-            List<UUID> keycloakUserResults = fetchRecentlyViewed(effectiveKeycloakUserId, safeLimit);
-            if (!keycloakUserResults.isEmpty() || ANONYMOUS_USER_ID.equals(effectiveKeycloakUserId)) {
-                return keycloakUserResults;
-            }
-
-            String legacyUserId = resolveLegacyUserId(effectiveKeycloakUserId);
-            if (legacyUserId == null || legacyUserId.isBlank() || legacyUserId.equals(effectiveKeycloakUserId)) {
-                return keycloakUserResults;
-            }
-
-            List<UUID> legacyResults = fetchRecentlyViewed(legacyUserId, safeLimit);
-            if (!legacyResults.isEmpty()) {
-                log.info("Recently viewed fallback used legacy userId={} for keycloakUserId={}", legacyUserId, effectiveKeycloakUserId);
-            }
-            return legacyResults;
+            return fetchRecentlyViewed(keycloakUserId.trim(), safeLimit);
         } catch (Exception ex) {
             log.warn("Failed to fetch recently viewed listings for keycloakUserId={}", keycloakUserId, ex);
             return List.of();

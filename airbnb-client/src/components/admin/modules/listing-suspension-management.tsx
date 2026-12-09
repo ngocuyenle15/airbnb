@@ -23,9 +23,33 @@ import {
   getAdminErrorMessage,
   TextStatusPill,
 } from "@/components/admin/admin-ui";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { useSingleFlight } from "@/hooks/useSingleFlight";
+import {
+  datetimeLocalToBackend,
+  isFutureDatetimeLocal,
+  toDatetimeLocalValue,
+} from "@/lib/backend-local-datetime";
+
+function listingStatusTone(status?: string | null) {
+  const normalized = status?.toUpperCase();
+  if (normalized === "SUSPENDED") return "danger";
+  if (normalized === "ACTIVE") return "success";
+  if (normalized === "DRAFT") return "warning";
+  return "neutral";
+}
 
 export function ListingSuspensionManagementModule() {
   const { token } = useAdminToken();
@@ -42,12 +66,19 @@ export function ListingSuspensionManagementModule() {
   const [submitting, setSubmitting] = useState<"suspend" | "unsuspend" | null>(
     null,
   );
+  const { run: runAction, pending: actionPending } = useSingleFlight();
+  const [confirmAction, setConfirmAction] = useState<
+    "suspend" | "unsuspend" | null
+  >(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
     setError(null);
+    setListingId("");
+    setReason("");
+    setSuspendedUntil("");
 
     listAdminListingItems(token, { page, size: pageSize })
       .then((response) => {
@@ -98,7 +129,14 @@ export function ListingSuspensionManagementModule() {
     [items, listingId],
   );
 
-  const canSubmit = !!selectedListing && reason.trim();
+  const canSubmit = !!selectedListing && Boolean(reason.trim());
+  const suspendedUntilInvalid =
+    suspendedUntil !== "" && !isFutureDatetimeLocal(suspendedUntil);
+  const canSuspend =
+    canSubmit &&
+    selectedListing?.status !== "SUSPENDED" &&
+    !suspendedUntilInvalid;
+  const canUnsuspend = canSubmit && selectedListing?.status === "SUSPENDED";
 
   function formatListingPrice(item: AdminListingItemRecord) {
     const amount = item.basePrice;
@@ -118,15 +156,22 @@ export function ListingSuspensionManagementModule() {
   }
 
   async function submitSuspend() {
-    if (!canSubmit || !selectedListing) return;
+    if (!canSuspend || !selectedListing) return;
+    // Re-check at submit time: the dialog may have stayed open past the chosen time.
+    if (suspendedUntil && !isFutureDatetimeLocal(suspendedUntil)) {
+      setActionMessage("Suspended until must be in the future.");
+      return;
+    }
     setSubmitting("suspend");
     setActionMessage(null);
     try {
       await suspendAdminListing(token, selectedListing.id, {
         reason: reason.trim(),
-        suspendedUntil: suspendedUntil || undefined,
+        suspendedUntil: datetimeLocalToBackend(suspendedUntil) ?? undefined,
       });
       setActionMessage("Listing suspended.");
+      setReason("");
+      setSuspendedUntil("");
       setItems((current) =>
         current.map((item) =>
           item.id === selectedListing.id
@@ -142,19 +187,27 @@ export function ListingSuspensionManagementModule() {
   }
 
   async function submitUnsuspend() {
-    if (!canSubmit || !selectedListing) return;
+    if (!canUnsuspend || !selectedListing) return;
     setSubmitting("unsuspend");
     setActionMessage(null);
     try {
       await unsuspendAdminListing(token, selectedListing.id, reason.trim());
       setActionMessage("Listing unsuspended.");
-      setItems((current) =>
-        current.map((item) =>
-          item.id === selectedListing.id
-            ? { ...item, status: "ACTIVE" }
-            : item,
-        ),
-      );
+      setReason("");
+      setSuspendedUntil("");
+      try {
+        const refreshed = await listAdminListingItems(token, {
+          page,
+          size: pageSize,
+        });
+        const data = refreshed.data;
+        if (data) {
+          setPageData(data);
+          setItems(data.content ?? []);
+        }
+      } catch {
+        // Keep current list if refresh fails; status will sync on next load.
+      }
     } catch (err) {
       setActionMessage(getAdminErrorMessage(err, "Unsuspend listing failed."));
     } finally {
@@ -179,16 +232,16 @@ export function ListingSuspensionManagementModule() {
             icon={Home}
           />
           <AdminMetricCard
-            label="Active"
+            label="Active (this page)"
             value={metrics.active}
-            note="Bookable listings."
+            note="Bookable listings on current page."
             accent="success"
             icon={ListChecks}
           />
           <AdminMetricCard
-            label="Suspended"
+            label="Suspended (this page)"
             value={metrics.suspended}
-            note="Not bookable for new requests."
+            note="Not bookable on current page."
             accent="danger"
             icon={Ban}
           />
@@ -229,11 +282,7 @@ export function ListingSuspensionManagementModule() {
                             {item.city}, {item.country}
                           </p>
                         </div>
-                        <TextStatusPill
-                          tone={
-                            item.status === "SUSPENDED" ? "danger" : "success"
-                          }
-                        >
+                        <TextStatusPill tone={listingStatusTone(item.status)}>
                           {item.status}
                         </TextStatusPill>
                       </div>
@@ -313,11 +362,7 @@ export function ListingSuspensionManagementModule() {
                       </p>
                     </div>
                     <TextStatusPill
-                      tone={
-                        selectedListing.status === "SUSPENDED"
-                          ? "danger"
-                          : "success"
-                      }
+                      tone={listingStatusTone(selectedListing.status)}
                     >
                       {selectedListing.status}
                     </TextStatusPill>
@@ -354,9 +399,16 @@ export function ListingSuspensionManagementModule() {
                   value={suspendedUntil}
                   onChange={(event) => setSuspendedUntil(event.target.value)}
                   type="datetime-local"
+                  min={toDatetimeLocalValue(new Date())}
+                  aria-invalid={suspendedUntilInvalid || undefined}
                   className="h-14 rounded-[8px]"
                 />
               </FieldLabel>
+              {suspendedUntilInvalid ? (
+                <p className="text-sm text-[#c13515]">
+                  Suspended until must be in the future.
+                </p>
+              ) : null}
               <FieldLabel label="Reason">
                 <Textarea
                   value={reason}
@@ -367,15 +419,15 @@ export function ListingSuspensionManagementModule() {
               </FieldLabel>
               <div className="grid gap-3 sm:grid-cols-2">
                 <Button
-                  onClick={submitSuspend}
-                  disabled={!canSubmit || !!submitting}
+                  onClick={() => setConfirmAction("suspend")}
+                  disabled={!canSuspend || !!submitting || actionPending}
                   className="h-12 rounded-[8px] bg-[#ff385c] text-white hover:bg-[#e00b41]"
                 >
                   {submitting === "suspend" ? "Suspending..." : "Suspend"}
                 </Button>
                 <Button
-                  onClick={submitUnsuspend}
-                  disabled={!canSubmit || !!submitting}
+                  onClick={() => setConfirmAction("unsuspend")}
+                  disabled={!canUnsuspend || !!submitting || actionPending}
                   variant="outline"
                   className="h-12 rounded-[8px]"
                 >
@@ -391,6 +443,56 @@ export function ListingSuspensionManagementModule() {
           </AdminCard>
         </div>
       </div>
+      <AlertDialog
+        open={confirmAction !== null}
+        onOpenChange={(open) => {
+          if (!open && !actionPending) setConfirmAction(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {confirmAction === "suspend" ? "Suspend" : "Unsuspend"}{" "}
+              {selectedListing?.title || "this listing"}?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirmAction === "suspend"
+                ? `The listing will stop accepting new bookings ${
+                    suspendedUntil
+                      ? `until ${new Date(suspendedUntil).toLocaleString("vi-VN")} (your local time)`
+                      : "until an admin unsuspends it"
+                  }. Existing reservations keep their booking lifecycle.`
+                : "The listing will become bookable again."}{" "}
+              Reason: {reason.trim()}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={actionPending}>
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction
+              variant={confirmAction === "suspend" ? "destructive" : "default"}
+              disabled={actionPending}
+              onClick={(event) => {
+                event.preventDefault();
+                const action = confirmAction;
+                void runAction(async () => {
+                  if (action === "suspend") {
+                    await submitSuspend();
+                  } else {
+                    await submitUnsuspend();
+                  }
+                  setConfirmAction(null);
+                });
+              }}
+            >
+              {confirmAction === "suspend"
+                ? "Suspend listing"
+                : "Unsuspend listing"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }

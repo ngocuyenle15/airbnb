@@ -71,8 +71,8 @@ class ListingServiceRecommendationTest {
         UUID losAngelesId = UUID.randomUUID();
         UUID austinId = UUID.randomUUID();
 
-        when(recommendationClient.getRecommendedListingIds(userId, 10)).thenReturn(List.of(recommendedId));
-        when(recentlyViewedClient.getRecentlyViewedListingIds(userId, 10)).thenReturn(List.of(recentlyViewedId));
+        when(recommendationClient.getRecommendedListingIds(userId, 20)).thenReturn(List.of(recommendedId));
+        when(recentlyViewedClient.getRecentlyViewedListingIds(userId, 20)).thenReturn(List.of(recentlyViewedId));
         when(listingRepository.findByListingIdIn(List.of(recommendedId))).thenReturn(List.of(recommendedListing(recommendedId)));
         when(listingRepository.findByListingIdIn(List.of(recentlyViewedId))).thenReturn(List.of(recommendedListing(recentlyViewedId)));
         when(listingRepository.findTopActiveDestinations(eq(ListingStatus.ACTIVE.name()), any()))
@@ -117,8 +117,8 @@ class ListingServiceRecommendationTest {
         assertThat(sections.get(3).getSectionKey()).isEqualTo("browse-austin-united-states");
         assertThat(sections.get(3).getTitle()).contains("Austin");
         assertThat(sections.get(3).getViewAllHref()).isEqualTo("/search?q=Austin");
-        verify(recommendationClient).getRecommendedListingIds(userId, 10);
-        verify(recentlyViewedClient).getRecentlyViewedListingIds(userId, 10);
+        verify(recommendationClient).getRecommendedListingIds(userId, 20);
+        verify(recentlyViewedClient).getRecentlyViewedListingIds(userId, 20);
     }
 
     @Test
