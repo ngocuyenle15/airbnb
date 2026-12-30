@@ -29,6 +29,11 @@ public class Refund {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID refundId;
 
+    // DB default so ddl-auto=update can add the column to a populated table.
+    @Version
+    @Column(nullable = false, columnDefinition = "bigint default 0")
+    private Long version;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "original_transaction_id", nullable = false)
     private Transaction originalTransaction;
@@ -70,6 +75,25 @@ public class Refund {
     private LocalDateTime initiatedAt;
 
     private LocalDateTime completedAt;
+
+    /** Part of refundAmount taken from the platform fee (C1); null on old rows = 0. */
+    @Column(name = "platform_fee_refund_amount", precision = 19, scale = 2)
+    private BigDecimal platformFeeRefundAmount;
+
+    /**
+     * vnp_RequestId of the current attempt. On a PENDING refund it marks "queued by this service and
+     * never sent", i.e. safe to dispatch automatically; legacy PENDING rows have null.
+     */
+    @Column(name = "provider_request_id", length = 64)
+    private String providerRequestId;
+
+    /** When the current attempt was handed to VNPAY (start of PROCESSING). */
+    @Column(name = "dispatched_at")
+    private LocalDateTime dispatchedAt;
+
+    /** Set once when VNPAY shows no refund long after dispatch; the admin was alerted and may retry. */
+    @Column(name = "stuck_alerted_at")
+    private LocalDateTime stuckAlertedAt;
 
     @PrePersist
     protected void onCreate() {

@@ -12,14 +12,19 @@ import com.userservice.entity.UserRole;
 import com.userservice.exception.ResourceNotFoundException;
 import com.userservice.mapper.UserMapper;
 import com.userservice.repository.*;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.JWTParser;
+import feign.FeignException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -31,6 +36,7 @@ import org.springframework.web.multipart.MultipartFile;
 import tools.jackson.databind.ObjectMapper;
 
 import java.net.URI;
+import java.text.ParseException;
 import java.time.Instant;
 import java.util.*;
 
@@ -454,8 +460,11 @@ public class UserService {
             .build().toForm());
 
     log.info("Username {}", request.getUsername());
-    var creationResponse = identityClient.createUser(
-            "Bearer " + token.getAccessToken(),
+    String bearerToken = "Bearer " + token.getAccessToken();
+    String userId;
+    try {
+      userId = extractUserId(identityClient.createUser(
+            bearerToken,
             UserCreationParam.builder()
                     .username(request.getUsername())
                     .firstName(request.getFirstName())
@@ -468,30 +477,30 @@ public class UserService {
                             .temporary(false)
                             .value(request.getPassword())
                             .build()))
-                    .build());
-
-    String userId = extractUserId(creationResponse);
+                    .build()));
+    } catch (RuntimeException creationFailure) {
+      if (!mayHaveLeftIdentity(creationFailure)) {
+        throw creationFailure;
+      }
+      OrphanIdentity orphan = findOwnOrphanIdentity(bearerToken, request)
+          .orElseThrow(() -> creationFailure);
+      // Not created by this call as far as we know, so a DB failure here must not delete it.
+      User recovered = saveNewProfile(newProfile(request, orphan.userId(), orphan.role()));
+      log.info("Completed interrupted registration for user {}", orphan.userId());
+      sendWelcomeEmailBestEffort(recovered, request);
+      return toUserProfileResponse(recovered);
+    }
     log.info("UserId {}", userId);
-    String bearerToken = "Bearer " + token.getAccessToken();
 
     User savedProfile;
     try {
-      java.util.function.Supplier<User> persistProfile = () -> {
-        var profile = userMapper.toUser(request);
-        profile.setKeycloakUserId(userId);
-        profile.setAccountRole(UserRole.USER);
-        profile.setAccountEnabled(true);
-        if (request.getDateOfBirth() != null) {
-          profile.setDateOfBirth(request.getDateOfBirth());
-        }
-        return transactionTemplate != null
-            ? userRepository.saveAndFlush(profile)
-            : userRepository.save(profile);
-      };
-      savedProfile = transactionTemplate != null
-          ? transactionTemplate.execute(status -> persistProfile.get())
-          : persistProfile.get();
+      savedProfile = saveNewProfile(newProfile(request, userId, UserRole.USER));
     } catch (RuntimeException registrationFailure) {
+      Optional<User> completedElsewhere = findProfileQuietly(userId);
+      if (completedElsewhere.isPresent()) {
+        // A concurrent retry or /auth/me already stored this profile; deleting the identity would break it.
+        return toUserProfileResponse(completedElsewhere.get());
+      }
       try {
         identityClient.deleteUser(bearerToken, userId);
       } catch (RuntimeException compensationFailure) {
@@ -506,10 +515,133 @@ public class UserService {
     return toUserProfileResponse(savedProfile);
   }
 
+  private record OrphanIdentity(String userId, UserRole role) {
+  }
+
+  /** 409 (an earlier attempt may have created it), timeouts/5xx and a missing Location have an unknown outcome. */
+  private static boolean mayHaveLeftIdentity(RuntimeException failure) {
+    if (failure instanceof FeignException feignFailure) {
+      int status = feignFailure.status();
+      return status == 409 || status <= 0 || status >= 500;
+    }
+    return failure instanceof IllegalStateException;
+  }
+
+  /**
+   * Finds the Keycloak identity left behind by an interrupted registration. It is only returned when it has
+   * no local profile, matches username AND email, and the caller proves ownership with the password it was
+   * created with. An account that already has a profile is never touched nor password-checked here.
+   */
+  private Optional<OrphanIdentity> findOwnOrphanIdentity(String bearerToken, RegistrationRequest request) {
+    try {
+      List<KeycloakUserResponse> matches =
+          identityClient.findUsersByUsername(bearerToken, request.getUsername(), true);
+      KeycloakUserResponse identity = matches == null ? null : matches.stream()
+          .filter(user -> request.getUsername().equalsIgnoreCase(user.getUsername()))
+          .filter(user -> request.getEmail().equalsIgnoreCase(user.getEmail()))
+          .filter(user -> Boolean.TRUE.equals(user.getEnabled()))
+          .findFirst().orElse(null);
+      if (identity == null || identity.getId() == null
+          || userRepository.findByKeycloakUserId(identity.getId()).isPresent()) {
+        return Optional.empty();
+      }
+
+      LoginRequest credentials = new LoginRequest();
+      credentials.setUsername(request.getUsername());
+      credentials.setPassword(request.getPassword());
+      TokenExchangeResponse proof = login(credentials);
+      if (proof == null || proof.getAccessToken() == null) {
+        return Optional.empty();
+      }
+      // The grant also accepts e-mails as username, so check that it authenticated this very identity.
+      JWTClaimsSet claims = JWTParser.parse(proof.getAccessToken()).getJWTClaimsSet();
+      revokeQuietly(proof.getRefreshToken());
+      if (!identity.getId().equals(claims.getSubject())) {
+        return Optional.empty();
+      }
+      return Optional.of(new OrphanIdentity(identity.getId(), roleFromRealmAccess(claims.getClaim("realm_access"))));
+    } catch (RuntimeException | ParseException ex) {
+      log.warn("No interrupted registration could be recovered: {}", ex.getClass().getSimpleName());
+      return Optional.empty();
+    }
+  }
+
+  private void revokeQuietly(String refreshToken) {
+    try {
+      logout(refreshToken);
+    } catch (RuntimeException ex) {
+      log.debug("Could not end the ownership-check session: {}", ex.getClass().getSimpleName());
+    }
+  }
+
+  private static UserRole roleFromRealmAccess(Object realmAccess) {
+    Collection<?> roles = realmAccess instanceof Map<?, ?> access
+        && access.get("roles") instanceof Collection<?> values ? values : List.of();
+    if (roles.contains("ADMIN")) {
+      return UserRole.ADMIN;
+    }
+    return roles.contains("HOST") ? UserRole.HOST : UserRole.USER;
+  }
+
+  private User newProfile(RegistrationRequest request, String keycloakUserId, UserRole role) {
+    User profile = userMapper.toUser(request);
+    profile.setKeycloakUserId(keycloakUserId);
+    profile.setAccountRole(role);
+    profile.setAccountEnabled(true);
+    if (request.getDateOfBirth() != null) {
+      profile.setDateOfBirth(request.getDateOfBirth());
+    }
+    return profile;
+  }
+
+  private User saveNewProfile(User profile) {
+    return transactionTemplate != null
+        ? transactionTemplate.execute(status -> userRepository.saveAndFlush(profile))
+        : userRepository.save(profile);
+  }
+
+  private Optional<User> findProfileQuietly(String keycloakUserId) {
+    try {
+      return userRepository.findByKeycloakUserId(keycloakUserId);
+    } catch (RuntimeException ex) {
+      return Optional.empty();
+    }
+  }
+
+  /**
+   * Creates the minimal profile of an authenticated user whose registration never reached the database.
+   * The identity comes only from the verified token subject; names come from Keycloak.
+   */
+  public UserProfileResponseDTO provisionMissingProfile(Jwt jwt) {
+    String keycloakUserId = jwt.getSubject();
+    KeycloakUserResponse identity = identityClient.getUser(getClientBearerToken(), keycloakUserId);
+    if (identity == null || !keycloakUserId.equals(identity.getId())
+        || !Boolean.TRUE.equals(identity.getEnabled())
+        || (identity.getUsername() != null && identity.getUsername().startsWith("service-account-"))) {
+      throw new ResourceNotFoundException("User not found");
+    }
+
+    User profile = new User();
+    profile.setKeycloakUserId(keycloakUserId);
+    profile.setFirstName(identity.getFirstName() != null ? identity.getFirstName() : "");
+    profile.setLastName(identity.getLastName() != null ? identity.getLastName() : "");
+    profile.setAccountRole(roleFromRealmAccess(jwt.getClaim("realm_access")));
+    profile.setAccountEnabled(true);
+    try {
+      User saved = saveNewProfile(profile);
+      log.info("Created missing profile for user {}", keycloakUserId);
+      return toUserProfileResponse(saved);
+    } catch (DataIntegrityViolationException concurrentInsert) {
+      return toUserProfileResponse(userRepository.findByKeycloakUserId(keycloakUserId)
+          .orElseThrow(() -> concurrentInsert));
+    }
+  }
+
   private void sendWelcomeEmailBestEffort(User profile, RegistrationRequest request) {
     Runnable dispatch = () -> java.util.concurrent.CompletableFuture.runAsync(() -> {
       try {
         NotificationEvent event = NotificationEvent.builder()
+                .eventId("USER_REGISTERED:" + profile.getKeycloakUserId())
                 .eventType("USER_REGISTERED")
                 .channel("email")
                 .recipientId(profile.getKeycloakUserId())

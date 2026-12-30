@@ -38,6 +38,7 @@ import com.bookingservice.entity.HostCancellationQuote;
 import com.bookingservice.entity.HostPenalty;
 import com.bookingservice.entity.RefundOutbox;
 import com.bookingservice.exception.BusinessException;
+import com.bookingservice.exception.HoldExpiredException;
 import com.bookingservice.repository.BookingCancellationQuoteRepository;
 import com.bookingservice.repository.BookingComplaintRepository;
 import com.bookingservice.repository.BookingRepository;
@@ -96,6 +97,9 @@ public class BookingService {
     /** B10: one account must not be able to hold many listings calendars without paying. */
     static final int MAX_PENDING_BOOKINGS_PER_GUEST = 3;
     static final int ADMIN_TEXT_SEARCH_MAX_CANDIDATES = 1000;
+    /** listing-service and user-service reject batch lookups with more ids than this. */
+    static final int DOWNSTREAM_BATCH_LIMIT = 100;
+    private static final int MAX_IDEMPOTENCY_KEY_LENGTH = 255;
 
     private static final List<ComplaintStatus> OPEN_COMPLAINT_STATUSES = List.of(
             ComplaintStatus.WAITING_HOST_RESPONSE,
@@ -128,6 +132,9 @@ public class BookingService {
             String currency,
             String cancellationPolicyCode
     ) {
+    }
+
+    private record PendingHold(Booking booking, boolean replayed) {
     }
 
     private record RefundBreakdown(
@@ -251,8 +258,11 @@ public class BookingService {
                 log.info("Admin reservation text search limited to the {} most recent bookings; narrow the date range", ADMIN_TEXT_SEARCH_MAX_CANDIDATES);
             }
 
-            Map<UUID, ListingResponse> listingMap = fetchListingsForBookings(bearerToken, bookings);
-            Map<UUID, PublicUserResponse> userMap = fetchUsersForAdminReservations(bookings);
+            // A filter on names that could not be loaded would look like "no match": answer 503 instead.
+            Map<UUID, ListingResponse> listingMap = fetchListingsForBookings(
+                    bearerToken, bookings, hasText(search) || hasText(listing));
+            Map<UUID, PublicUserResponse> userMap = fetchUsersForAdminReservations(
+                    bookings, hasText(search) || hasText(guest) || hasText(host));
 
             List<AdminReservationSummaryResponse> filtered = bookings.stream()
                     .map(booking -> mapToAdminReservationSummary(
@@ -280,7 +290,7 @@ public class BookingService {
         ).getContent();
 
         Map<UUID, ListingResponse> listingMap = fetchListingsForBookings(bearerToken, pageBookings);
-        Map<UUID, PublicUserResponse> userMap = fetchUsersForAdminReservations(pageBookings);
+        Map<UUID, PublicUserResponse> userMap = fetchUsersForAdminReservations(pageBookings, false);
 
         return pageBookings.stream()
                 .map(booking -> mapToAdminReservationSummary(
@@ -391,33 +401,47 @@ public class BookingService {
                 .build();
     }
 
-    private Map<UUID, PublicUserResponse> fetchUsersForAdminReservations(List<Booking> bookings) {
+    private Map<UUID, PublicUserResponse> fetchUsersForAdminReservations(List<Booking> bookings, boolean required) {
         Set<UUID> userIds = bookings.stream()
                 .flatMap(booking -> java.util.stream.Stream.of(booking.getGuestId(), booking.getHostId()))
                 .filter(java.util.Objects::nonNull)
                 .collect(Collectors.toCollection(HashSet::new));
 
-        if (userIds.isEmpty()) {
-            return Map.of();
-        }
-
-        try {
-            List<PublicUserResponse> users = userClient.getPublicUsers(new BatchPublicUserProfileRequest(
-                    userIds.stream().map(UUID::toString).toList()));
-            if (users == null || users.isEmpty()) {
-                return Map.of();
+        Map<UUID, PublicUserResponse> userMap = new java.util.HashMap<>();
+        for (List<UUID> batch : downstreamBatches(userIds)) {
+            try {
+                userMap.putAll(fetchUserBatch(batch));
+            } catch (RuntimeException ex) {
+                log.warn("Failed to batch fetch admin reservation users. userCount={}", batch.size(), ex);
+                if (required) {
+                    throw BusinessException.downstream("Guest and host names are unavailable. Please try again later.", ex);
+                }
             }
+        }
+        return userMap;
+    }
 
-            return users.stream()
-                    .filter(user -> user.getKeycloakUserId() != null)
-                    .collect(Collectors.toMap(
-                            user -> UUID.fromString(user.getKeycloakUserId()),
-                            Function.identity(),
-                            (left, right) -> left));
-        } catch (RuntimeException ex) {
-            log.warn("Failed to batch fetch admin reservation users. userCount={}", userIds.size(), ex);
+    private Map<UUID, PublicUserResponse> fetchUserBatch(List<UUID> userIds) {
+        List<PublicUserResponse> users = userClient.getPublicUsers(new BatchPublicUserProfileRequest(
+                userIds.stream().map(UUID::toString).toList()));
+        if (users == null) {
             return Map.of();
         }
+        return users.stream()
+                .filter(user -> user.getKeycloakUserId() != null)
+                .collect(Collectors.toMap(
+                        user -> UUID.fromString(user.getKeycloakUserId()),
+                        Function.identity(),
+                        (left, right) -> left));
+    }
+
+    private static List<List<UUID>> downstreamBatches(Collection<UUID> ids) {
+        List<UUID> all = List.copyOf(ids);
+        List<List<UUID>> batches = new ArrayList<>();
+        for (int from = 0; from < all.size(); from += DOWNSTREAM_BATCH_LIMIT) {
+            batches.add(all.subList(from, Math.min(from + DOWNSTREAM_BATCH_LIMIT, all.size())));
+        }
+        return batches;
     }
 
     private ListingResponse fetchListingSafely(String bearerToken, UUID listingId) {
@@ -607,6 +631,13 @@ public class BookingService {
     }
 
     public CreateBookingResponse createBooking(CreateBookingRequest request) {
+        return createBooking(request, null);
+    }
+
+    /**
+     * @param idempotencyKey optional checkout key; repeating it returns the hold it already created
+     */
+    public CreateBookingResponse createBooking(CreateBookingRequest request, String idempotencyKey) {
         Jwt jwt = currentJwt();
         UUID guestId = UUID.fromString(jwt.getSubject());
 
@@ -617,6 +648,14 @@ public class BookingService {
         LocalDate today = todayBusiness();
         if (request.getCheckInDate().isBefore(today)) {
             throw BusinessException.badRequest("Check-in date must be today or later");
+        }
+        String bookingKey = normalizeIdempotencyKey(idempotencyKey);
+        if (bookingKey != null) {
+            // Before the pending limit and the availability checks: the guest's own hold would fail both.
+            Booking existing = bookingRepository.findByGuestIdAndIdempotencyKey(guestId, bookingKey).orElse(null);
+            if (existing != null) {
+                return toCreateBookingResponse(requireReplayable(existing, request), true);
+            }
         }
         long pendingForGuest = bookingRepository.countByGuestIdAndStatusAndExpiresAtAfter(
                 guestId, BookingStatus.PENDING_PAYMENT, nowBusiness());
@@ -635,8 +674,41 @@ public class BookingService {
         ListingPriceQuoteResponse quote = listingClient.getPriceQuote(
                 callerBearer, request.getRoomId(), request.getCheckInDate(), request.getCheckOutDate());
         PricingSnapshot pricing = buildPricingSnapshot(listing, quote, request, totalNights);
-        Booking saved = createPendingBookingInTransaction(request, guestId, listing, pricing, totalNights);
-        publishBookingEvent("BOOKING_REQUEST_CREATED", saved, true, false, false);
+        PendingHold hold = createPendingBookingInTransaction(
+                request, guestId, listing, pricing, totalNights, bookingKey);
+        if (!hold.replayed()) {
+            publishBookingEvent("BOOKING_REQUEST_CREATED", hold.booking(), true, false, false);
+        }
+        return toCreateBookingResponse(hold.booking(), hold.replayed());
+    }
+
+    private String normalizeIdempotencyKey(String idempotencyKey) {
+        if (!hasText(idempotencyKey)) {
+            return null;
+        }
+        String trimmed = idempotencyKey.trim();
+        if (trimmed.length() > MAX_IDEMPOTENCY_KEY_LENGTH) {
+            throw BusinessException.badRequest("Idempotency-Key is too long");
+        }
+        return trimmed;
+    }
+
+    private Booking requireReplayable(Booking existing, CreateBookingRequest request) {
+        boolean sameStay = existing.getListingId().equals(request.getRoomId())
+                && existing.getCheckInDate().equals(request.getCheckInDate())
+                && existing.getCheckOutDate().equals(request.getCheckOutDate());
+        if (!sameStay) {
+            throw BusinessException.conflict("Idempotency-Key was already used for a different booking");
+        }
+        if (existing.getStatus() != BookingStatus.PENDING_PAYMENT
+                || existing.getExpiresAt() == null
+                || !existing.getExpiresAt().isAfter(nowBusiness())) {
+            throw BusinessException.conflict("The booking created with this Idempotency-Key is no longer awaiting payment");
+        }
+        return existing;
+    }
+
+    private CreateBookingResponse toCreateBookingResponse(Booking saved, boolean replayed) {
         long platformFeeAmount = computePlatformFeeAmount(saved);
         long hostAmount = Math.max(0L, saved.getTotalPrice() - platformFeeAmount);
         return CreateBookingResponse.builder()
@@ -648,7 +720,9 @@ public class BookingService {
                 .hostAmount(hostAmount)
                 .currency(saved.getCurrency())
                 .expiresAt(saved.getExpiresAt())
-                .message("Booking created. Complete payment before it expires.")
+                .message(replayed
+                        ? "Existing booking returned for the same idempotency key."
+                        : "Booking created. Complete payment before it expires.")
                 .build();
     }
 
@@ -673,14 +747,23 @@ public class BookingService {
         }
     }
 
-    private Booking createPendingBookingInTransaction(
+    private PendingHold createPendingBookingInTransaction(
             CreateBookingRequest request,
             UUID guestId,
             ListingResponse listing,
             PricingSnapshot pricing,
-            int totalNights
+            int totalNights,
+            String idempotencyKey
     ) {
-        Booking saved = transactionTemplate.execute(status -> {
+        PendingHold saved = transactionTemplate.execute(status -> {
+            if (idempotencyKey != null) {
+                // Waits for a concurrent request with the same key, then sees the hold it created.
+                bookingRepository.acquireAdvisoryTransactionLock("booking-key:" + guestId + ":" + idempotencyKey);
+                Booking existing = bookingRepository.findByGuestIdAndIdempotencyKey(guestId, idempotencyKey).orElse(null);
+                if (existing != null) {
+                    return new PendingHold(requireReplayable(existing, request), true);
+                }
+            }
             // Keep advisory lock, conflict check, and insert in one short DB transaction.
             if (!Boolean.TRUE.equals(bookingRepository.tryAcquireListingBookingLock(request.getRoomId().toString()))) {
                 throw BusinessException.conflict("Another booking is being processed for this listing. Please try again.");
@@ -696,6 +779,7 @@ public class BookingService {
                     .listingId(request.getRoomId())
                     .hostId(UUID.fromString(listing.getHostId()))
                     .guestId(guestId)
+                    .idempotencyKey(idempotencyKey)
                     .checkInDate(request.getCheckInDate())
                     .checkOutDate(request.getCheckOutDate())
                     .scheduledCheckInAt(resolveScheduledCheckInAt(listing, request.getCheckInDate()))
@@ -717,7 +801,7 @@ public class BookingService {
                     .status(BookingStatus.PENDING_PAYMENT)
                     .build();
 
-            return bookingRepository.save(booking);
+            return new PendingHold(bookingRepository.save(booking), false);
         });
 
         if (saved == null) {
@@ -726,7 +810,7 @@ public class BookingService {
         return saved;
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = HoldExpiredException.class)
     public BookingResponse updateBookingStatus(UUID bookingId, UpdateBookingStatusRequest request) {
         Booking booking = bookingRepository.findByIdForUpdate(bookingId)
                 .orElseThrow(() -> BusinessException.notFound("Booking not found"));
@@ -750,8 +834,11 @@ public class BookingService {
 
         if (previousStatus == BookingStatus.PENDING_PAYMENT && request.getStatus() == BookingStatus.CONFIRMED) {
             if (booking.getExpiresAt() != null && !booking.getExpiresAt().isAfter(now)) {
-                persistExpiredHoldIndependently(booking);
-                throw BusinessException.conflict("Booking has expired before payment confirmation");
+                // Written in this transaction, which commits despite the exception (noRollbackFor). A
+                // second transaction would wait forever for the row lock this one holds.
+                booking.setStatus(BookingStatus.EXPIRED);
+                publishBookingEvent("BOOKING_EXPIRED", bookingRepository.save(booking), true, false, false);
+                throw new HoldExpiredException("Booking has expired before payment confirmation");
             }
             // Blocking advisory lock serializes payment confirmation with concurrent bookings on the same
             // listing instead of rejecting a valid VNPay callback with a spurious 409.
@@ -798,34 +885,6 @@ public class BookingService {
         return mapToResponse(saved);
     }
 
-    /**
-     * Persists an expired PENDING_PAYMENT hold in a separate REQUIRES_NEW transaction so that
-     * throwing BusinessException.conflict(...) does not roll back the EXPIRED transition.
-     */
-    private void persistExpiredHoldIndependently(Booking booking) {
-        if (transactionTemplate != null && transactionTemplate.getTransactionManager() != null
-                && booking.getBookingId() != null) {
-            TransactionTemplate requiresNew = new TransactionTemplate(transactionTemplate.getTransactionManager());
-            requiresNew.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
-            Booking expired = requiresNew.execute(status -> {
-                Booking fresh = bookingRepository.findByIdForUpdate(booking.getBookingId()).orElse(null);
-                if (fresh == null || fresh.getStatus() != BookingStatus.PENDING_PAYMENT) {
-                    return null;
-                }
-                fresh.setStatus(BookingStatus.EXPIRED);
-                return bookingRepository.save(fresh);
-            });
-            if (expired != null) {
-                booking.setStatus(BookingStatus.EXPIRED);
-                publishBookingEvent("BOOKING_EXPIRED", expired, true, false, false);
-            }
-            return;
-        }
-        booking.setStatus(BookingStatus.EXPIRED);
-        Booking expired = bookingRepository.save(booking);
-        publishBookingEvent("BOOKING_EXPIRED", expired, true, false, false);
-    }
-
     private void emitBookingActivityAfterCommit(Booking booking) {
         if (activityClient == null || serviceTokenProvider == null
                 || booking == null || booking.getGuestId() == null || booking.getListingId() == null) {
@@ -857,7 +916,7 @@ public class BookingService {
         }
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = HoldExpiredException.class)
     public BookingResponse updateBookingStatusForCurrentCaller(
             UUID bookingId,
             UpdateBookingStatusRequest request
@@ -1031,12 +1090,19 @@ public class BookingService {
 
         if (quote.getRefundAmount().compareTo(BigDecimal.ZERO) > 0) {
             // A1: recorded in this transaction, sent to payment-service after commit.
-            refundOutboxService.enqueue(bookingId, quote.getRefundAmount(), "GUEST_CANCELLATION",
+            refundOutboxService.enqueue(bookingId, quote.getRefundAmount(), platformFeeRefund(quote), "GUEST_CANCELLATION",
                     "Guest cancellation quote " + quote.getQuoteId(), "CANCELLATION_QUOTE", quote.getQuoteId());
             publishRefundCreated(saved, quote.getRefundAmount(), "CANCELLATION_QUOTE", quote.getQuoteId());
         }
 
         return mapToResponse(saved);
+    }
+
+    /** Platform fee part of a guest refund, in the whole units payment-service books the fee in. */
+    private BigDecimal platformFeeRefund(BookingCancellationQuote quote) {
+        return money(quote.getServiceFeeRefund()).add(money(quote.getTaxesRefund()))
+                .setScale(0, RoundingMode.HALF_UP)
+                .min(quote.getRefundAmount());
     }
 
     @Transactional
@@ -1124,7 +1190,8 @@ public class BookingService {
             publishBookingEvent("BOOKING_CANCELLED_BY_HOST", saved, true, true, false);
 
             // A1: recorded in this transaction, sent to payment-service after commit.
-            refundOutboxService.enqueue(bookingId, savedQuote.getGuestRefundAmount(), "HOST_CANCELLATION",
+            refundOutboxService.enqueue(bookingId, savedQuote.getGuestRefundAmount(),
+                    BigDecimal.valueOf(computePlatformFeeAmount(saved)), "HOST_CANCELLATION",
                     "Host cancellation quote " + savedQuote.getQuoteId()
                             + ", reason=" + savedQuote.getReasonCode()
                             + ", penaltyPoints=" + savedQuote.getPenaltyPoints(),
@@ -1736,9 +1803,9 @@ public class BookingService {
 
         Map<UUID, ListingResponse> listingMap = listingId != null
                 ? Map.of(listingId, ensureCanManageListing(bearerToken, listingId, currentUserId, admin))
-                : fetchListingsForBookings(bearerToken, scopeBookings);
+                : fetchListingsForBookings(bearerToken, scopeBookings, true);
 
-        Map<UUID, PublicUserResponse> guestMap = fetchGuestProfiles(scopeBookings);
+        Map<UUID, PublicUserResponse> guestMap = fetchGuestProfiles(scopeBookings, true);
         List<ReservationResponse> scopedReservations = scopeBookings.stream()
                 .map(booking -> mapToReservationResponse(
                         booking,
@@ -1838,30 +1905,37 @@ public class BookingService {
     }
 
     private Map<UUID, ListingResponse> fetchListingsForBookings(String bearerToken, List<Booking> bookings) {
+        return fetchListingsForBookings(bearerToken, bookings, false);
+    }
+
+    private Map<UUID, ListingResponse> fetchListingsForBookings(
+            String bearerToken,
+            List<Booking> bookings,
+            boolean required
+    ) {
         List<UUID> listingIds = bookings.stream()
                 .map(Booking::getListingId)
                 .filter(java.util.Objects::nonNull)
                 .distinct()
                 .toList();
 
-        if (listingIds.isEmpty()) {
-            return Map.of();
-        }
-
-        try {
-            List<ListingResponse> listings = listingClient
-                    .getListingsByIds(bearerToken, new ListingBatchRequest(listingIds))
-                    .getData();
-            if (listings == null || listings.isEmpty()) {
-                return Map.of();
+        Map<UUID, ListingResponse> listingMap = new java.util.HashMap<>();
+        for (List<UUID> batch : downstreamBatches(listingIds)) {
+            try {
+                List<ListingResponse> listings = listingClient
+                        .getListingsByIds(bearerToken, new ListingBatchRequest(batch))
+                        .getData();
+                if (listings != null) {
+                    listings.forEach(listing -> listingMap.putIfAbsent(listing.getListingId(), listing));
+                }
+            } catch (RuntimeException ex) {
+                log.warn("Failed to batch fetch reservation listings. listingCount={}", batch.size(), ex);
+                if (required) {
+                    throw BusinessException.downstream("Listing details are unavailable. Please try again later.", ex);
+                }
             }
-
-            return listings.stream()
-                    .collect(Collectors.toMap(ListingResponse::getListingId, Function.identity(), (left, right) -> left));
-        } catch (RuntimeException ex) {
-            log.warn("Failed to batch fetch reservation listings. listingCount={}", listingIds.size(), ex);
-            return Map.of();
         }
+        return listingMap;
     }
 
     private HostReservationsPageResponse emptyHostReservationsPage(int page, int size) {
@@ -1988,6 +2062,10 @@ public class BookingService {
     }
 
     private Map<UUID, PublicUserResponse> fetchGuestProfiles(List<Booking> bookings) {
+        return fetchGuestProfiles(bookings, false);
+    }
+
+    private Map<UUID, PublicUserResponse> fetchGuestProfiles(List<Booking> bookings, boolean required) {
         /*
          * Tách loading guest profile khỏi mapping để tránh gọi User Service lặp lại nhiều lần cho cùng
          * một guest trong cùng response. Đây không phải batch API thật, nhưng vẫn giảm N+1 rõ rệt so với
@@ -1997,29 +2075,19 @@ public class BookingService {
                 .map(Booking::getGuestId)
                 .collect(Collectors.toCollection(HashSet::new));
 
-        if (guestIds.isEmpty()) {
-            return Map.of();
-        }
-
-        try {
-            List<PublicUserResponse> guests = userClient.getPublicUsers(new BatchPublicUserProfileRequest(
-                    guestIds.stream().map(UUID::toString).toList()));
-            if (guests == null || guests.isEmpty()) {
-                return Map.of();
+        Map<UUID, PublicUserResponse> guestMap = new java.util.HashMap<>();
+        for (List<UUID> batch : downstreamBatches(guestIds)) {
+            try {
+                guestMap.putAll(fetchUserBatch(batch));
+            } catch (RuntimeException ex) {
+                log.warn("Failed to batch fetch guest profiles. guestCount={}", batch.size(), ex);
+                if (required) {
+                    throw BusinessException.downstream("Guest names are unavailable. Please try again later.", ex);
+                }
+                batch.forEach(guestId -> guestMap.put(guestId, fetchGuestProfile(guestId)));
             }
-
-            return guests.stream()
-                    .filter(guest -> guest.getKeycloakUserId() != null)
-                    .collect(Collectors.toMap(
-                            guest -> UUID.fromString(guest.getKeycloakUserId()),
-                            Function.identity(),
-                            (left, right) -> left));
-        } catch (RuntimeException ex) {
-            log.warn("Failed to batch fetch guest profiles. guestCount={}", guestIds.size(), ex);
-            Map<UUID, PublicUserResponse> guestMap = new java.util.HashMap<>();
-            guestIds.forEach(guestId -> guestMap.put(guestId, fetchGuestProfile(guestId)));
-            return guestMap;
         }
+        return guestMap;
     }
 
     private boolean reservationMatchesQuery(
@@ -2357,6 +2425,10 @@ public class BookingService {
         boolean hasOpenComplaint = booking.getBookingId() != null
                 && complaintRepository.existsByBookingIdAndStatusIn(
                         booking.getBookingId(), OPEN_COMPLAINT_STATUSES);
+        // Never-paid bookings have no refunds: skip the lookup.
+        boolean hasUnsentRefund = booking.getStatus() != BookingStatus.PENDING_PAYMENT
+                && booking.getStatus() != BookingStatus.EXPIRED
+                && refundOutboxService.hasUnsentRefund(booking.getBookingId());
 
         return BookingResponse.builder()
                 .id(booking.getBookingId())
@@ -2372,6 +2444,7 @@ public class BookingService {
                 .platformFeeAmount(platformFeeAmount)
                 .hostAmount(hostAmount)
                 .hasOpenComplaint(hasOpenComplaint)
+                .hasUnsentRefund(hasUnsentRefund)
                 .currency(booking.getCurrency())
                 .status(booking.getStatus())
                 .statusDisplayName(BookingResponse.getStatusDisplayName(booking.getStatus()))
@@ -2389,7 +2462,7 @@ public class BookingService {
                 .build();
     }
 
-    private long computePlatformFeeAmount(Booking booking) {
+    static long computePlatformFeeAmount(Booking booking) {
         BigDecimal serviceFee = booking.getServiceFee() != null ? booking.getServiceFee() : BigDecimal.ZERO;
         BigDecimal taxes = booking.getTaxes() != null ? booking.getTaxes() : BigDecimal.ZERO;
         long totalFee = serviceFee.add(taxes).setScale(0, RoundingMode.HALF_UP).longValue();
@@ -2604,7 +2677,7 @@ public class BookingService {
                 .taxes(snapshotAmount(booking.getTaxes()))
                 .currency(booking.getCurrency())
                 .providerTransactionReference(booking.getPaymentIntentId())
-                .paymentStatus(resolvePaymentStatus(booking))
+                .paymentStatus(resolvePaymentStatus(booking, fetchRefundOverview(booking)))
                 .build();
     }
 
@@ -2882,7 +2955,15 @@ public class BookingService {
         return approx.isBlank() ? "Exact address will be shared after payment is confirmed." : approx;
     }
 
+    /** Null unless the booking was paid and then cancelled. */
+    private RefundOutboxService.RefundOverview fetchRefundOverview(Booking booking) {
+        return isCancelledStatus(booking.getStatus()) && hasText(booking.getPaymentIntentId())
+                ? refundOutboxService.getRefundOverview(booking.getBookingId())
+                : null;
+    }
+
     private BookingDetailResponse.PaymentSummary buildPaymentSummary(Booking booking) {
+        RefundOutboxService.RefundOverview refund = fetchRefundOverview(booking);
         return BookingDetailResponse.PaymentSummary.builder()
                 .totalAmount(BigDecimal.valueOf(booking.getTotalPrice()))
                 .accommodationAmount(snapshotAmount(booking.getAccommodationSubtotal()))
@@ -2892,7 +2973,10 @@ public class BookingService {
                 .currency(booking.getCurrency())
                 .refundPolicy(resolveRefundPolicy(booking))
                 .providerTransactionReference(booking.getPaymentIntentId())
-                .paymentStatus(resolvePaymentStatus(booking))
+                .paymentStatus(resolvePaymentStatus(booking, refund))
+                .refundStatus(refund != null ? refund.status() : null)
+                .refundedAmount(refund != null ? refund.refundedAmount() : null)
+                .refundRequestedAmount(refund != null ? refund.requestedAmount() : null)
                 .build();
     }
 
@@ -3007,7 +3091,7 @@ public class BookingService {
                 : "Refund eligibility depends on the host cancellation policy and trip timing.";
     }
 
-    private String resolvePaymentStatus(Booking booking) {
+    private String resolvePaymentStatus(Booking booking, RefundOutboxService.RefundOverview refund) {
         if (booking.getPaymentIntentId() == null || booking.getPaymentIntentId().isBlank()) {
             return booking.getStatus() == BookingStatus.PENDING_PAYMENT ? "PAYMENT_PENDING" : null;
         }
@@ -3016,8 +3100,29 @@ public class BookingService {
             case CONFIRMED, CHECKED_IN, CHECKED_OUT, COMPLETED -> "PAID";
             case PENDING_PAYMENT -> "PAYMENT_PENDING";
             case EXPIRED -> "PAYMENT_CANCELLED";
-            case CANCELLED_BY_GUEST, CANCELLED_BY_HOST, CANCELLED_BY_ADMIN -> "REFUND_PENDING";
+            case CANCELLED_BY_GUEST, CANCELLED_BY_HOST, CANCELLED_BY_ADMIN -> resolveRefundPaymentStatus(booking, refund);
         };
+    }
+
+    private String resolveRefundPaymentStatus(Booking booking, RefundOutboxService.RefundOverview refund) {
+        if (refund == null) {
+            return "REFUND_PENDING";
+        }
+        return switch (refund.status()) {
+            case "NONE" -> "NOT_REFUNDED";
+            case "FAILED" -> "REFUND_FAILED";
+            case "COMPLETED" -> refund.refundedAmount().compareTo(BigDecimal.valueOf(booking.getTotalPrice())) >= 0
+                    ? "REFUNDED"
+                    : "PARTIALLY_REFUNDED";
+            default -> "REFUND_PENDING";
+        };
+    }
+
+    /** ISO-8601 text for event payloads, null-safe. */
+    static String isoText(LocalDateTime value) {
+        return value == null
+                ? null
+                : java.time.format.DateTimeFormatter.ISO_LOCAL_DATE_TIME.format(value.truncatedTo(ChronoUnit.SECONDS));
     }
 
     private String resolveTripLabel(Booking booking) {
@@ -3116,8 +3221,9 @@ public class BookingService {
         payload.put("listingName", listingName != null && !listingName.isBlank()
                 ? listingName
                 : "Listing " + listingId);
-        payload.put("suspendedAt", nowBusiness());
-        payload.put("suspendedUntil", suspendedUntil);
+        // ISO strings: the Kafka serializer writes a LocalDateTime as an array of numbers.
+        payload.put("suspendedAt", isoText(nowBusiness()));
+        payload.put("suspendedUntil", isoText(suspendedUntil));
         payload.put("content", content != null ? content : "");
 
         if (hostId != null) {

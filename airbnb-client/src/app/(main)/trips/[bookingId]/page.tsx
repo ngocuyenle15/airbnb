@@ -52,13 +52,16 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { useAuthSubject } from "@/hooks/useAuthSubject";
 import { useResumePayment } from "@/hooks/useResumePayment";
 import { useSingleFlight } from "@/hooks/useSingleFlight";
+import { authStorage } from "@/lib/auth-storage";
 import {
   isFlakyImageHost,
   resolveListingImageUrl,
 } from "@/lib/safe-image-url";
 import { parseBackendInstant, serverNow } from "@/lib/server-clock";
+import { applyCancellationQuote, mapPaymentStatus } from "@/lib/trip-payment";
 import { formatDate, getNights } from "@/lib/utils";
 import type { RootState } from "@/store";
 import { extractApiErrorMessage } from "@/types/api.type";
@@ -158,32 +161,6 @@ function getAddress(booking: BookingDetailResponse) {
     .join(", ");
 }
 
-function mapPaymentStatus(booking: BookingDetailResponse) {
-  const paymentStatus = booking.payment?.paymentStatus;
-  if (paymentStatus === "PAID") return "paid";
-  if (paymentStatus === "PAYMENT_FAILED" || paymentStatus === "REFUND_FAILED") {
-    return "failed";
-  }
-  if (paymentStatus === "PAYMENT_CANCELLED") return "cancelled";
-  if (
-    paymentStatus === "REFUND_PENDING" ||
-    paymentStatus === "PARTIALLY_REFUNDED" ||
-    paymentStatus === "REFUNDED"
-  ) {
-    return "refunded";
-  }
-  if (booking.status === "PENDING_PAYMENT") return "pending";
-  if (
-    booking.status === "CANCELLED_BY_GUEST" ||
-    booking.status === "CANCELLED_BY_HOST" ||
-    booking.status === "CANCELLED_BY_ADMIN" ||
-    booking.status === "EXPIRED"
-  ) {
-    return "cancelled";
-  }
-  return "paid";
-}
-
 function getDirectionsQuery(booking: BookingDetailResponse) {
   const lat = asNumber(booking.listing?.latitude);
   const lng = asNumber(booking.listing?.longitude);
@@ -230,6 +207,8 @@ export default function BookingDetailPage() {
   const params = useParams<{ bookingId: string }>();
   const token = useSelector((state: RootState) => state.auth.token);
   const authStatus = useSelector((state: RootState) => state.auth.status);
+  // Not the token: a silent token refresh must not reload the page and drop a review being typed.
+  const userSub = useAuthSubject();
   // B1: resume this booking's own payment; going through /checkout would create a new booking.
   const {
     resume: handlePayNow,
@@ -257,7 +236,7 @@ export default function BookingDetailPage() {
     let cancelled = false;
 
     async function fetchDetail() {
-      if (!token) {
+      if (!userSub) {
         setLoading(false);
         setError(true);
         return;
@@ -267,7 +246,10 @@ export default function BookingDetailPage() {
         setLoading(true);
         setError(false);
         setErrorMessage(null);
-        const response = await getBookingDetail(token, params.bookingId);
+        const response = await getBookingDetail(
+          authStorage.getAccessToken(),
+          params.bookingId,
+        );
         if (!cancelled) setBooking(response.data);
       } catch (err) {
         console.error("Failed to fetch booking detail", err);
@@ -290,7 +272,7 @@ export default function BookingDetailPage() {
     return () => {
       cancelled = true;
     };
-  }, [authStatus, params.bookingId, token]);
+  }, [authStatus, params.bookingId, userSub]);
 
   const isPaymentPending = booking?.status === "PENDING_PAYMENT";
   const countdown = usePaymentCountdown(
@@ -469,6 +451,10 @@ export default function BookingDetailPage() {
                 ...current,
                 status: "CANCELLED_BY_GUEST",
                 statusDisplayName: "Cancelled by guest",
+                payment: applyCancellationQuote(
+                  current.payment,
+                  cancellationQuote,
+                ),
               }
             : current,
         );

@@ -7,6 +7,7 @@ import com.listingservice.entity.ListingPhoto;
 import com.listingservice.entity.ListingPricing;
 import com.listingservice.exception.AppException;
 import com.listingservice.exception.ErrorCode;
+import com.listingservice.repository.BlockedHostRepository;
 import com.listingservice.repository.ListingRepository;
 import com.listingservice.service.AvailabilityClient;
 import org.junit.jupiter.api.Test;
@@ -42,6 +43,8 @@ class ListingServiceStatusTransitionTest {
 
     @Mock
     private ListingRepository listingRepository;
+    @Mock
+    private BlockedHostRepository blockedHostRepository;
     @Mock
     private AvailabilityClient availabilityClient;
     @InjectMocks
@@ -100,6 +103,16 @@ class ListingServiceStatusTransitionTest {
         Listing listing = completeListing(ListingStatus.ACTIVE);
         when(availabilityClient.hasActiveBookings(listing.getListingId())).thenReturn(false);
         listingService.deactivateListing(listing.getListingId());
+        assertThat(listing.getStatus()).isEqualTo(ListingStatus.INACTIVE);
+    }
+
+    @Test
+    void listingOfABlockedHostCannotBeActivated() {
+        Listing listing = completeListing(ListingStatus.INACTIVE);
+        when(blockedHostRepository.existsById("host-1")).thenReturn(true);
+
+        assertThatThrownBy(() -> listingService.activateListing(listing.getListingId()))
+                .extracting("errorCode").isEqualTo(ErrorCode.LISTING_HOST_BLOCKED);
         assertThat(listing.getStatus()).isEqualTo(ListingStatus.INACTIVE);
     }
 }

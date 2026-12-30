@@ -4,11 +4,16 @@ import com.event.dto.NotificationEvent;
 import com.notificationservice.model.NotificationDocument;
 import com.notificationservice.repository.NotificationRepository;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.util.Optional;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -114,5 +119,31 @@ class NotificationServiceTest {
                 .build());
         assertThat(penalty.getTitle()).isEqualTo("Host cancellation penalty applied");
         assertThat(penalty.getMeta()).containsEntry("href", "/host/reservations");
+    }
+
+    @ParameterizedTest
+    @MethodSource("suspendedUntilForms")
+    void showsSuspensionEndAsReadableDateForStringAndArrayForms(Object suspendedUntil, String isoValue) {
+        NotificationRepository repository = mock(NotificationRepository.class);
+        NotificationService service = new NotificationService(repository, mock(MongoTemplate.class));
+        when(repository.save(any(NotificationDocument.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        NotificationDocument saved = service.saveEvent(NotificationEvent.builder()
+                .eventType("LISTING_SUSPENDED")
+                .recipientId("host-1")
+                .recipientRole("HOST")
+                .payload(Map.of("listingName", "Villa", "suspendedUntil", suspendedUntil))
+                .build());
+
+        assertThat(saved.getMessage()).isEqualTo("Admin suspended \"Villa\" until 30/12/2026 10:15.");
+        assertThat(saved.getMeta()).containsEntry("suspendedUntil", isoValue);
+    }
+
+    static Stream<Arguments> suspendedUntilForms() {
+        return Stream.of(
+                Arguments.of("2026-12-30T10:15", "2026-12-30T10:15"),
+                Arguments.of("2026-12-30T10:15:07.123456", "2026-12-30T10:15:07.123456"),
+                Arguments.of(List.of(2026, 12, 30, 10, 15), "2026-12-30T10:15"),
+                Arguments.of(List.of(2026, 12, 30, 10, 15, 7, 123_456_000), "2026-12-30T10:15:07.123456"));
     }
 }

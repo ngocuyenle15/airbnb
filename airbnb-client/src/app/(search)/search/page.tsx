@@ -1,6 +1,7 @@
 import Link from "next/link";
 import {
   type ListingResponse,
+  type ListingSearchFilterPayload,
   type RoomType,
   listingAPI,
   unwrapApiData,
@@ -9,11 +10,13 @@ import SearchListingCard from "@/components/search/SearchListingCard";
 import SearchMap from "@/components/search/SearchMap";
 import { formatPrice } from "@/contants";
 import { todayInBookingTimeZone } from "@/lib/checkout-intent";
+import { isCityDestination, isListingInPlace } from "@/lib/search-destination";
 
 interface SearchPageProps {
   searchParams: Promise<{
     q?: string;
     city?: string;
+    state?: string;
     country?: string;
     guests?: string;
     minPrice?: string;
@@ -23,6 +26,7 @@ interface SearchPageProps {
     beds?: string;
     bathrooms?: string;
     amenities?: string;
+    pets?: string;
     petsAllowed?: string;
     freeCancellation?: string;
     latitude?: string;
@@ -116,8 +120,17 @@ function parseFiniteNumber(value?: string): number | undefined {
 
 export default async function SearchPage({ searchParams }: SearchPageProps) {
   const query = await searchParams;
-  const rawDestination = query.city ?? query.q ?? "";
+  const rawDestination = query.city ?? query.state ?? query.q ?? "";
   const destination = normalizeDestination(rawDestination);
+  const state = query.state?.trim() || undefined;
+  const city =
+    query.city || (!state && isCityDestination(destination))
+      ? destination || undefined
+      : undefined;
+  const petsAllowed =
+    query.petsAllowed === "true" || (parseFiniteNumber(query.pets) ?? 0) > 0
+      ? true
+      : undefined;
   const country = query.country;
   const rawGuests = parseFiniteNumber(query.guests);
   const maxGuests =
@@ -184,9 +197,10 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
   let errorMessage = "";
 
   try {
-    const response = await listingAPI.searchListingsWithFilters({
-      city: query.city ? destination || undefined : undefined,
-      keyword: query.city ? undefined : destination || undefined,
+    const filters: ListingSearchFilterPayload & { petsAllowed?: boolean } = {
+      city,
+      state,
+      keyword: city || state ? undefined : destination || undefined,
       country,
       guests: maxGuests,
       minPrice,
@@ -202,12 +216,34 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
       radiusKm: hasNearbySearch ? Math.max(0.1, radius) : undefined,
       checkIn,
       checkOut,
+      petsAllowed,
       limit: SEARCH_FETCH_LIMIT,
-    });
+    };
+    // `city` is an exact match on a value hosts type freely ("TP. Hồ Chí Minh", "Ho Chi Minh
+    // City"), so also look the name up as a keyword and keep only the listings located there.
+    const [response, variants] = await Promise.all([
+      listingAPI.searchListingsWithFilters(filters),
+      city
+        ? listingAPI
+            .searchListingsWithFilters({
+              ...filters,
+              city: undefined,
+              keyword: city,
+            })
+            .catch(() => null)
+        : null,
+    ]);
     const raw = unwrapApiData(response.data);
     let loaded = Array.isArray(raw) ? raw : [];
-    if (query.petsAllowed === "true") {
-      loaded = loaded.filter((item) => item.houseRules?.petsAllowed === true);
+    if (city && variants) {
+      const rawVariants = unwrapApiData(variants.data);
+      const knownIds = new Set(loaded.map((item) => item.listingId));
+      loaded = loaded.concat(
+        (Array.isArray(rawVariants) ? rawVariants : []).filter(
+          (item) =>
+            !knownIds.has(item.listingId) && isListingInPlace(item, city),
+        ),
+      );
     }
     if (query.freeCancellation === "true") {
       loaded = loaded.filter((item) => {

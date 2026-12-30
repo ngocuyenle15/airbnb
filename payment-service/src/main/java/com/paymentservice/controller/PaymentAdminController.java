@@ -6,6 +6,7 @@ import com.paymentservice.dto.request.MarkPayoutSettledRequest;
 import com.paymentservice.dto.request.ResolvePayoutAdjustmentRequest;
 import com.paymentservice.dto.response.AdminPaymentOverviewResponse;
 import com.paymentservice.dto.response.AdminRefundRecordResponse;
+import com.paymentservice.dto.response.AdminTransactionPageResponse;
 import com.paymentservice.dto.response.AdminTransactionRecordResponse;
 import com.paymentservice.dto.response.AdminHostPayableResponse;
 import com.paymentservice.dto.response.RefundResponse;
@@ -90,6 +91,22 @@ public class PaymentAdminController {
                 .success(true)
                 .message("Get admin transactions success")
                 .data(paymentAdminService.getTransactions())
+                .build());
+    }
+
+    @GetMapping("/transactions/page")
+    public ResponseEntity<ApiResponse<AdminTransactionPageResponse>> transactionsPage(
+            @RequestParam(defaultValue = "PAYMENT") String type,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String search,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @AuthenticationPrincipal Jwt jwt) {
+        CallerIdentity.requireAdmin(jwt);
+        return ResponseEntity.ok(ApiResponse.<AdminTransactionPageResponse>builder()
+                .success(true)
+                .message("Get admin transactions success")
+                .data(paymentAdminService.getTransactionsPage(type, status, search, page, size))
                 .build());
     }
 

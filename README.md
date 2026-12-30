@@ -59,6 +59,48 @@ Backend đọc `.env` ở thư mục gốc (mẫu: `.env.example`, mọi secret 
 
 Chặn route phía server hoạt động thế nào: sau khi đăng nhập, client gửi access token tới `/api/session`; server Next.js verify chữ ký qua JWKS của Keycloak rồi đặt cookie HttpOnly chỉ chứa `sub`, roles và hạn dùng. `airbnb-client/src/proxy.ts` đọc cookie này để chặn `/admin`, `/host`, đồng thời gắn CSP có nonce cho mọi trang (vì vậy mọi trang đều render động).
 
+## Migration CSDL (chạy tay)
+
+Hibernate (`ddl-auto=update`) tạo bảng và thêm cột, nhưng **không** chạy các file trong `<service>/src/main/resources/db/migration`: không xoá cột cũ, không tạo ràng buộc chống trùng lịch `bookings_no_date_overlap`, không tạo partial unique index. Các file này chạy bằng script dưới đây (cần `bash` và `psql`; trên Windows dùng Git Bash):
+
+```bash
+bash infrastructure/db/migrate.sh booking --env-file .env                                  # chỉ liệt kê file chưa chạy, không sửa gì
+bash infrastructure/db/migrate.sh booking --env-file .env --mark-applied <file.sql> ...    # ghi nhận file đã chạy tay (không chạy lại)
+bash infrastructure/db/migrate.sh booking --env-file .env --apply                          # chạy các file còn lại, dừng ở lỗi đầu tiên
+```
+
+- Service: `user`, `listing`, `wishlist`, `rating`, `booking`, `payment`. Script dùng `<SERVICE>_DB_URL/USERNAME/PASSWORD`; bỏ `--env-file` thì lấy từ biến môi trường.
+- Lịch sử nằm trong bảng `schema_migrations_<service>` (tách theo service vì listing và rating có thể dùng chung database). Mỗi file chạy trong một transaction cùng với dòng lịch sử của nó: lỗi thì file đó rollback toàn bộ, sửa xong chạy lại `--apply`.
+- `--apply` không hỏi lại. Đọc dòng `Service ..., database ...` của lệnh liệt kê để chắc chắn đúng database.
+
+**Lần đầu trên database đang có dữ liệu:**
+
+1. Sao lưu (Neon: tạo branch) và dừng service tương ứng.
+2. Chạy lệnh liệt kê. Lúc này mọi file đều hiện "pending", kể cả file đã từng chạy tay, vì chưa có lịch sử.
+3. File nào đã chạy tay thì `--mark-applied`, nhất là các file ở bảng dưới. Kiểm tra nhanh bằng `psql`:
+   ```sql
+   SELECT conname FROM pg_constraint WHERE conname = 'bookings_no_date_overlap';                                      -- có dòng: booking V20261204_10 đã chạy
+   SELECT 1 FROM information_schema.columns WHERE table_name = 'wishlist_categories' AND column_name = 'is_default';  -- có dòng: wishlist V20261204_01 CHƯA chạy
+   SELECT 1 FROM information_schema.columns WHERE table_name = 'payments' AND column_name = 'client_secret';          -- không có dòng: đánh dấu hai file payment ở bảng dưới
+   ```
+4. `--apply`, rồi khởi động lại service.
+
+**Database mới:** khởi động service một lần để Hibernate tạo bảng, dừng lại, `--mark-applied` hai file payment ở bảng dưới, rồi `--apply`.
+
+**File không an toàn khi chạy lại hoặc chạy sai chỗ.** Các file không có trong bảng chạy lại được mà không đổi kết quả.
+
+| File | Vấn đề |
+|---|---|
+| payment `V20260524_01_payment_marketplace` | Cần cột `payments.stripe_payment_intent_id`. Báo lỗi trên database mới hoặc sau `V20261204_05`; chạy tay ngoài transaction còn thêm lại các cột Stripe đã xoá. |
+| payment `V20260601_04_vnpay_schema_cleanup` | Cần cột `client_secret`, `stripe_payment_intent_id`. Báo lỗi trong cùng các trường hợp trên. |
+| booking `V20260531_02_booking_pricing_snapshot` | Chạy lại sau `V20261204_08` sẽ thêm lại cột `host_payout_eligible` đã xoá. |
+| listing `V20261204_05_rating_text_pricing_precision_and_cover_index` | Mỗi lần chạy đặt phí dịch vụ của **mọi** listing về 15%. listing-service chỉ đồng bộ lại về `GUEST_SERVICE_FEE_PERCENTAGE` khi khởi động, nên phải dừng service trước và khởi động lại ngay sau đó. |
+| listing `V20261204_03`, `V20261204_05` | Sửa bảng `ratings`, nên báo lỗi nếu rating-service dùng database riêng và `listing_db` không có bảng này. |
+
+**File có thể dừng vì dữ liệu cũ** (sửa dữ liệu rồi chạy lại): booking `V20260531_06` (một booking có nhiều khiếu nại chưa đóng), booking `V20261204_09` (dòng con trỏ tới booking không tồn tại), booking `V20261204_10` (lịch đã trùng), listing `V20261204_04` (trùng ngày trong lịch), listing `V20261204_05` (nhiều ảnh bìa), rating `V20260703_02` (nhiều đánh giá cho một booking), user `V20261204_03` (nhiều tài khoản nhận tiền mặc định), payment `V20261204_07` (nhiều refund cũ cùng mang UUID toàn số 0 do `V20260531_03` điền).
+
+**File xoá dữ liệu, không hoàn tác được:** booking `V20261204_07`, `_08`; listing `V20261204_03`; payment `V20261204_05`, `_06`; user `V20261204_01`, `_02`; wishlist `V20261204_01`.
+
 ## Kiểm tra trước khi tạo PR
 
 ```bash
@@ -107,3 +149,4 @@ Role `SERVICE_*` chỉ gán cho service account, người dùng không thể có
    psql "$LISTING_DB_URL" -v rate=25500 -v apply=true -f scripts/sql/migrate-usd-to-vnd.sql   # áp dụng
    ```
    Hoàn tác: `scripts/sql/rollback-usd-to-vnd.sql`. Chi tiết ở đầu file script.
+7. **Chạy các file migration còn thiếu** bằng `infrastructure/db/migrate.sh`, xem mục [Migration CSDL](#migration-csdl-chạy-tay). Quan trọng nhất: wishlist `V20261204_01` (cột `is_default` cũ còn lại làm tạo bộ sưu tập lỗi 500) và booking `V20261204_10` (ràng buộc chống trùng lịch).

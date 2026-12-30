@@ -25,6 +25,8 @@ public class AdminRefundRecordResponse {
     private String paymentStatus;
     private String providerRefundId;
     private String failureReason;
+    /** PROCESSING but not found at VNPAY after the threshold: retry or mark-completed is allowed. */
+    private boolean manualActionRequired;
     private String refundDetails;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;

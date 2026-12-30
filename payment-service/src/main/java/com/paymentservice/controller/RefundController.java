@@ -1,6 +1,7 @@
 package com.paymentservice.controller;
 
 import com.paymentservice.dto.request.BookingRefundRequest;
+import com.paymentservice.dto.response.BookingRefundSummaryResponse;
 import com.paymentservice.dto.response.RefundResponse;
 import com.paymentservice.security.CallerIdentity;
 import com.paymentservice.service.RefundService;
@@ -35,6 +36,20 @@ public class RefundController {
         CallerIdentity.requireRealmRole(jwt, CallerIdentity.SERVICE_BOOKING);
         RefundResponse response = refundService.processBookingRefund(bookingId, request);
         return new ResponseEntity<>(response, HttpStatus.CREATED);
+    }
+
+    /**
+     * C4: refund state of one booking, for booking-service and admins.
+     * GET /payments/refunds/booking/{bookingId}/summary
+     */
+    @GetMapping("/booking/{bookingId}/summary")
+    public ResponseEntity<BookingRefundSummaryResponse> getBookingRefundSummary(
+            @PathVariable UUID bookingId,
+            @AuthenticationPrincipal Jwt jwt) {
+        if (!CallerIdentity.isAdmin(jwt)) {
+            CallerIdentity.requireRealmRole(jwt, CallerIdentity.SERVICE_BOOKING);
+        }
+        return ResponseEntity.ok(refundService.getBookingRefundSummary(bookingId));
     }
 
     /**

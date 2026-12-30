@@ -53,6 +53,9 @@ public interface IListingService {
     void suspendListing(UUID listingId, ListingSuspensionRequest request);
     void unsuspendListing(UUID listingId, ListingUnsuspensionRequest request);
 
+    /** Hides every public listing of a blocked host, or restores exactly those on unblock. Idempotent. */
+    void setHostBlocked(String hostId, boolean blocked);
+
     /** Lifts every suspension whose suspendedUntil is <= now; returns how many were lifted. */
     int liftExpiredSuspensions(java.time.LocalDateTime now);
     default List<HomeSectionResponse> getHomeSections(Integer limitPerSection) {

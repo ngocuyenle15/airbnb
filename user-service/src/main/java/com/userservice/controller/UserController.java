@@ -6,6 +6,7 @@ import com.userservice.dto.identity.TokenExchangeResponse;
 import com.userservice.dto.request.RegistrationRequest;
 import com.userservice.dto.request.UserUpdateRequestDTO;
 import com.userservice.dto.response.UserProfileResponseDTO;
+import com.userservice.exception.ResourceNotFoundException;
 import com.userservice.service.PublicProfileService;
 import com.userservice.service.UserService;
 import lombok.RequiredArgsConstructor;
@@ -104,7 +105,13 @@ public class UserController {
     @GetMapping("/me")
     public ResponseEntity<ApiResponse<UserProfileResponseDTO>> getMe(
             @AuthenticationPrincipal Jwt jwt) {
-        var response = userService.getMe(jwt.getSubject());
+        UserProfileResponseDTO response;
+        try {
+            response = userService.getMe(jwt.getSubject());
+        } catch (ResourceNotFoundException missingProfile) {
+            // Identity exists in Keycloak but registration never saved its profile: heal it here.
+            response = userService.provisionMissingProfile(jwt);
+        }
         return ResponseEntity.ok(ApiResponse.<UserProfileResponseDTO>builder()
                 .success(true)
                 .message("User profile fetched")

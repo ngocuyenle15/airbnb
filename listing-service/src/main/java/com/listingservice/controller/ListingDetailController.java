@@ -2,6 +2,7 @@ package com.listingservice.controller;
 
 import com.listingservice.constant.ListingStatus;
 import com.listingservice.constant.ActivityEventType;
+import com.listingservice.dto.request.HostBlockRequest;
 import com.listingservice.dto.request.ListingBatchRequest;
 import com.listingservice.dto.request.ListingCreationRequest;
 import com.listingservice.dto.request.ListingFilterRequest;
@@ -459,7 +460,8 @@ public class ListingDetailController {
                         .build());
     }
 
-    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
+    // ROLE_SERVICE_BOOKING: the admin screen goes through booking-service, which uses its service token.
+    @PreAuthorize("hasAuthority('ROLE_ADMIN') or hasAuthority('ROLE_SERVICE_BOOKING')")
     @PatchMapping("/{listingId}/unsuspend")
     public ResponseEntity<ApiResponse<Void>> unsuspendListing(
             @PathVariable UUID listingId,
@@ -471,6 +473,22 @@ public class ListingDetailController {
                 ApiResponse.<Void>builder()
                         .code(1000)
                         .message("Listing unsuspended successfully")
+                        .build());
+    }
+
+    /** Called by user-service (admin's own token) after an account was blocked or unblocked. Idempotent. */
+    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
+    @PatchMapping("/admin/hosts/{hostId}/blocked")
+    public ResponseEntity<ApiResponse<Void>> setHostBlocked(
+            @PathVariable String hostId,
+            @Valid @RequestBody HostBlockRequest request
+    ) {
+        log.info("REST request to set host {} blocked={}", hostId, request.blocked());
+        listingService.setHostBlocked(hostId, request.blocked());
+        return ResponseEntity.ok(
+                ApiResponse.<Void>builder()
+                        .code(1000)
+                        .message(request.blocked() ? "Host listings hidden successfully" : "Host listings restored successfully")
                         .build());
     }
 

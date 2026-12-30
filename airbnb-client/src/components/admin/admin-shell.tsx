@@ -10,13 +10,14 @@ import {
   LogOut,
   Menu,
   ReceiptText,
+  RotateCcw,
   ShieldCheck,
   User,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import type { ReactNode } from "react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -35,9 +36,10 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
-import { logoutThunk, refreshThunk } from "@/features/auth/authSlice";
+import { logoutThunk } from "@/features/auth/authSlice";
 import { selectAuthStatus } from "@/features/auth/authSelectors";
-import { hasRealmRole, isJwtExpired, parseJwt } from "@/lib/jwt";
+import { useAccessTokenRefresh } from "@/hooks/useAccessTokenRefresh";
+import { hasRealmRole, parseJwt } from "@/lib/jwt";
 import { hasRole } from "@/lib/route-access";
 import { cn } from "@/lib/utils";
 import type { AppDispatch, RootState } from "@/store";
@@ -54,6 +56,12 @@ const navItems = [
     label: "Transactions",
     description: "Payments and payouts",
     icon: ReceiptText,
+  },
+  {
+    href: "/admin/refunds",
+    label: "Refunds",
+    description: "Failed refund recovery",
+    icon: RotateCcw,
   },
   {
     href: "/admin/users",
@@ -108,38 +116,27 @@ function useEffectiveToken() {
 }
 
 export function useAdminToken() {
-  const dispatch = useDispatch<AppDispatch>();
   const { token, hydrated } = useEffectiveToken();
-  const isExpired = Boolean(token && isJwtExpired(token));
-  const attemptedRefreshTokenRef = useRef<string | null>(null);
-  const [refreshingExpired, setRefreshingExpired] = useState(false);
-
-  useEffect(() => {
-    if (!token || !isExpired) return;
-    if (attemptedRefreshTokenRef.current === token) return;
-
-    let active = true;
-    attemptedRefreshTokenRef.current = token;
-    setRefreshingExpired(true);
-    void dispatch(refreshThunk()).finally(() => {
-      if (active) setRefreshingExpired(false);
-    });
-
-    return () => {
-      active = false;
-    };
-  }, [dispatch, isExpired, token]);
-
-  const waitingForRefresh =
-    refreshingExpired ||
-    (isExpired && attemptedRefreshTokenRef.current !== token);
-  const validToken = token && !isExpired ? token : null;
+  const { expired, refreshing } = useAccessTokenRefresh(token);
+  const validToken = token && !expired ? token : null;
   const isAdmin = useMemo(
     () => !!validToken && hasRealmRole(validToken, "ADMIN"),
     [validToken],
   );
 
-  return { token: validToken, hydrated: hydrated && !waitingForRefresh, isAdmin };
+  // Unlike the token string, the user id survives a token renewal. Effects that must not re-run
+  // (and drop a form the admin is typing in) every 15 minutes depend on this instead.
+  const userId = useMemo(
+    () => (token ? (parseJwt(token)?.sub ?? null) : null),
+    [token],
+  );
+
+  return {
+    token: validToken,
+    userId,
+    hydrated: hydrated && !refreshing,
+    isAdmin,
+  };
 }
 
 function getInitials(name?: string | null, email?: string | null) {

@@ -26,4 +26,7 @@ public class BookingRefundRequest {
 
     @NotNull
     private UUID businessCauseId;
+
+    /** Part of refundAmount that gives back the platform fee (service fee + taxes). */
+    private BigDecimal platformFeeRefundAmount;
 }

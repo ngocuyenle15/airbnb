@@ -58,10 +58,11 @@ import {
   type RoomType,
   unwrapApiData,
 } from "@/api/endpoints/listing";
-import { uploadAPI } from "@/api/endpoints/upload";
+import { UPLOAD_CONCURRENCY, uploadAPI } from "@/api/endpoints/upload";
 import AmenityPicker from "@/components/listing/AmenityPicker";
 import LocationPickerMap from "@/components/listing/LocationPickerMap";
 import { formatPrice } from "@/contants";
+import { buildAvailabilityPayload } from "@/lib/availability-payload";
 import { CANCELLATION_POLICY_DETAILS } from "@/lib/cancellation-policy";
 import { hasRealmRole, parseJwt } from "@/lib/jwt";
 import {
@@ -71,6 +72,7 @@ import {
   splitValidPhotos,
 } from "@/lib/photo-upload";
 import { buildPricingPayload } from "@/lib/listing-pricing";
+import { settleWithConcurrency } from "@/lib/settle-with-concurrency";
 import type { RootState } from "@/store";
 
 type PanelKey =
@@ -439,8 +441,10 @@ function EditListingPageContent() {
     date: format(new Date(), "yyyy-MM-dd"),
     isAvailable: true,
     minNights: 1,
-    maxNights: 30,
   });
+  // The date whose maximum-nights field is meaningful (loaded or edited), see
+  // buildAvailabilityPayload.
+  const [maxNightsKnownFor, setMaxNightsKnownFor] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState("");
   // One mutation at a time. The ref is checked synchronously, so a double click (or a second
@@ -616,6 +620,7 @@ function EditListingPageContent() {
         const matched = Array.isArray(rows)
           ? (rows.find((row) => row.date === targetDate) ?? rows[0])
           : undefined;
+        setMaxNightsKnownFor(targetDate);
         if (matched) {
           setAvailability((current) =>
             current.date === targetDate
@@ -623,7 +628,7 @@ function EditListingPageContent() {
                   ...current,
                   isAvailable: matched.isAvailable,
                   minNights: matched.minNights ?? 1,
-                  maxNights: matched.maxNights ?? 30,
+                  maxNights: matched.maxNights ?? undefined,
                 }
               : current,
           );
@@ -916,10 +921,12 @@ function EditListingPageContent() {
     );
     setError("");
     try {
-      // Storage uploads run in parallel; attaching to the listing runs sequentially in the
+      // Storage uploads run a few at a time; attaching to the listing runs sequentially in the
       // order the host selected, so photo order is deterministic.
-      const uploadResults = await Promise.allSettled(
-        selectedFiles.map(async (file, index) => {
+      const uploadResults = await settleWithConcurrency(
+        selectedFiles,
+        UPLOAD_CONCURRENCY,
+        async (file, index) => {
           const uploadResponse = await uploadAPI.uploadImage(
             token,
             file,
@@ -936,7 +943,7 @@ function EditListingPageContent() {
             },
           );
           return uploadResponse.data.data.url;
-        }),
+        },
       );
 
       const uploadedPhotos: ListingPhotoResponse[] = [];
@@ -1046,12 +1053,15 @@ function EditListingPageContent() {
       return;
     }
     const minNights = availability.minNights ?? 1;
-    const maxNights = availability.maxNights ?? 30;
+    const maxNights = availability.maxNights;
     if (!Number.isFinite(minNights) || minNights < 1) {
       setError("Minimum nights must be at least 1.");
       return;
     }
-    if (!Number.isFinite(maxNights) || maxNights < minNights) {
+    if (
+      maxNights != null &&
+      (!Number.isFinite(maxNights) || maxNights < minNights)
+    ) {
       setError(
         "Maximum nights must be greater than or equal to minimum nights.",
       );
@@ -1061,7 +1071,14 @@ function EditListingPageContent() {
     if (!tryBeginSave("availability")) return;
     setError("");
     try {
-      await listingAPI.saveAvailability(token, listingId, availability);
+      await listingAPI.saveAvailability(
+        token,
+        listingId,
+        buildAvailabilityPayload(
+          availability,
+          maxNightsKnownFor === availability.date,
+        ),
+      );
       flashSuccess("Availability saved.");
     } catch (error: any) {
       setError(
@@ -1839,12 +1856,15 @@ function EditListingPageContent() {
                       <input
                         type="date"
                         value={availability.date}
-                        onChange={(event) =>
+                        onChange={(event) => {
+                          // Do not carry one day's limit over to another day.
+                          setMaxNightsKnownFor("");
                           setAvailability((current) => ({
                             ...current,
                             date: event.target.value,
-                          }))
-                        }
+                            maxNights: undefined,
+                          }));
+                        }}
                         className={inputClass}
                       />
                     </Field>
@@ -1885,13 +1905,16 @@ function EditListingPageContent() {
                       <input
                         type="number"
                         min="1"
-                        value={availability.maxNights ?? 30}
-                        onChange={(event) =>
+                        value={availability.maxNights ?? ""}
+                        placeholder="No limit"
+                        onChange={(event) => {
+                          const value = event.target.value;
+                          setMaxNightsKnownFor(availability.date);
                           setAvailability((current) => ({
                             ...current,
-                            maxNights: Number(event.target.value),
-                          }))
-                        }
+                            maxNights: value === "" ? undefined : Number(value),
+                          }));
+                        }}
                         className={inputClass}
                       />
                     </Field>
@@ -2467,8 +2490,9 @@ function EditListingPageContent() {
                   Availability
                 </p>
                 <p className="mt-3 text-base text-[#6a6a6a]">
-                  {availability.minNights ?? 1} - {availability.maxNights ?? 30}{" "}
-                  nights
+                  {availability.maxNights
+                    ? `${availability.minNights ?? 1} - ${availability.maxNights} nights`
+                    : `From ${availability.minNights ?? 1} nights, no maximum`}
                 </p>
                 <p className="mt-1 text-base text-[#6a6a6a]">
                   {availability.isAvailable ? "Open date" : "Blocked date"}

@@ -6,6 +6,8 @@ import { getMyBookings } from "@/api/endpoints/booking";
 import { EmptyState } from "@/components/trips/EmptyState";
 import { TripCardSkeleton } from "@/components/trips/SkeletonLoader";
 import { TripsCard } from "@/components/trips/TripsCard";
+import { useAuthSubject } from "@/hooks/useAuthSubject";
+import { authStorage } from "@/lib/auth-storage";
 import type { RootState } from "@/store";
 import type { BookingTripsResponse } from "@/types/booking.type";
 import { extractApiErrorMessage } from "@/types/api.type";
@@ -33,7 +35,8 @@ export default function TripsPage() {
   const [trips, setTrips] = useState<BookingTripsResponse[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const token = useSelector((state: RootState) => state.auth.token);
+  // Not the token: a silent token refresh must not reload the list.
+  const userSub = useAuthSubject();
   const authStatus = useSelector((state: RootState) => state.auth.status);
 
   useEffect(() => {
@@ -46,7 +49,7 @@ export default function TripsPage() {
         setLoading(true);
         setErrorMessage(null);
 
-        if (!token) {
+        if (!userSub) {
           if (!cancelled) {
             setTrips([]);
             setLoading(false);
@@ -54,7 +57,10 @@ export default function TripsPage() {
           return;
         }
 
-        const response = await getMyBookings(token, activeTab);
+        const response = await getMyBookings(
+          authStorage.getAccessToken(),
+          activeTab,
+        );
 
         if (!cancelled) setTrips(response.data);
       } catch (error) {
@@ -76,7 +82,7 @@ export default function TripsPage() {
     return () => {
       cancelled = true;
     };
-  }, [activeTab, authStatus, token]);
+  }, [activeTab, authStatus, userSub]);
 
   const counts = useMemo(() => {
     return {

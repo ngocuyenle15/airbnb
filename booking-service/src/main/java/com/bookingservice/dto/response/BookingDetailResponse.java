@@ -132,6 +132,10 @@ public class BookingDetailResponse {
         private String refundPolicy;
         private String providerTransactionReference;
         private String paymentStatus;
+        /** Cancelled bookings only: NONE, PENDING, COMPLETED or FAILED. */
+        private String refundStatus;
+        private BigDecimal refundedAmount;
+        private BigDecimal refundRequestedAmount;
     }
 
     @Data

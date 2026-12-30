@@ -1,6 +1,7 @@
 import { CreditCard, Download, ReceiptText } from "lucide-react";
 import { formatCurrency, getNights } from "@/lib/utils";
 import type { BookingPaymentSummary } from "@/types/booking.type";
+import { getPaymentHeadline, getRefundAmount } from "@/lib/trip-payment";
 import { BookingStatusBadge, type PaymentStatus } from "./BookingStatusBadge";
 
 interface PaymentSummaryCardProps {
@@ -10,6 +11,18 @@ interface PaymentSummaryCardProps {
   checkOut: string;
   onDownload?: () => void;
 }
+
+const PAYMENT_META: Record<PaymentStatus, string> = {
+  paid: "Charged at booking",
+  pending: "Charge pending",
+  failed: "Payment needs a new attempt",
+  cancelled: "Payment was cancelled",
+  refund_pending: "Refund is being processed",
+  refunded: "Refunded to original payment method",
+  partially_refunded: "Partly refunded to original payment method",
+  refund_failed: "Refund could not be completed, support will handle it",
+  not_refunded: "No refund under the cancellation policy",
+};
 
 export function PaymentSummaryCard({
   payment,
@@ -25,16 +38,8 @@ export function PaymentSummaryCard({
     Number(payment.accommodationAmount ?? 0) / nights,
   );
   const isPaid = paymentStatus === "paid";
-  const paymentMeta =
-    paymentStatus === "paid"
-      ? "Charged at booking"
-      : paymentStatus === "pending"
-        ? "Charge pending"
-        : paymentStatus === "failed"
-          ? "Payment needs a new attempt"
-          : paymentStatus === "cancelled"
-            ? "Payment was cancelled"
-            : "Updated on original payment method";
+  const refundAmount = getRefundAmount(payment, paymentStatus);
+  const paymentMeta = PAYMENT_META[paymentStatus];
   return (
     <div className="rounded-2xl border border-slate-100 bg-white p-6 shadow-sm">
       <div className="mb-5 flex items-center justify-between">
@@ -86,6 +91,16 @@ export function PaymentSummaryCard({
             {formatCurrency(Number(payment.totalAmount ?? 0), payment.currency)}
           </span>
         </div>
+        {refundAmount !== null ? (
+          <div className="flex justify-between text-sm">
+            <span className="text-slate-600">
+              {getPaymentHeadline(payment, paymentStatus).label}
+            </span>
+            <span className="font-medium text-slate-900">
+              {formatCurrency(refundAmount, payment.currency)}
+            </span>
+          </div>
+        ) : null}
       </div>
 
       <div className="mb-4 flex items-center gap-3 rounded-xl bg-slate-50 p-3">

@@ -13,10 +13,13 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+
+import jakarta.persistence.LockModeType;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -289,18 +292,28 @@ public interface ListingRepository extends JpaRepository<Listing, UUID>, JpaSpec
         @Param("status") ListingStatus status
     );
 
+    // LIST-06: distance uses the same 2-decimal coordinates that are shown publicly, so the exact
+    // position cannot be triangulated through repeated searches.
     // Tim theo coordinates (trong ban kinh) — clamp acos input to [-1, 1] against IEEE-754 rounding errors
     @EntityGraph(attributePaths = {"photos", "pricing", "houseRules"})
     @Query("SELECT l FROM Listing l WHERE l.status = :status AND " +
-           "(6371 * acos(LEAST(1.0, GREATEST(-1.0, cos(radians(:latitude)) * cos(radians(l.latitude)) * " +
-           "cos(radians(l.longitude) - radians(:longitude)) + " +
-           "sin(radians(:latitude)) * sin(radians(l.latitude)))))) <= :radius")
+           "(6371 * acos(LEAST(1.0, GREATEST(-1.0, cos(radians(:latitude)) * cos(radians(round(l.latitude, 2))) * " +
+           "cos(radians(round(l.longitude, 2)) - radians(:longitude)) + " +
+           "sin(radians(:latitude)) * sin(radians(round(l.latitude, 2))))))) <= :radius")
     List<Listing> findByLocationWithinRadius(
         @Param("latitude") BigDecimal latitude,
         @Param("longitude") BigDecimal longitude,
         @Param("radius") Double radius,
         @Param("status") ListingStatus status
     );
+
+    /**
+     * Listings of a host for (un)blocking. The forced version increment makes a concurrent activate /
+     * unsuspend of the same listing fail with a conflict instead of leaving it public.
+     */
+    @Lock(LockModeType.OPTIMISTIC_FORCE_INCREMENT)
+    @Query("SELECT l FROM Listing l WHERE l.hostId = :hostId")
+    List<Listing> findByHostIdForBlockChange(@Param("hostId") String hostId);
 
     // Kiem tra listing ton tai theo ID va host
     boolean existsByListingIdAndHostId(UUID listingId, String hostId);

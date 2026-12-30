@@ -1,7 +1,7 @@
 "use client";
 
 import { Ban, ChevronLeft, ChevronRight, Home, ListChecks } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   listAdminListingItems,
   type AdminListingItemRecord,
@@ -52,7 +52,11 @@ function listingStatusTone(status?: string | null) {
 }
 
 export function ListingSuspensionManagementModule() {
-  const { token } = useAdminToken();
+  const { token, userId } = useAdminToken();
+  // Read through a ref: a renewed token must not re-run the load below, which clears the selected
+  // listing and the form being typed.
+  const tokenRef = useRef(token);
+  tokenRef.current = token;
   const [items, setItems] = useState<AdminListingItemRecord[]>([]);
   const [pageData, setPageData] =
     useState<PageResponse<AdminListingItemRecord> | null>(null);
@@ -73,6 +77,7 @@ export function ListingSuspensionManagementModule() {
   const [actionMessage, setActionMessage] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!userId) return;
     let active = true;
     setLoading(true);
     setError(null);
@@ -80,7 +85,7 @@ export function ListingSuspensionManagementModule() {
     setReason("");
     setSuspendedUntil("");
 
-    listAdminListingItems(token, { page, size: pageSize })
+    listAdminListingItems(tokenRef.current, { page, size: pageSize })
       .then((response) => {
         if (!active) return;
         const data = response.data;
@@ -105,7 +110,7 @@ export function ListingSuspensionManagementModule() {
     return () => {
       active = false;
     };
-  }, [token, page]);
+  }, [userId, page]);
 
   const metrics = useMemo(
     () => ({

@@ -22,8 +22,8 @@ import com.paymentservice.repository.PayoutRepository;
 import com.paymentservice.repository.TransactionRepository;
 import com.paymentservice.repository.client.BookingClient;
 import com.paymentservice.repository.client.UserClient;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.core.Authentication;
@@ -39,10 +39,11 @@ import java.util.Map;
 import java.util.UUID;
 
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class PaymentService {
     private static final long DEFAULT_PLATFORM_FEE_PERCENT = 15L;
+    /** Prefix of payment.failureMessage while VNPAY's charge is unverified; also makes the alert one-off. */
+    static final String VERIFICATION_REQUIRED = "VERIFICATION_REQUIRED";
     static final java.time.Duration VNPAY_LINK_SAFETY_MARGIN = java.time.Duration.ofMinutes(3);
     static final java.time.Duration MIN_LINK_LIFETIME = java.time.Duration.ofMinutes(1);
 
@@ -56,6 +57,50 @@ public class PaymentService {
     private final PaymentEventPublisher eventPublisher;
     private final VnpayService vnpayService;
     private final RefundService refundService;
+    private final NotificationEventPublisher notificationEventPublisher;
+
+    public PaymentService(
+            PaymentRepository paymentRepository,
+            BookingClient bookingServiceClient,
+            BookingMapper bookingMapper,
+            UserClient userClient,
+            ServiceTokenProvider serviceTokenProvider,
+            TransactionRepository transactionRepository,
+            PayoutRepository payoutRepository,
+            PaymentEventPublisher eventPublisher,
+            VnpayService vnpayService,
+            RefundService refundService
+    ) {
+        this(paymentRepository, bookingServiceClient, bookingMapper, userClient, serviceTokenProvider,
+                transactionRepository, payoutRepository, eventPublisher, vnpayService, refundService, null);
+    }
+
+    @Autowired
+    public PaymentService(
+            PaymentRepository paymentRepository,
+            BookingClient bookingServiceClient,
+            BookingMapper bookingMapper,
+            UserClient userClient,
+            ServiceTokenProvider serviceTokenProvider,
+            TransactionRepository transactionRepository,
+            PayoutRepository payoutRepository,
+            PaymentEventPublisher eventPublisher,
+            VnpayService vnpayService,
+            RefundService refundService,
+            NotificationEventPublisher notificationEventPublisher
+    ) {
+        this.paymentRepository = paymentRepository;
+        this.bookingServiceClient = bookingServiceClient;
+        this.bookingMapper = bookingMapper;
+        this.userClient = userClient;
+        this.serviceTokenProvider = serviceTokenProvider;
+        this.transactionRepository = transactionRepository;
+        this.payoutRepository = payoutRepository;
+        this.eventPublisher = eventPublisher;
+        this.vnpayService = vnpayService;
+        this.refundService = refundService;
+        this.notificationEventPublisher = notificationEventPublisher;
+    }
 
     /**
      * B10: the booking (calendar hold) is created before these checks. When checkout cannot
@@ -95,8 +140,21 @@ public class PaymentService {
                 ? "VND"
                 : request.getCurrency().trim().toUpperCase(Locale.ROOT);
         bookingRequest.setCurrency(normalizedCurrency);
-        CreateBookingResponse booking = bookingServiceClient.createBooking(
-                "Bearer " + jwt.getTokenValue(), bookingRequest);
+        CreateBookingResponse booking;
+        try {
+            booking = bookingServiceClient.createBooking(
+                    "Bearer " + jwt.getTokenValue(), checkoutKey, bookingRequest);
+        } catch (BusinessException exception) {
+            // PAY-07: a concurrent request with the same key may have finished in the meantime.
+            if (checkoutKey != null && exception.getStatus() == org.springframework.http.HttpStatus.CONFLICT) {
+                Payment winner = paymentRepository
+                        .findByGuestIdAndCheckoutIdempotencyKey(guestId, checkoutKey).orElse(null);
+                if (winner != null) {
+                    return toCheckoutResponse(winner);
+                }
+            }
+            throw exception;
+        }
         UUID bookingId = booking.getBookingId();
         UUID hostId = UUID.fromString(booking.getHostId());
 
@@ -151,7 +209,10 @@ public class PaymentService {
                             .findByGuestIdAndCheckoutIdempotencyKey(guestId, checkoutKey)
                             .orElse(null);
                     if (winner != null) {
-                        releaseHeldBooking(bookingId, "Concurrent duplicate checkout idempotency key");
+                        // booking-service answers both requests of one key with the same booking.
+                        if (!bookingId.equals(winner.getBookingId())) {
+                            releaseHeldBooking(bookingId, "Concurrent duplicate checkout idempotency key");
+                        }
                         return toCheckoutResponse(winner);
                     }
                 }
@@ -173,7 +234,10 @@ public class PaymentService {
                     .message("Booking created. Continue payment on VNPAY Sandbox.")
                     .build();
         } catch (RuntimeException exception) {
-            releaseHeldBooking(bookingId, exception.getMessage());
+            // With an idempotency key the booking may be shared with a request that succeeded.
+            if (checkoutKey == null || paymentRepository.findByBookingId(bookingId).isEmpty()) {
+                releaseHeldBooking(bookingId, exception.getMessage());
+            }
             throw exception;
         }
     }
@@ -269,8 +333,19 @@ public class PaymentService {
         if (payment.getStatus() == PaymentStatus.PAID) {
             return Map.of("RspCode", "02", "Message", "Order already confirmed");
         }
+        boolean succeeded = "00".equals(params.get("vnp_ResponseCode"))
+                && "00".equals(params.get("vnp_TransactionStatus"));
+        boolean unverifiedCharge = VnpayService.isUnverifiedCharge(
+                params.get("vnp_ResponseCode"), params.get("vnp_TransactionStatus"));
         if (payment.getStatus() != PaymentStatus.PAYMENT_PENDING) {
-            return Map.of("RspCode", "02", "Message", "Order already updated");
+            // PAY-06: we gave up on this payment, but VNPAY says the guest was charged. Record it, so
+            // the booking is confirmed or the money refunded instead of silently kept.
+            boolean closedUnpaid = payment.getStatus() == PaymentStatus.PAYMENT_CANCELLED
+                    || payment.getStatus() == PaymentStatus.PAYMENT_FAILED;
+            if (!closedUnpaid || !(succeeded || unverifiedCharge)) {
+                return Map.of("RspCode", "02", "Message", "Order already updated");
+            }
+            log.warn("VNPAY reports a charge for payment {} which is already {}", payment.getId(), payment.getStatus());
         }
 
         payment.setProviderResponseCode(params.get("vnp_ResponseCode"));
@@ -279,8 +354,15 @@ public class PaymentService {
         payment.setProviderBankTransactionId(params.get("vnp_BankTranNo"));
         payment.setWebhookPayload(toJsonPayload(params));
 
-        boolean succeeded = "00".equals(params.get("vnp_ResponseCode"))
-                && "00".equals(params.get("vnp_TransactionStatus"));
+        if (unverifiedCharge) {
+            holdForVerification(payment, params.get("vnp_ResponseCode"), params.get("vnp_TransactionStatus"));
+            return Map.of("RspCode", "00", "Message", "Confirm success");
+        }
+        if ("00".equals(params.get("vnp_ResponseCode")) && "01".equals(params.get("vnp_TransactionStatus"))) {
+            // Contradictory (success, but not finished): keep it open, reconciliation gets the final result.
+            paymentRepository.save(payment);
+            return Map.of("RspCode", "00", "Message", "Confirm success");
+        }
         if (!succeeded) {
             payment.setStatus(PaymentStatus.PAYMENT_FAILED);
             payment.setFailureMessage("VNPAY response=" + params.get("vnp_ResponseCode")
@@ -330,6 +412,7 @@ public class PaymentService {
         String transactionRef = payment.getMerchantTransactionRef();
         payment.setStatus(PaymentStatus.PAID);
         payment.setSucceededAt(now);
+        payment.setFailureMessage(null);
         paymentRepository.save(payment);
 
         Transaction transaction = transactionRepository.findByGatewayTransactionId(transactionRef)
@@ -359,6 +442,41 @@ public class PaymentService {
                 payment.getId(), payment.getBookingId(), payment.getGuestId(), payment.getHostId(),
                 transactionRef, payment.getAmount(), payment.getPlatformFeeAmount(), payment.getHostAmount(),
                 "VND", now));
+    }
+
+    /** PAY-06, reconciliation side: querydr reports a charge VNPAY itself does not consider settled. */
+    @Transactional
+    public void flagPaymentForVerification(UUID paymentId, String responseCode, String transactionStatus) {
+        Payment payment = paymentRepository.findByIdForUpdate(paymentId).orElse(null);
+        if (payment != null && payment.getStatus() == PaymentStatus.PAYMENT_PENDING) {
+            holdForVerification(payment, responseCode, transactionStatus);
+        }
+    }
+
+    /**
+     * Keeps the payment PAYMENT_PENDING, so reconciliation keeps asking VNPAY until it reports a
+     * final result (paid: confirm or auto-refund; not paid: expire), and alerts the admins once.
+     */
+    private void holdForVerification(Payment payment, String responseCode, String transactionStatus) {
+        payment.setStatus(PaymentStatus.PAYMENT_PENDING);
+        boolean alreadyAlerted = payment.getFailureMessage() != null
+                && payment.getFailureMessage().startsWith(VERIFICATION_REQUIRED);
+        if (!alreadyAlerted) {
+            String message = "VNPAY may have charged the guest but did not confirm the payment (response="
+                    + responseCode + ", transactionStatus=" + transactionStatus + "). Check the VNPAY portal.";
+            payment.setFailureMessage(VERIFICATION_REQUIRED + ": " + message);
+            log.error("Payment {} of booking {} needs verification: {}", payment.getId(), payment.getBookingId(), message);
+            if (notificationEventPublisher != null) {
+                notificationEventPublisher.publishAdminAlert("PAYMENT_VERIFICATION_REQUIRED",
+                        "Payment needs verification", message, Map.of(
+                                "paymentId", payment.getId().toString(),
+                                "bookingId", payment.getBookingId().toString(),
+                                "amount", payment.getAmount(),
+                                "currency", "VND",
+                                "status", payment.getStatus().name()));
+            }
+        }
+        paymentRepository.save(payment);
     }
 
     @Transactional

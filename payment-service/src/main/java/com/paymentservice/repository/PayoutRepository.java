@@ -13,6 +13,7 @@ import org.springframework.stereotype.Repository;
 import jakarta.persistence.LockModeType;
 import jakarta.persistence.QueryHint;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
@@ -47,4 +48,26 @@ public interface PayoutRepository extends JpaRepository<Payout, UUID> {
             ORDER BY p.scheduledAt
             """)
     List<Payout> findDueForProcessing(@Param("now") LocalDateTime now, Pageable pageable);
+
+    /** Admin list (C11). search is a lower-case LIKE pattern with '!' as escape character. */
+    @Query("""
+            SELECT p FROM Payout p
+            WHERE p.status IN :statuses
+            AND (LOWER(CAST(p.payoutId AS String)) LIKE :search ESCAPE '!'
+                OR LOWER(CAST(p.bookingId AS String)) LIKE :search ESCAPE '!'
+                OR LOWER(p.bankTransactionReference) LIKE :search ESCAPE '!')
+            ORDER BY COALESCE(p.processedAt, p.scheduledAt, p.createdAt) DESC, p.payoutId DESC
+            """)
+    List<Payout> searchForAdmin(@Param("statuses") Collection<PayoutStatus> statuses,
+                                @Param("search") String search, Pageable pageable);
+
+    /** Rows of [PayoutStatus, Long count, BigDecimal sum] for the same search. */
+    @Query("""
+            SELECT p.status, COUNT(p), SUM(p.hostEarnings) FROM Payout p
+            WHERE LOWER(CAST(p.payoutId AS String)) LIKE :search ESCAPE '!'
+                OR LOWER(CAST(p.bookingId AS String)) LIKE :search ESCAPE '!'
+                OR LOWER(p.bankTransactionReference) LIKE :search ESCAPE '!'
+            GROUP BY p.status
+            """)
+    List<Object[]> summarizeForAdmin(@Param("search") String search);
 }

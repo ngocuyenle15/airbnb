@@ -12,11 +12,13 @@ import com.listingservice.dto.response.HomeSectionResponse;
 import com.listingservice.dto.response.ListingHostResponse;
 import com.listingservice.dto.response.ListingItemResponse;
 import com.listingservice.dto.response.ListingResponse;
+import com.listingservice.entity.BlockedHost;
 import com.listingservice.entity.Listing;
 import com.listingservice.entity.ListingPhoto;
 import com.listingservice.exception.AppException;
 import com.listingservice.exception.ErrorCode;
 import com.listingservice.mapper.IListingMapper;
+import com.listingservice.repository.BlockedHostRepository;
 import com.listingservice.repository.ListingRepository;
 import com.listingservice.repository.projection.HomeDestinationCardProjection;
 import com.listingservice.repository.projection.HomeDestinationProjection;
@@ -29,6 +31,7 @@ import com.listingservice.service.ListingNotificationPublisher;
 import com.listingservice.service.RecommendationClient;
 import com.listingservice.service.RatingClient;
 import com.listingservice.service.RecentlyViewedClient;
+import com.listingservice.service.pricing.StayPriceCalculator;
 import jakarta.persistence.criteria.Predicate;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -50,6 +53,7 @@ import java.math.RoundingMode;
 import java.text.Normalizer;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -76,8 +80,8 @@ public class ListingService implements IListingService {
     public static final int DEFAULT_PUBLIC_PAGE_SIZE = 50;
     public static final int MAX_PUBLIC_PAGE_SIZE = 100;
     // B7: availability (booking-service) is the only filter left in memory. Candidates are fetched
-    // in windows until the requested page is filled, bounded so one search costs at most
-    // MAX_AVAILABILITY_WINDOWS booking-service calls.
+    // in windows until the requested page is filled, bounded by MAX_AVAILABILITY_WINDOWS (a window of
+    // more than 100 listings is split into several booking-service calls by AvailabilityClient).
     public static final int AVAILABILITY_WINDOW_FACTOR = 3;
     public static final int MAX_AVAILABILITY_WINDOWS = 5;
     static final List<String> DESTINATION_TITLE_TEMPLATES = List.of(
@@ -103,6 +107,7 @@ public class ListingService implements IListingService {
     AvailabilityClient availabilityClient;
     HostProfileClient hostProfileClient;
     com.listingservice.repository.AvailabilityCalendarRepository availabilityCalendarRepository;
+    BlockedHostRepository blockedHostRepository;
 
     @Override
     @Transactional
@@ -314,10 +319,15 @@ public class ListingService implements IListingService {
         log.info("Searching listings - State: {}, Country: {}, Max Guests: {}, Min Price: {}, Max Price: {}, Latitude: {}, Longitude: {}, Radius: {}",
             state, country, maxGuests, minPrice, maxPrice, latitude, longitude, radius);
 
+        if (checkIn != null && checkOut != null && StayPriceCalculator.exceedsMaxStay(checkIn, checkOut)) {
+            throw new AppException(ErrorCode.INVALID_DATE_RANGE);
+        }
+
         List<Listing> listings;
 
         if (latitude != null && longitude != null) {
-            listings = listingRepository.findByLocationWithinRadius(latitude, longitude, radius != null ? radius : 25.0, ListingStatus.ACTIVE);
+            listings = listingRepository.findByLocationWithinRadius(latitude, longitude,
+                    radius != null ? ListingSearchCriteria.atLeastMinRadius(radius) : 25.0, ListingStatus.ACTIVE);
         } else if (minPrice != null && maxPrice != null) {
             listings = listingRepository.findByPriceRangeAndStatus(minPrice, maxPrice, ListingStatus.ACTIVE);
         } else {
@@ -451,6 +461,9 @@ public class ListingService implements IListingService {
         Listing listing = listingRepository.findById(listingId)
                 .orElseThrow(() -> new AppException(ErrorCode.LISTING_NOT_FOUND));
         ensureHostMayChangeStatus(listing);
+        if (isHostBlocked(listing.getHostId())) {
+            throw new AppException(ErrorCode.LISTING_HOST_BLOCKED);
+        }
 
         if (!isComplete(listing)) {
             throw new AppException(ErrorCode.LISTING_INCOMPLETE);
@@ -511,8 +524,18 @@ public class ListingService implements IListingService {
         Listing listing = listingRepository.findById(listingId)
                 .orElseThrow(() -> new AppException(ErrorCode.LISTING_NOT_FOUND));
 
+        // A listing that is only hidden by a host block has no running moderation suspension to extend.
+        boolean alreadySuspended = listing.getStatus() == ListingStatus.SUSPENDED && !isHiddenByHostBlock(listing);
+        LocalDateTime suspendedUntil = request.getSuspendedUntil();
+        if (alreadySuspended && !Boolean.TRUE.equals(request.getOverrideExisting())) {
+            suspendedUntil = laterSuspensionEnd(listing.getSuspendedUntil(), suspendedUntil);
+        }
+        if (listing.getStatus() != ListingStatus.SUSPENDED) {
+            listing.setStatusBeforeSuspension(listing.getStatus());
+        }
         listing.setStatus(ListingStatus.SUSPENDED);
-        listing.setSuspendedUntil(request.getSuspendedUntil());
+        listing.setSuspendedUntil(suspendedUntil);
+        listing.setHiddenByHostBlock(false);
         listingRepository.save(listing);
         if (listingNotificationPublisher != null) {
             listingNotificationPublisher.publishDirectAdminStatusEvent(
@@ -521,10 +544,18 @@ public class ListingService implements IListingService {
                     listing.getHostId(),
                     listing.getTitle(),
                     request.getReason(),
-                    request.getSuspendedUntil());
+                    suspendedUntil);
         }
 
-        log.info("Listing suspended: {}", listingId);
+        log.info("Listing suspended: {} until {}", listingId, suspendedUntil);
+    }
+
+    /** null means indefinite and always wins. */
+    private static LocalDateTime laterSuspensionEnd(LocalDateTime current, LocalDateTime requested) {
+        if (current == null || requested == null) {
+            return null;
+        }
+        return requested.isAfter(current) ? requested : current;
     }
 
     @Override
@@ -537,6 +568,9 @@ public class ListingService implements IListingService {
         if (listing.getStatus() != ListingStatus.SUSPENDED) {
             // Previously any status (e.g. an incomplete DRAFT) was forced to ACTIVE here.
             throw new AppException(ErrorCode.LISTING_NOT_SUSPENDED);
+        }
+        if (isHiddenByHostBlock(listing)) {
+            throw new AppException(ErrorCode.LISTING_HOST_BLOCKED);
         }
 
         liftSuspension(listing);
@@ -569,15 +603,78 @@ public class ListingService implements IListingService {
     }
 
     /**
-     * L-3: lifting a suspension (admin unsuspend or expiry job) restores ACTIVE only when the listing
-     * still passes the activation completeness check; otherwise it becomes INACTIVE (not DRAFT: it was
-     * published before) and the host has to complete it and activate it normally. The pre-suspension
-     * status is not stored, so a listing the host had deactivated before being suspended also comes
-     * back ACTIVE when complete.
+     * L-3 / LIST-08: lifting a suspension (admin unsuspend or expiry job) goes back to the status the
+     * listing had before. While the host account is blocked a listing that would become public stays
+     * hidden, and is restored by the unblock instead.
      */
     private void liftSuspension(Listing listing) {
-        listing.setStatus(isComplete(listing) ? ListingStatus.ACTIVE : ListingStatus.INACTIVE);
+        ListingStatus restored = statusAfterSuspension(listing);
         listing.setSuspendedUntil(null);
+        if (restored == ListingStatus.ACTIVE && isHostBlocked(listing.getHostId())) {
+            listing.setHiddenByHostBlock(true);
+            return;
+        }
+        restoreStatus(listing, restored);
+    }
+
+    /**
+     * ACTIVE only when the listing was ACTIVE and still passes the activation completeness check
+     * (otherwise INACTIVE, and the host completes and activates it normally). Rows suspended before
+     * the previous status was recorded are treated as formerly ACTIVE, as they always were.
+     */
+    private static ListingStatus statusAfterSuspension(Listing listing) {
+        ListingStatus previous = listing.getStatusBeforeSuspension();
+        if (previous != null && previous != ListingStatus.ACTIVE) {
+            return previous;
+        }
+        return isComplete(listing) ? ListingStatus.ACTIVE : ListingStatus.INACTIVE;
+    }
+
+    private static void restoreStatus(Listing listing, ListingStatus status) {
+        listing.setStatus(status);
+        listing.setStatusBeforeSuspension(null);
+        listing.setHiddenByHostBlock(false);
+    }
+
+    private static boolean isHiddenByHostBlock(Listing listing) {
+        return Boolean.TRUE.equals(listing.getHiddenByHostBlock());
+    }
+
+    private boolean isHostBlocked(String hostId) {
+        return hostId != null && blockedHostRepository.existsById(hostId);
+    }
+
+    /**
+     * C12: a blocked host's ACTIVE listings become SUSPENDED (so every status-based query and
+     * booking-service treat them as unbookable) with hiddenByHostBlock set. Moderation suspensions are
+     * left alone, and unblocking restores only the listings carrying the flag.
+     */
+    @Override
+    @Transactional
+    public void setHostBlocked(String hostId, boolean blocked) {
+        if (blocked) {
+            if (!blockedHostRepository.existsById(hostId)) {
+                blockedHostRepository.save(new BlockedHost(hostId,
+                        LocalDateTime.now(com.listingservice.scheduling.ListingSuspensionExpiryJob.BUSINESS_ZONE)));
+            }
+        } else if (blockedHostRepository.existsById(hostId)) {
+            blockedHostRepository.deleteById(hostId);
+        }
+
+        int changed = 0;
+        for (Listing listing : listingRepository.findByHostIdForBlockChange(hostId)) {
+            if (blocked && listing.getStatus() == ListingStatus.ACTIVE) {
+                listing.setStatusBeforeSuspension(ListingStatus.ACTIVE);
+                listing.setStatus(ListingStatus.SUSPENDED);
+                listing.setSuspendedUntil(null);
+                listing.setHiddenByHostBlock(true);
+                changed++;
+            } else if (!blocked && isHiddenByHostBlock(listing)) {
+                restoreStatus(listing, statusAfterSuspension(listing));
+                changed++;
+            }
+        }
+        log.info("Host {} blocked={}: {} listing(s) changed", hostId, blocked, changed);
     }
 
     @Override
@@ -1154,7 +1251,8 @@ public class ListingService implements IListingService {
         Set<UUID> hostBlockedIds = availabilityCalendarRepository == null
                 ? Set.of()
                 : new HashSet<>(availabilityCalendarRepository.findBlockedListingIdsInRange(
-                        listingIds, checkIn, checkOut.minusDays(1)));
+                        listingIds, checkIn, checkOut.minusDays(1),
+                        (int) ChronoUnit.DAYS.between(checkIn, checkOut)));
 
         List<Listing> openOnHostCalendar = listings.stream()
                 .filter(listing -> !hostBlockedIds.contains(listing.getListingId()))

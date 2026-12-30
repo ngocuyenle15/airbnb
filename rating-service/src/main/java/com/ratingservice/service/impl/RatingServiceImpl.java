@@ -40,10 +40,14 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 @Service
@@ -54,6 +58,10 @@ public class RatingServiceImpl implements RatingService {
   private static final int MAX_REVIEW_PHOTOS = 5;
   private static final int MIN_REVIEW_LENGTH = 10;
   private static final int MAX_REVIEW_LENGTH = 2000;
+  private static final String PHOTO_CONFLICT_MESSAGE = "A review photo is already attached to another review.";
+  /** Exactly what our upload endpoint returns: optional version, no transformation, no nested folder. */
+  private static final Pattern REVIEW_PHOTO_PATH = Pattern.compile(
+      "/[^/]+/image/upload/(?:v\\d+/)?(airbnb/reviews/photos/[A-Za-z0-9_-]+)(?:\\.[A-Za-z0-9]+)?");
 
   private final RatingRepository ratingRepository;
   private final UserProfileClient userProfileClient;
@@ -142,7 +150,7 @@ public class RatingServiceImpl implements RatingService {
     rating.setReviewerAvatarUrl(profile.map(UserProfileDTO::avatarUrl).orElse(null));
     rating.setCreatedAt(LocalDateTime.now());
     rating.setUpdatedAt(LocalDateTime.now());
-    rating.replacePhotos(toPhotoEntities(ratingDTO.getPhotos()));
+    rating.replacePhotos(toPhotoEntities(ratingDTO.getPhotos(), rating));
 
     try {
       // Flush immediately so a concurrent duplicate bookingId triggers DataIntegrityViolationException
@@ -158,6 +166,9 @@ public class RatingServiceImpl implements RatingService {
       }
       return convertToDTO(savedRating, profile);
     } catch (DataIntegrityViolationException exception) {
+      if (isPhotoConflict(exception)) {
+        throw new ResponseStatusException(HttpStatus.CONFLICT, PHOTO_CONFLICT_MESSAGE, exception);
+      }
       if (ratingRepository.existsByBookingId(bookingContext.bookingId())) {
         throw new ResponseStatusException(HttpStatus.CONFLICT, "This booking has already been reviewed.", exception);
       }
@@ -228,19 +239,27 @@ public class RatingServiceImpl implements RatingService {
     rating.setUpdatedAt(LocalDateTime.now());
     List<String> removedPublicIds = List.of();
     if (ratingDTO.getPhotos() != null) {
-      List<RatingPhoto> nextPhotos = toPhotoEntities(ratingDTO.getPhotos());
+      // Photos kept by the client come back as the same entities, so only really dropped ones are cleaned up.
+      List<RatingPhoto> nextPhotos = toPhotoEntities(ratingDTO.getPhotos(), rating);
       Set<String> retainedPublicIds = nextPhotos.stream()
-          .map(RatingPhoto::getPublicId)
-          .filter(pid -> pid != null && !pid.isBlank())
+          .map(photo -> derivePublicId(photo.getImageUrl()))
+          .filter(Objects::nonNull)
           .collect(Collectors.toSet());
-      removedPublicIds = rating.getPhotos().stream()
-          .map(RatingPhoto::getPublicId)
-          .filter(pid -> pid != null && !pid.isBlank() && !retainedPublicIds.contains(pid))
+      removedPublicIds = ownedPublicIds(rating).stream()
+          .filter(pid -> !retainedPublicIds.contains(pid))
           .toList();
       rating.replacePhotos(nextPhotos);
     }
 
-    Rating updatedRating = ratingRepository.save(rating);
+    Rating updatedRating;
+    try {
+      updatedRating = ratingRepository.saveAndFlush(rating);
+    } catch (DataIntegrityViolationException exception) {
+      if (isPhotoConflict(exception)) {
+        throw new ResponseStatusException(HttpStatus.CONFLICT, PHOTO_CONFLICT_MESSAGE, exception);
+      }
+      throw exception;
+    }
     scheduleCloudinaryCleanup(removedPublicIds);
     return convertToDTO(updatedRating, fetchUserProfile(updatedRating.getUserId()));
   }
@@ -251,10 +270,7 @@ public class RatingServiceImpl implements RatingService {
     Rating rating = ratingRepository.findById(id)
         .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Rating not found with id: " + id));
     ensureCanMutateRating(rating);
-    List<String> publicIdsToDelete = rating.getPhotos().stream()
-        .map(RatingPhoto::getPublicId)
-        .filter(pid -> pid != null && !pid.isBlank())
-        .toList();
+    List<String> publicIdsToDelete = ownedPublicIds(rating);
     ratingRepository.delete(rating);
     scheduleCloudinaryCleanup(publicIdsToDelete);
   }
@@ -363,7 +379,12 @@ public class RatingServiceImpl implements RatingService {
     return dto;
   }
 
-  private List<RatingPhoto> toPhotoEntities(List<RatingPhotoDTO> photoDTOs) {
+  /**
+   * Turns the requested photos into entities for {@code rating}. The public id always comes from the validated
+   * URL, never from the client: it decides which Cloudinary asset gets deleted later. Photos the rating
+   * already has are reused as they are; a photo of another rating is refused.
+   */
+  private List<RatingPhoto> toPhotoEntities(List<RatingPhotoDTO> photoDTOs, Rating rating) {
     if (photoDTOs == null || photoDTOs.isEmpty()) {
       return List.of();
     }
@@ -373,6 +394,7 @@ public class RatingServiceImpl implements RatingService {
     }
 
     LinkedHashSet<String> seenUrls = new LinkedHashSet<>();
+    Set<String> seenPublicIds = new HashSet<>();
     List<RatingPhoto> photos = new ArrayList<>();
 
     for (int index = 0; index < photoDTOs.size(); index++) {
@@ -384,22 +406,79 @@ public class RatingServiceImpl implements RatingService {
       if (imageUrl.length() > 2048) {
         throw new IllegalArgumentException("Review photo URL is too long.");
       }
-      if (!isTrustedReviewPhotoUrl(imageUrl, allowedCloudName)) {
+      String publicId = derivePublicId(imageUrl);
+      RatingPhoto current = findCurrentPhoto(rating, imageUrl, publicId);
+      if (current == null
+          && (publicId == null || !isTrustedReviewPhotoUrl(imageUrl, allowedCloudName))) {
         throw new IllegalArgumentException("Review photo URL must be a trusted Cloudinary image URL.");
       }
-      if (!seenUrls.add(imageUrl)) {
+      if (!seenUrls.add(imageUrl) || (publicId != null && !seenPublicIds.add(publicId))) {
         continue;
+      }
+      if (current != null) {
+        current.setPublicId(derivePublicId(current.getImageUrl()));
+        current.setSortOrder(index);
+        photos.add(current);
+        continue;
+      }
+      if (isUsedByAnotherRating(publicId, rating.getId())) {
+        throw new ResponseStatusException(HttpStatus.CONFLICT, PHOTO_CONFLICT_MESSAGE);
       }
 
       RatingPhoto photo = new RatingPhoto();
       photo.setImageUrl(imageUrl);
-      photo.setPublicId(validatePublicId(trimToNull(dto.getPublicId())));
+      photo.setPublicId(publicId);
       photo.setSortOrder(index);
       photo.setCreatedAt(LocalDateTime.now());
       photos.add(photo);
     }
 
     return photos;
+  }
+
+  private static RatingPhoto findCurrentPhoto(Rating rating, String imageUrl, String publicId) {
+    return rating.getPhotos().stream()
+        .filter(photo -> imageUrl.equals(photo.getImageUrl())
+            || (publicId != null && publicId.equals(derivePublicId(photo.getImageUrl()))))
+        .findFirst().orElse(null);
+  }
+
+  /**
+   * Assets this rating may delete. Derived from the photo URLs because public ids stored before the client
+   * value was ignored may be forged; assets another rating still shows are left alone.
+   */
+  private List<String> ownedPublicIds(Rating rating) {
+    return rating.getPhotos().stream()
+        .map(photo -> derivePublicId(photo.getImageUrl()))
+        .filter(Objects::nonNull)
+        .distinct()
+        .filter(publicId -> !isUsedByAnotherRating(publicId, rating.getId()))
+        .toList();
+  }
+
+  private boolean isUsedByAnotherRating(String publicId, String ratingId) {
+    return ratingRepository.findPhotosByImageUrlContaining(publicId).stream()
+        .filter(photo -> publicId.equals(derivePublicId(photo.getImageUrl())))
+        .anyMatch(photo -> photo.getRating() == null || !Objects.equals(photo.getRating().getId(), ratingId));
+  }
+
+  private static boolean isPhotoConflict(DataIntegrityViolationException exception) {
+    String message = exception.getMostSpecificCause().getMessage();
+    return message != null && message.toLowerCase(Locale.ROOT).contains("uq_rating_photos_public_id");
+  }
+
+  /** Cloudinary public id of a review photo URL, or null when the URL is not one our upload endpoint returns. */
+  static String derivePublicId(String imageUrl) {
+    if (imageUrl == null) {
+      return null;
+    }
+    try {
+      String path = new URI(imageUrl).getRawPath();
+      Matcher matcher = path == null ? null : REVIEW_PHOTO_PATH.matcher(path);
+      return matcher != null && matcher.matches() ? matcher.group(1) : null;
+    } catch (URISyntaxException exception) {
+      return null;
+    }
   }
 
   private List<RatingPhotoDTO> toPhotoDTOs(List<RatingPhoto> photos) {
@@ -525,16 +604,6 @@ public class RatingServiceImpl implements RatingService {
     if (value == null || !Double.isFinite(value) || value < 1 || value > 5) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, fieldName + " must be between 1 and 5.");
     }
-  }
-
-  private String validatePublicId(String publicId) {
-    if (publicId != null && publicId.length() > 512) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Review photo publicId is too long.");
-    }
-    if (publicId != null && !publicId.startsWith("airbnb/reviews/photos/")) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Review photo publicId is not owned by the review folder.");
-    }
-    return publicId;
   }
 
   private BookingReviewContextDTO fetchReviewContext(Jwt jwt, String bookingId) {

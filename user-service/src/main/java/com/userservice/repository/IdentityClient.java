@@ -78,6 +78,17 @@ public interface IdentityClient {
             @RequestParam("max") int max
     );
 
+    @GetMapping(
+            "/admin/realms/airbnb/users"
+    )
+    List<KeycloakUserResponse> findUsersByUsername(
+            @RequestHeader("Authorization") String token,
+
+            @RequestParam("username") String username,
+
+            @RequestParam("exact") boolean exact
+    );
+
     @PutMapping(
             value = "/admin/realms/airbnb/users/{userId}",
             consumes = MediaType.APPLICATION_JSON_VALUE

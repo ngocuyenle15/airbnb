@@ -8,6 +8,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
+import java.io.IOException;
 import java.util.List;
 
 @Component
@@ -43,8 +44,8 @@ public class NotificationKafkaListener {
 
     @KafkaListener(topics = "${notification.kafka.topic:notification.events}")
     public void handle(byte[] message) {
+        NotificationEvent event = parse(message);
         try {
-            NotificationEvent event = objectMapper.readValue(message, NotificationEvent.class);
             if (RETIRED_MESSAGE_TYPE.equalsIgnoreCase(event.getEventType())) {
                 log.debug("Ignoring retired MESSAGE notification event");
                 return;
@@ -62,6 +63,31 @@ public class NotificationKafkaListener {
             log.error("Failed to process notification kafka event; leaving it unacknowledged for retry", ex);
             throw new IllegalStateException("Failed to process notification event", ex);
         }
+    }
+
+    /**
+     * Replays events that failed on the main topic (user-service or MongoDB down). Safe to repeat: saved
+     * notifications are unique by eventId.
+     */
+    @KafkaListener(
+            topics = "${notification.kafka.topic:notification.events}.DLT",
+            containerFactory = "dltKafkaListenerContainerFactory"
+    )
+    public void replayDeadLetter(byte[] message) {
+        handle(message);
+    }
+
+    private NotificationEvent parse(byte[] message) {
+        NotificationEvent event;
+        try {
+            event = objectMapper.readValue(message, NotificationEvent.class);
+        } catch (IOException ex) {
+            throw new InvalidEventException("Failed to deserialize notification event", ex);
+        }
+        if (event == null) {
+            throw new InvalidEventException("Notification event is empty");
+        }
+        return event;
     }
 
     private void fanOutToAdmins(NotificationEvent event) {

@@ -184,6 +184,30 @@ const waitForReconnect = (delayMs: number, signal: AbortSignal) =>
     );
   });
 
+const isTabActive = () =>
+  document.visibilityState === "visible" && document.hasFocus();
+
+/** Resolves once the user is on this tab: shown again, focused, or active already. */
+const waitForTabActivation = (signal: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    if (signal.aborted || isTabActive()) {
+      resolve();
+      return;
+    }
+    const finish = () => {
+      window.removeEventListener("focus", finish);
+      document.removeEventListener("visibilitychange", handleVisibility);
+      signal.removeEventListener("abort", finish);
+      resolve();
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") finish();
+    };
+    window.addEventListener("focus", finish);
+    document.addEventListener("visibilitychange", handleVisibility);
+    signal.addEventListener("abort", finish);
+  });
+
 export default function NotificationBell() {
   const isAuthenticated = useSelector(selectIsAuthenticated);
   const token = useSelector((state: RootState) => state.auth.token);
@@ -282,6 +306,7 @@ export default function NotificationBell() {
       if (!sessionKey || signal?.aborted) return;
 
       setLoading(true);
+      const knownIds = new Set(itemsRef.current.map((item) => item.id));
       try {
         // Ask for one extra item: the list endpoint returns at most `limit`, so this is the only
         // way to know whether "Load more" has anything to load.
@@ -293,8 +318,16 @@ export default function NotificationBell() {
         if (signal?.aborted) return;
 
         const fetched = listResponse.data.items ?? [];
-        const rawItems = fetched.slice(0, limit);
-        const nextUnread = listResponse.data.totalUnread ?? 0;
+        // Pushed by the stream while this request was running and missing from its answer: the
+        // answer is older than those items, so it must not remove them.
+        const fetchedIds = new Set(fetched.map((item) => item.id));
+        const pushedMeanwhile = itemsRef.current.filter(
+          (item) => !knownIds.has(item.id) && !fetchedIds.has(item.id),
+        );
+        const rawItems = [...pushedMeanwhile, ...fetched.slice(0, limit)];
+        const nextUnread =
+          (listResponse.data.totalUnread ?? 0) +
+          pushedMeanwhile.filter((item) => !item.read).length;
 
         itemsRef.current = rawItems;
         unreadRef.current = nextUnread;
@@ -330,6 +363,9 @@ export default function NotificationBell() {
       const cached = readCache();
       loadedCacheKeyRef.current = sessionKey;
       if (cached) {
+        // Keep the ref in step now: the refresh below must see these as already known items.
+        itemsRef.current = cached.items;
+        unreadRef.current = cached.unreadCount;
         setItems(cached.items);
         setUnreadCount(cached.unreadCount);
       }
@@ -347,9 +383,20 @@ export default function NotificationBell() {
       let reconnectDelayMs = 1000;
 
       while (!controller.signal.aborted) {
+        let connected = false;
+        let evicted = false;
         try {
           await notificationAPI.stream({
             signal: controller.signal,
+            onConnected: () => {
+              connected = true;
+              // Load the list only now that the server pushes to this stream. Loading it before
+              // reconnecting missed everything created in between.
+              void refreshNotifications(pageSizeRef.current, controller.signal);
+            },
+            onEvicted: () => {
+              evicted = true;
+            },
             onNotification: (notification) => {
               if (!notification.id || notification.type === "MESSAGE") return;
 
@@ -375,7 +422,6 @@ export default function NotificationBell() {
               writeCache(nextItems, nextUnread);
             },
           });
-          reconnectDelayMs = 1000;
         } catch (error) {
           if (
             controller.signal.aborted ||
@@ -386,7 +432,16 @@ export default function NotificationBell() {
         }
 
         if (controller.signal.aborted) return;
-        await refreshNotifications(pageSizeRef.current, controller.signal);
+        if (evicted) {
+          // Too many tabs. Reconnecting right away would push out another tab, which would push
+          // out the next one, forever. Only the tab the user is on may take a slot again.
+          await waitForTabActivation(controller.signal);
+        } else if (connected) {
+          reconnectDelayMs = 1000;
+        } else {
+          // The stream is unavailable: fall back to loading the list between attempts.
+          await refreshNotifications(pageSizeRef.current, controller.signal);
+        }
         await waitForReconnect(reconnectDelayMs, controller.signal);
         reconnectDelayMs = Math.min(reconnectDelayMs * 2, 30000);
       }

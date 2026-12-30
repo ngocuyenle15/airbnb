@@ -12,6 +12,7 @@ import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public interface RefundOutboxRepository extends JpaRepository<RefundOutbox, UUID> {
@@ -41,5 +42,21 @@ public interface RefundOutboxRepository extends JpaRepository<RefundOutbox, UUID
             """)
     java.math.BigDecimal sumActiveRefundAmountByBookingId(@Param("bookingId") UUID bookingId);
 
-    List<RefundOutbox> findByStatusOrderByCreatedAtDesc(RefundOutbox.Status status);
+    @Query("""
+            SELECT COALESCE(SUM(r.platformFeeRefundAmount), 0) FROM RefundOutbox r
+            WHERE r.bookingId = :bookingId
+            AND r.status IN (
+                com.bookingservice.entity.RefundOutbox.Status.PENDING,
+                com.bookingservice.entity.RefundOutbox.Status.SENT
+            )
+            """)
+    java.math.BigDecimal sumActivePlatformFeeRefundByBookingId(@Param("bookingId") UUID bookingId);
+
+    boolean existsByBookingIdAndStatusIn(UUID bookingId, List<RefundOutbox.Status> statuses);
+
+    List<RefundOutbox> findByStatusOrderByCreatedAtDescIdDesc(RefundOutbox.Status status, Pageable pageable);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT r FROM RefundOutbox r WHERE r.id = :id")
+    Optional<RefundOutbox> findByIdForUpdate(@Param("id") UUID id);
 }

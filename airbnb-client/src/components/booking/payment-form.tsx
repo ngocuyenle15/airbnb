@@ -2,6 +2,7 @@
 
 import { isAxiosError } from "axios";
 import Link from "next/link";
+import { usePathname, useSearchParams } from "next/navigation";
 import React from "react";
 import { useSelector } from "react-redux";
 import { checkout } from "@/api/endpoints/booking";
@@ -42,6 +43,12 @@ export default function PaymentForm({
   const rawToken = useSelector((state: RootState) => state.auth.token);
   const rawAuthStatus = useSelector((state: RootState) => state.auth.status);
   const { run, pending } = useSingleFlight();
+  const pathname = usePathname();
+  const query = useSearchParams().toString();
+  // Come back to this checkout, with its dates and guests, after signing in.
+  const loginHref = `/login?next=${encodeURIComponent(
+    query ? `${pathname}?${query}` : pathname,
+  )}`;
 
   React.useEffect(() => {
     setMounted(true);
@@ -144,7 +151,7 @@ export default function PaymentForm({
         <div className="flex flex-col gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between">
           <span>Vui lòng đăng nhập để tiếp tục đặt phòng và thanh toán.</span>
           <Link
-            href="/login"
+            href={loginHref}
             className="inline-flex shrink-0 items-center justify-center rounded-full bg-zinc-900 px-4 py-2 text-xs font-semibold text-white hover:bg-zinc-800"
           >
             Đăng nhập

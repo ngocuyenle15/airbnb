@@ -42,6 +42,13 @@ public record ListingSearchCriteria(
         ListingSearchSort sort,
         int limit
 ) {
+    /** Distances use coordinates rounded to 2 decimals (up to ~0.8 km off), so smaller radii are meaningless. */
+    public static final double MIN_RADIUS_KM = 1.0;
+
+    public static double atLeastMinRadius(double radiusKm) {
+        return Math.max(radiusKm, MIN_RADIUS_KM);
+    }
+
     public static ListingSearchCriteria from(ListingFilterRequest request, int limit) {
         ListingFilterRequest source = request != null ? request : new ListingFilterRequest();
         boolean hasCoordinates = source.getLatitude() != null && source.getLongitude() != null;
@@ -66,7 +73,7 @@ public record ListingSearchCriteria(
                 source.getCheckOut(),
                 hasCoordinates ? source.getLatitude().doubleValue() : null,
                 hasCoordinates ? source.getLongitude().doubleValue() : null,
-                hasCoordinates ? source.getRadiusKm() : null,
+                hasCoordinates && source.getRadiusKm() != null ? atLeastMinRadius(source.getRadiusKm()) : null,
                 nonNullValues(source.getAmenityIds()).stream().distinct().toList(),
                 normalizeAmenityNames(source.getAmenityNames()),
                 ListingSearchSort.from(source.getSortBy()),

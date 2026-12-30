@@ -138,8 +138,9 @@ export interface AvailabilityResponse {
   listingId: string;
   date: string;
   isAvailable: boolean;
-  minNights?: number;
-  maxNights?: number;
+  minNights?: number | null;
+  /** null or missing = no limit. */
+  maxNights?: number | null;
 }
 
 export interface ListingResponse {
@@ -303,6 +304,8 @@ export interface AvailabilityPayload {
   isAvailable: boolean;
   minNights?: number;
   maxNights?: number;
+  /** Removes the stored maximum: a missing maxNights only means "keep what is stored". */
+  clearMaxNights?: boolean;
 }
 
 const getCurrentToken = (token: string | null) => {

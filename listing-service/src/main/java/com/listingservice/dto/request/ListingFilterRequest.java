@@ -2,6 +2,7 @@ package com.listingservice.dto.request;
 
 import com.listingservice.constant.PropertyType;
 import com.listingservice.constant.RoomType;
+import com.listingservice.service.pricing.StayPriceCalculator;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.AssertTrue;
@@ -111,7 +112,8 @@ public class ListingFilterRequest {
         return checkIn != null
                 && checkOut != null
                 && !checkIn.isBefore(LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")))
-                && checkOut.isAfter(checkIn);
+                && checkOut.isAfter(checkIn)
+                && !StayPriceCalculator.exceedsMaxStay(checkIn, checkOut);
     }
 
     @AssertTrue(message = "COORDINATES_INVALID")

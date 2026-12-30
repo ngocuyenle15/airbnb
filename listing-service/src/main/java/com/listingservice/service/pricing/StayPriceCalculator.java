@@ -7,6 +7,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumSet;
@@ -37,6 +38,8 @@ import java.util.Set;
  */
 public final class StayPriceCalculator {
 
+    /** Longest stay that is priced or checked; every night is materialised, so it must be bounded. */
+    public static final int MAX_STAY_NIGHTS = 366;
     public static final int WEEKLY_MIN_NIGHTS = 7;
     public static final int MONTHLY_MIN_NIGHTS = 28;
     public static final Set<DayOfWeek> WEEKEND_NIGHTS = EnumSet.of(DayOfWeek.FRIDAY, DayOfWeek.SATURDAY);
@@ -77,6 +80,9 @@ public final class StayPriceCalculator {
         Objects.requireNonNull(checkOut, "checkOut");
         if (!checkOut.isAfter(checkIn)) {
             throw new IllegalArgumentException("checkOut must be after checkIn");
+        }
+        if (exceedsMaxStay(checkIn, checkOut)) {
+            throw new IllegalArgumentException("stay must not exceed " + MAX_STAY_NIGHTS + " nights");
         }
 
         BigDecimal basePrice = positiveOrNull(pricing == null ? null : pricing.getBasePrice());
@@ -124,6 +130,10 @@ public final class StayPriceCalculator {
                 serviceFee,
                 total
         );
+    }
+
+    public static boolean exceedsMaxStay(LocalDate checkIn, LocalDate checkOut) {
+        return ChronoUnit.DAYS.between(checkIn, checkOut) > MAX_STAY_NIGHTS;
     }
 
     private static BigDecimal nightlyPrice(

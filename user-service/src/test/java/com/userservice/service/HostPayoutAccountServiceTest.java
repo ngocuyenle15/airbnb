@@ -24,6 +24,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -117,6 +118,32 @@ class HostPayoutAccountServiceTest {
         doThrow(new RuntimeException("keycloak down")).when(userService).becomeHost(KC_ID);
 
         assertThatThrownBy(() -> service.verify(created.id())).hasMessage("keycloak down");
+        assertThat(store.getFirst().getStatus()).isEqualTo(HostPayoutAccountStatus.PENDING_VERIFICATION);
+    }
+
+    /** USER-01: the admin must be able to press Verify again after Keycloak failed. */
+    @Test
+    void verifyCanBeRetriedAfterTheRoleGrantFailed() {
+        var created = service.create(KC_ID, request(true));
+        doThrow(new RuntimeException("keycloak down")).doNothing().when(userService).becomeHost(KC_ID);
+        assertThatThrownBy(() -> service.verify(created.id())).hasMessage("keycloak down");
+
+        assertThat(service.verify(created.id()).status()).isEqualTo(HostPayoutAccountStatus.VERIFIED);
+
+        verify(userService, times(2)).becomeHost(KC_ID);
+    }
+
+    /** USER-01: accounts already stuck as VERIFIED without the HOST role are repairable, real hosts still conflict. */
+    @Test
+    void verifyingAStuckVerifiedAccountOnlyRepeatsTheGrant() {
+        var created = service.create(KC_ID, request(true));
+        store.getFirst().setStatus(HostPayoutAccountStatus.VERIFIED);
+
+        assertThat(service.verify(created.id()).status()).isEqualTo(HostPayoutAccountStatus.VERIFIED);
+        verify(userService).becomeHost(KC_ID);
+
+        user.setAccountRole(UserRole.HOST);
+        assertThatThrownBy(() -> service.verify(created.id())).isInstanceOf(BusinessConflictException.class);
     }
 
     @Test

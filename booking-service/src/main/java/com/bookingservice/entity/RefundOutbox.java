@@ -35,7 +35,10 @@ import java.util.UUID;
 @Table(name = "refund_outbox",
         uniqueConstraints = @UniqueConstraint(name = "uk_refund_outbox_cause",
                 columnNames = {"business_cause", "business_cause_id"}),
-        indexes = @Index(name = "idx_refund_outbox_due", columnList = "status, next_attempt_at"))
+        indexes = {
+                @Index(name = "idx_refund_outbox_due", columnList = "status, next_attempt_at"),
+                @Index(name = "idx_refund_outbox_booking", columnList = "booking_id")
+        })
 @Getter
 @Setter
 @Builder
@@ -54,6 +57,10 @@ public class RefundOutbox {
 
     @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal amount;
+
+    /** Part of {@link #amount} that gives back the platform fee. Null on old rows means zero. */
+    @Column(name = "platform_fee_refund_amount", precision = 19, scale = 2)
+    private BigDecimal platformFeeRefundAmount;
 
     @Column(nullable = false, length = 64)
     private String reason;

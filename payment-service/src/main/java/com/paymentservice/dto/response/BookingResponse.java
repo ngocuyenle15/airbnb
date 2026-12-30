@@ -30,6 +30,8 @@ public class BookingResponse {
     private Long platformFeeAmount;
     private Long hostAmount;
     private boolean hasOpenComplaint;
+    /** booking-service still has refunds not accepted by payment-service (C3). */
+    private boolean hasUnsentRefund;
     private String currency;
     private BookingStatus status;
     private String statusDisplayName;

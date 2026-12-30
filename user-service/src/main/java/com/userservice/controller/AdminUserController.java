@@ -2,6 +2,7 @@ package com.userservice.controller;
 
 import com.userservice.dto.ApiResponse;
 import com.userservice.dto.response.AdminUserResponseDTO;
+import com.userservice.service.HostListingBlockService;
 import com.userservice.service.UserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -25,6 +26,7 @@ import java.util.Map;
 @RequestMapping("/admin/users")
 public class AdminUserController {
   private final UserService userService;
+  private final HostListingBlockService hostListingBlockService;
 
   @GetMapping
   public ResponseEntity<ApiResponse<Page<AdminUserResponseDTO>>> getAdminUsers(
@@ -60,6 +62,10 @@ public class AdminUserController {
     } catch (IllegalArgumentException exception) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, exception.getMessage());
     }
+    if (!hostListingBlockService.propagate(jwt.getTokenValue(), keycloakUserId, true)) {
+      return listingsNotUpdated(
+          "The account was blocked, but its listings could not be hidden. Block the user again to retry.");
+    }
 
     return ResponseEntity.ok(ApiResponse.<Void>builder()
         .success(true)
@@ -93,6 +99,10 @@ public class AdminUserController {
       throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Admin role required");
     }
     userService.setAdminUserBlocked(keycloakUserId, false, jwt.getSubject());
+    if (!hostListingBlockService.propagate(jwt.getTokenValue(), keycloakUserId, false)) {
+      return listingsNotUpdated(
+          "The account was unblocked, but its listings could not be restored. Unblock the user again to retry.");
+    }
 
     return ResponseEntity.ok(ApiResponse.<Void>builder()
         .success(true)
@@ -109,6 +119,13 @@ public class AdminUserController {
         .success(true)
         .message("Active admin IDs retrieved")
         .data(userService.getActiveAdminKeycloakIds())
+        .build());
+  }
+
+  private static ResponseEntity<ApiResponse<Void>> listingsNotUpdated(String message) {
+    return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(ApiResponse.<Void>builder()
+        .success(false)
+        .message(message)
         .build());
   }
 

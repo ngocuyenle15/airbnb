@@ -19,6 +19,8 @@ export type PaymentLifecycleStatus =
   | "REFUNDED"
   | "REFUND_FAILED";
 
+export type RefundSummaryStatus = "NONE" | "PENDING" | "COMPLETED" | "FAILED";
+
 export type HostCancellationReasonCode =
   | "PROPERTY_DAMAGE"
   | "PERSONAL_EMERGENCY"
@@ -211,7 +213,11 @@ export interface BookingPaymentSummary {
   currency: string;
   refundPolicy?: string | null;
   providerTransactionReference?: string | null;
-  paymentStatus?: PaymentLifecycleStatus | null;
+  /** NOT_REFUNDED: a cancelled booking whose payment has no refund. */
+  paymentStatus?: PaymentLifecycleStatus | "NOT_REFUNDED" | null;
+  refundStatus?: RefundSummaryStatus | null;
+  refundedAmount?: number | null;
+  refundRequestedAmount?: number | null;
 }
 
 export interface BookingCancellationPolicy {

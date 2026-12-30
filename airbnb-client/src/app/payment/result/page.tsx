@@ -82,10 +82,9 @@ function PaymentResultContent() {
   const refunded = status === "REFUNDED";
   const partiallyRefunded = status === "PARTIALLY_REFUNDED";
   const isRefundStatus = refundPending || refunded || partiallyRefunded;
-  const failed =
-    status === "PAYMENT_FAILED" ||
-    status === "PAYMENT_CANCELLED" ||
-    status === "REFUND_FAILED";
+  // The guest was charged: never say that no payment was confirmed.
+  const refundFailed = status === "REFUND_FAILED";
+  const failed = status === "PAYMENT_FAILED" || status === "PAYMENT_CANCELLED";
 
   const title = paid
     ? "Thanh toán thành công"
@@ -95,11 +94,13 @@ function PaymentResultContent() {
         ? "Đã hoàn tiền một phần"
         : refundPending
           ? "Đang xử lý hoàn tiền"
-          : failed
-            ? "Thanh toán chưa thành công"
-            : error
-              ? "Không thể xác nhận thanh toán"
-              : "Đang xác nhận thanh toán";
+          : refundFailed
+            ? "Hoàn tiền chưa thành công"
+            : failed
+              ? "Thanh toán chưa thành công"
+              : error
+                ? "Không thể xác nhận thanh toán"
+                : "Đang xác nhận thanh toán";
 
   const description =
     error ??
@@ -111,11 +112,13 @@ function PaymentResultContent() {
           ? "Một phần khoản thanh toán cho đặt phòng này đã được hoàn lại theo chính sách hủy."
           : refundPending
             ? "Yêu cầu hoàn tiền của bạn đang được xử lý. Vui lòng kiểm tra chi tiết trong trang chuyến đi."
-            : failed
-              ? "Giao dịch đã bị hủy hoặc không thành công. Không có khoản thanh toán nào được xác nhận."
-              : "Vui lòng chờ trong khi hệ thống nhận xác nhận từ VNPAY.");
+            : refundFailed
+              ? "Đã nhận thanh toán của bạn nhưng hoàn tiền chưa thành công. Bộ phận hỗ trợ sẽ xử lý, vui lòng không thanh toán lại và giữ mã giao dịch bên dưới."
+              : failed
+                ? "Giao dịch đã bị hủy hoặc không thành công. Không có khoản thanh toán nào được xác nhận."
+                : "Vui lòng chờ trong khi hệ thống nhận xác nhận từ VNPAY.");
 
-  const hasTripDestination = paid || isRefundStatus;
+  const hasTripDestination = paid || isRefundStatus || refundFailed;
   const tripDestination = payment?.bookingId
     ? `/trips/${encodeURIComponent(payment.bookingId)}`
     : "/trips";

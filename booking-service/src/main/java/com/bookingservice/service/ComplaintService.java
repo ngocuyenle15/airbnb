@@ -38,6 +38,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -49,6 +50,7 @@ public class ComplaintService {
     private static final int COMPLAINT_WINDOW_HOURS = 24;
     private static final int HOST_RESPONSE_DEADLINE_HOURS = 24;
     private static final int COMPLAINT_SCHEDULER_BATCH_SIZE = 100;
+    private static final DateTimeFormatter NOTIFICATION_TIME = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
 
     private static final List<ComplaintStatus> ACTIVE_COMPLAINT_STATUSES = List.of(
             ComplaintStatus.WAITING_HOST_RESPONSE,
@@ -295,8 +297,8 @@ public class ComplaintService {
                     throw BusinessException.conflict("Booking has already been fully refunded or queued for full refund");
                 }
                 complaint.setRefundAmount(amount);
-                createRefund(jwt, booking, amount, "COMPLAINT_FULL_REFUND", "Complaint decision " + complaintId,
-                        "COMPLAINT_DECISION", complaintId);
+                refundOutboxService.enqueue(booking.getBookingId(), amount, remainingPlatformFee(booking),
+                        "COMPLAINT_FULL_REFUND", "Complaint decision " + complaintId, "COMPLAINT_DECISION", complaintId);
                 publishRefundCreated(booking, amount, "COMPLAINT_DECISION", complaintId);
                 if (booking.getStatus() == BookingStatus.CHECKED_IN || isCheckedInForComplaint(booking, now)) {
                     booking.setStatus(BookingStatus.CANCELLED_BY_ADMIN);
@@ -360,7 +362,10 @@ public class ComplaintService {
         publishBookingCancelledByAdmin(saved);
 
         if (refundAmount != null && refundAmount.compareTo(BigDecimal.ZERO) > 0) {
-            createRefund(jwt, saved, money(refundAmount), "ADMIN_FORCE_CANCELLATION",
+            // The platform fee goes back to the guest only when nothing of the payment is kept.
+            boolean fullRefund = refundAmount.compareTo(remainingRefundableAmount(saved)) == 0;
+            refundOutboxService.enqueue(saved.getBookingId(), money(refundAmount),
+                    fullRefund ? remainingPlatformFee(saved) : BigDecimal.ZERO, "ADMIN_FORCE_CANCELLATION",
                     "Admin force cancellation: " + request.getAdminNote(), "ADMIN_FORCE_CANCELLATION", saved.getBookingId());
             publishRefundCreated(saved, money(refundAmount), "ADMIN_FORCE_CANCELLATION", saved.getBookingId());
         }
@@ -406,6 +411,7 @@ public class ComplaintService {
                 ListingSuspensionRequest.builder()
                         .suspendedUntil(request.getSuspendedUntil())
                         .reason(request.getReason())
+                        .overrideExisting(true)
                         .build());
         publishListingSuspendedNotification(
                 listingId,
@@ -456,6 +462,12 @@ public class ComplaintService {
             alreadyQueued = BigDecimal.ZERO;
         }
         return money(total.subtract(alreadyQueued).max(BigDecimal.ZERO));
+    }
+
+    private BigDecimal remainingPlatformFee(Booking booking) {
+        BigDecimal alreadyReturned = refundOutboxService.sumActivePlatformFeeRefundByBookingId(booking.getBookingId());
+        BigDecimal fee = BigDecimal.valueOf(BookingService.computePlatformFeeAmount(booking));
+        return money(alreadyReturned == null ? fee : fee.subtract(alreadyReturned).max(BigDecimal.ZERO));
     }
 
     private void assertRefundWithinRemainingTotal(Booking booking, BigDecimal requested) {
@@ -696,8 +708,9 @@ public class ComplaintService {
         payload.put("listingName", listingName != null && !listingName.isBlank()
                 ? listingName
                 : "Listing " + listingId);
-        payload.put("suspendedAt", LocalDateTime.now(BookingService.BUSINESS_ZONE));
-        payload.put("suspendedUntil", suspendedUntil);
+        // ISO strings: the Kafka serializer writes a LocalDateTime as an array of numbers.
+        payload.put("suspendedAt", BookingService.isoText(LocalDateTime.now(BookingService.BUSINESS_ZONE)));
+        payload.put("suspendedUntil", BookingService.isoText(suspendedUntil));
         payload.put("content", content != null ? content : "");
 
         String resolvedListingName = listingName != null && !listingName.isBlank()
@@ -707,7 +720,7 @@ public class ComplaintService {
                 ? "Admin suspended: " + resolvedListingName
                 : "Admin restored: " + resolvedListingName;
         String explicitMessage = "LISTING_SUSPENDED".equals(eventType)
-                ? (suspendedUntil != null ? " until " + suspendedUntil : "")
+                ? (suspendedUntil != null ? " until " + NOTIFICATION_TIME.format(suspendedUntil) : "")
                         + (content != null && !content.isBlank() ? ". Reason: " + content : ".")
                 : (content != null && !content.isBlank() ? ". Note: " + content : ".");
 

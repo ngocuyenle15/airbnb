@@ -61,4 +61,12 @@ public class ServiceTokenProvider {
         expiresAt = now.plusSeconds(lifetime);
         return cachedBearerToken;
     }
+
+    /** Drops the cached token after a 401, unless another thread has already replaced it. */
+    public synchronized void invalidate(String rejectedBearerToken) {
+        if (rejectedBearerToken != null && rejectedBearerToken.equals(cachedBearerToken)) {
+            cachedBearerToken = null;
+            expiresAt = Instant.EPOCH;
+        }
+    }
 }

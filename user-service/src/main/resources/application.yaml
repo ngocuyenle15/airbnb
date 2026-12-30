@@ -15,6 +15,15 @@ spring:
       max-file-size: 5MB
       max-request-size: 6MB
 
+  cloud:
+    openfeign:
+      client:
+        config:
+          # Creating a user hashes the password; 3s (FeignConfig) is too short on a busy or just started Keycloak.
+          identity-client:
+            connect-timeout: 1000
+            read-timeout: 6000
+
   security:
     oauth2:
       resourceserver:

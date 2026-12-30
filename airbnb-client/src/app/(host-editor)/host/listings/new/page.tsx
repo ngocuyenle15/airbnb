@@ -32,7 +32,7 @@ import {
   type RoomType,
   unwrapApiData,
 } from "@/api/endpoints/listing";
-import { uploadAPI } from "@/api/endpoints/upload";
+import { UPLOAD_CONCURRENCY, uploadAPI } from "@/api/endpoints/upload";
 import AmenityPicker from "@/components/listing/AmenityPicker";
 import LocationPickerMap from "@/components/listing/LocationPickerMap";
 import { formatPrice } from "@/contants";
@@ -45,6 +45,7 @@ import {
   type PhotoRejection,
   splitValidPhotos,
 } from "@/lib/photo-upload";
+import { settleWithConcurrency } from "@/lib/settle-with-concurrency";
 import type { RootState } from "@/store";
 import { extractApiErrorMessage } from "@/types/api.type";
 
@@ -487,8 +488,10 @@ export default function NewListingPage() {
     );
     setError("");
     try {
-      const uploadResults = await Promise.allSettled(
-        selectedFiles.map(async (file, index) => {
+      const uploadResults = await settleWithConcurrency(
+        selectedFiles,
+        UPLOAD_CONCURRENCY,
+        async (file, index) => {
           const response = await uploadAPI.uploadImage(
             token,
             file,
@@ -513,9 +516,9 @@ export default function NewListingPage() {
             Math.min(100, Math.round((totalUploaded / totalBytes) * 100)),
           );
           return response.data.data.url;
-        }),
+        },
       );
-      // allSettled keeps the selection order, so photos stay in the order the host picked.
+      // Results keep the selection order, so photos stay in the order the host picked.
       const uploadedUrls: string[] = [];
       uploadResults.forEach((result, index) => {
         if (result.status === "fulfilled") uploadedUrls.push(result.value);

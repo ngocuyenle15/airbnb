@@ -20,3 +20,7 @@ vnpay:
 eureka:
   client:
     enabled: false
+# The reconciliation job runs right after startup and would call the real VNPAY API.
+payment:
+  reconciliation:
+    enabled: false

@@ -16,4 +16,10 @@ public class ListingSuspensionRequest {
 
     @NotBlank
     private String reason;
+
+    /**
+     * true replaces the end date of a running suspension (may shorten it). null/false can only
+     * extend it: indefinite wins, otherwise the later date.
+     */
+    private Boolean overrideExisting;
 }

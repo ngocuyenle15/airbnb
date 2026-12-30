@@ -28,9 +28,6 @@ import java.util.UUID;
 @Service
 @Slf4j
 public class PayoutService {
-    private static final List<RefundStatus> IN_FLIGHT_REFUND_STATUSES =
-            List.of(RefundStatus.PENDING, RefundStatus.PROCESSING);
-
     private final PayoutRepository payoutRepository;
     private final PaymentRepository paymentRepository;
     private final BookingClient bookingClient;
@@ -136,10 +133,11 @@ public class PayoutService {
         if (!isPaymentEligibleForPayout(payout, now)) {
             return;
         }
-        if (hasInFlightRefunds(payout.getBookingId())) {
+        // C3: also covers refunds booking-service has decided but not handed over yet.
+        if (booking.isHasUnsentRefund() || hasUnresolvedRefunds(payout.getBookingId())) {
             payout.setStatus(PayoutStatus.ON_HOLD);
             payout.setScheduledAt(now.plusMinutes(30));
-            payout.setFailureReason("Payout held while refund is in flight");
+            payout.setFailureReason("Payout held while a guest refund is unresolved");
             payoutRepository.save(payout);
             return;
         }
@@ -235,11 +233,11 @@ public class PayoutService {
         return null;
     }
 
-    private boolean hasInFlightRefunds(UUID bookingId) {
+    private boolean hasUnresolvedRefunds(UUID bookingId) {
         if (refundRepository == null || bookingId == null) {
             return false;
         }
-        BigDecimal sum = refundRepository.sumRefundAmountByBookingIdAndStatusIn(bookingId, IN_FLIGHT_REFUND_STATUSES);
+        BigDecimal sum = refundRepository.sumRefundAmountByBookingIdAndStatusIn(bookingId, RefundService.UNRESOLVED_REFUND_STATUSES);
         return sum != null && sum.signum() > 0;
     }
 

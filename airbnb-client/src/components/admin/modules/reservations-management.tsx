@@ -12,6 +12,10 @@ import {
 } from "@/api/endpoints/admin";
 import { useAdminToken } from "@/components/admin/admin-shell";
 import {
+  parseForceCancelRefund,
+  remainingRefundable,
+} from "@/components/admin/force-cancel-refund";
+import {
   AdminCard,
   AdminEmptyState,
   AdminErrorState,
@@ -294,14 +298,12 @@ export function ReservationsManagementModule() {
       });
   }
 
-  const parsedForceCancelRefund = (() => {
-    const trimmed = forceCancelRefundAmount.trim();
-    if (!trimmed) return 0;
-    if (!/^\d+$/.test(trimmed)) return Number.NaN;
-    const amount = Number(trimmed);
-    return Number.isSafeInteger(amount) && amount >= 0 ? amount : Number.NaN;
-  })();
-  const forceCancelRefundInvalid = Number.isNaN(parsedForceCancelRefund);
+  const forceCancelRemaining = remainingRefundable(detail);
+  const forceCancelRefund = parseForceCancelRefund(
+    forceCancelRefundAmount,
+    forceCancelRemaining ?? selected?.totalAmount,
+  );
+  const forceCancelRefundInvalid = !forceCancelRefund.valid;
 
   async function handleForceCancel() {
     if (
@@ -321,10 +323,7 @@ export function ReservationsManagementModule() {
         await forceCancelAdminBooking(token, bookingId, {
           reason: forceCancelReason.trim(),
           adminNote: forceCancelAdminNote.trim(),
-          refundAmount:
-            typeof parsedForceCancelRefund === "number"
-              ? parsedForceCancelRefund
-              : undefined,
+          refundAmount: forceCancelRefund.amount,
         });
 
         setItems((current) =>
@@ -626,7 +625,7 @@ export function ReservationsManagementModule() {
                       variant="outline"
                       className="h-10 rounded-[8px]"
                     >
-                      <Link href="/admin/transactions">
+                      <Link href="/admin/refunds">
                         View refund records
                         <ExternalLink className="ml-2 size-3.5" />
                       </Link>
@@ -849,7 +848,7 @@ export function ReservationsManagementModule() {
                 disabled={forceCancelling}
               />
             </FieldLabel>
-            <FieldLabel label="Refund amount *">
+            <FieldLabel label="Refund amount (optional)">
               <Input
                 value={forceCancelRefundAmount}
                 onChange={(event) => {
@@ -857,17 +856,23 @@ export function ReservationsManagementModule() {
                   if (forceCancelError) setForceCancelError(null);
                 }}
                 inputMode="numeric"
-                placeholder={
-                  selected
-                    ? `Whole amount > 0 (max ${selected.totalAmount})`
-                    : "Whole amount > 0"
-                }
+                placeholder="Leave empty for no refund"
                 aria-invalid={forceCancelRefundInvalid || undefined}
                 disabled={forceCancelling}
               />
               {forceCancelRefundAmount.trim() && forceCancelRefundInvalid ? (
                 <p className="text-xs text-red-600">
-                  Enter a positive whole number.
+                  Enter a whole number that is not above the refundable amount.
+                </p>
+              ) : null}
+              {selected && !forceCancelRefundInvalid ? (
+                <p className="text-xs text-[#6a6a6a]">
+                  {forceCancelRefund.amount
+                    ? `The guest will be refunded ${formatCurrency(forceCancelRefund.amount, selected.currency)}.`
+                    : "The booking will be cancelled without a refund."}
+                  {forceCancelRemaining !== null
+                    ? ` Still refundable: ${formatCurrency(forceCancelRemaining, selected.currency)}.`
+                    : ""}
                 </p>
               ) : null}
             </FieldLabel>
@@ -903,7 +908,11 @@ export function ReservationsManagementModule() {
               }
               onClick={() => void handleForceCancel()}
             >
-              {forceCancelling ? "Cancelling..." : "Confirm force cancel"}
+              {forceCancelling
+                ? "Cancelling..."
+                : forceCancelRefund.amount
+                  ? "Confirm force cancel"
+                  : "Force cancel without refund"}
             </Button>
           </DialogFooter>
         </DialogContent>

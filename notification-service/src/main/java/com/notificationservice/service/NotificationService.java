@@ -20,7 +20,10 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.text.NumberFormat;
+import java.time.DateTimeException;
 import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -32,6 +35,7 @@ import java.util.Set;
 @Slf4j
 public class NotificationService {
     private static final String RETIRED_MESSAGE_TYPE = "MESSAGE";
+    private static final DateTimeFormatter DISPLAY_DATE_TIME = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
     private static final Set<String> SAFE_META_KEYS = Set.of(
             "bookingId",
             "listingId",
@@ -192,6 +196,10 @@ public class NotificationService {
                 }
             }
         });
+        LocalDateTime suspendedUntil = parseDateTime(source.get("suspendedUntil"));
+        if (suspendedUntil != null) {
+            target.put("suspendedUntil", suspendedUntil.toString());
+        }
     }
 
     private String resolveTitle(String eventType, String explicitTitle, Map<String, Object> payload) {
@@ -243,6 +251,7 @@ public class NotificationService {
         String refundAmount = moneyValue(payload.get("refundAmount"));
         String hostEarnings = moneyValue(payload.get("hostEarnings"));
         String points = stringValue(payload.get("points"));
+        String suspendedUntil = dateTimeValue(payload.get("suspendedUntil"));
 
         return switch (eventType == null ? "" : eventType) {
             case "BOOKING_REQUEST_CREATED" ->
@@ -292,8 +301,8 @@ public class NotificationService {
                     "A guest posted a new review for listing \"" + listingName + "\".";
             case "LISTING_SUSPENDED" ->
                     "Admin suspended \"" + listingName + "\""
-                            + (stringValue(payload.get("suspendedUntil")) != null
-                            ? " until " + stringValue(payload.get("suspendedUntil"))
+                            + (suspendedUntil != null
+                            ? " until " + suspendedUntil
                             : "")
                             + (stringValue(payload.get("content")) != null
                             && !stringValue(payload.get("content")).isBlank()
@@ -386,6 +395,33 @@ public class NotificationService {
 
     private String stringValue(Object value) {
         return value == null ? null : String.valueOf(value);
+    }
+
+    private String dateTimeValue(Object value) {
+        LocalDateTime dateTime = parseDateTime(value);
+        if (dateTime != null) {
+            return dateTime.format(DISPLAY_DATE_TIME);
+        }
+        // Keep readable text we could not parse, but never show a raw JSON structure.
+        return value instanceof CharSequence text && !text.toString().isBlank() ? text.toString() : null;
+    }
+
+    /** Accepts "2026-12-30T10:15:00" and Jackson's array form [2026, 12, 30, 10, 15]; null when neither. */
+    private static LocalDateTime parseDateTime(Object value) {
+        try {
+            if (value instanceof CharSequence text) {
+                return LocalDateTime.parse(text.toString().trim(), DateTimeFormatter.ISO_DATE_TIME);
+            }
+            if (value instanceof List<?> parts && parts.size() >= 5 && parts.size() <= 7
+                    && parts.stream().allMatch(Number.class::isInstance)) {
+                int[] p = parts.stream().mapToInt(part -> ((Number) part).intValue()).toArray();
+                return LocalDateTime.of(p[0], p[1], p[2], p[3], p[4],
+                        p.length > 5 ? p[5] : 0, p.length > 6 ? p[6] : 0);
+            }
+        } catch (DateTimeException ex) {
+            log.debug("Ignoring unparseable date-time in notification payload");
+        }
+        return null;
     }
 
     private String moneyValue(Object value) {

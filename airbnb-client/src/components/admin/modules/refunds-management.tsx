@@ -1,12 +1,15 @@
 "use client";
 
-import { AlertTriangle, Clock3, ReceiptText } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { AlertTriangle, Clock3, Send } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  type AdminRefundOutboxRecord,
   type AdminRefundRecord,
+  listAdminRefundOutbox,
   listAdminRefunds,
   markAdminRefundCompleted,
   retryAdminRefund,
+  retryAdminRefundOutbox,
 } from "@/api/endpoints/admin";
 import { useAdminToken } from "@/components/admin/admin-shell";
 import {
@@ -39,6 +42,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { useSingleFlight } from "@/hooks/useSingleFlight";
 import { formatCurrency } from "@/lib/utils";
 
 function refundTone(status: AdminRefundRecord["status"]) {
@@ -53,10 +57,19 @@ function shortCode(value?: string | null) {
 }
 
 export function RefundsManagementModule() {
-  const { token } = useAdminToken();
+  const { token, userId } = useAdminToken();
+  // Read through a ref so a renewed token does not reload the lists.
+  const tokenRef = useRef(token);
+  tokenRef.current = token;
   const [items, setItems] = useState<AdminRefundRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Refunds booking-service could not hand over: payment-service has no record of them, so they
+  // are not in the list above and only a retry here gets the guest paid.
+  const [unsent, setUnsent] = useState<AdminRefundOutboxRecord[]>([]);
+  const [unsentLoading, setUnsentLoading] = useState(true);
+  const [unsentError, setUnsentError] = useState<string | null>(null);
+  const { run: runAction } = useSingleFlight();
   const [actionBusyId, setActionBusyId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -70,71 +83,109 @@ export function RefundsManagementModule() {
     setLoading(true);
     setError(null);
     try {
-      const response = await listAdminRefunds(token);
+      const response = await listAdminRefunds(tokenRef.current);
       setItems(response.data ?? []);
     } catch (err) {
       setItems([]);
-      setError(
-        getAdminErrorMessage(
-          err,
-          "GET /payments/admin/refunds is not available yet.",
-        ),
-      );
+      setError(getAdminErrorMessage(err, "Unable to load refunds."));
     } finally {
       setLoading(false);
     }
-  }, [token]);
+  }, []);
+
+  const loadUnsent = useCallback(async () => {
+    setUnsentLoading(true);
+    setUnsentError(null);
+    try {
+      const response = await listAdminRefundOutbox(tokenRef.current, "FAILED");
+      setUnsent(response.data ?? []);
+    } catch (err) {
+      setUnsent([]);
+      setUnsentError(
+        getAdminErrorMessage(err, "Unable to load refunds waiting to be sent."),
+      );
+    } finally {
+      setUnsentLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
+    if (!userId) return;
     void loadRefunds();
-  }, [loadRefunds]);
+    void loadUnsent();
+  }, [userId, loadRefunds, loadUnsent]);
 
-  async function handleRetry(item: AdminRefundRecord) {
-    setActionBusyId(item.refundId);
-    setFeedback(null);
-    setActionError(null);
-    try {
-      await retryAdminRefund(token, item.refundId);
-      setFeedback(`Refund ${shortCode(item.refundId)} retried via VNPAY.`);
-      await loadRefunds();
-    } catch (err) {
-      setActionError(
-        getAdminErrorMessage(err, "Unable to retry VNPAY refund."),
-      );
-    } finally {
-      setActionBusyId(null);
-    }
+  // One refund action at a time: these move money.
+  function performAction(
+    busyId: string,
+    action: () => Promise<string>,
+    fallbackError: string,
+  ) {
+    return runAction(async () => {
+      setActionBusyId(busyId);
+      setFeedback(null);
+      setActionError(null);
+      try {
+        setFeedback(await action());
+      } catch (err) {
+        setActionError(getAdminErrorMessage(err, fallbackError));
+      } finally {
+        setActionBusyId(null);
+      }
+    });
   }
 
-  async function handleConfirmManualComplete() {
-    if (!manualRefund || !externalReference.trim()) return;
-    setActionBusyId(manualRefund.refundId);
-    setFeedback(null);
-    setActionError(null);
-    try {
-      await markAdminRefundCompleted(token, manualRefund.refundId, {
-        externalReference: externalReference.trim(),
-        note: manualNote.trim() || undefined,
-      });
-      setFeedback(
-        `Refund ${shortCode(manualRefund.refundId)} marked as completed manually.`,
-      );
-      setManualRefund(null);
-      setExternalReference("");
-      setManualNote("");
-      await loadRefunds();
-    } catch (err) {
-      setActionError(
-        getAdminErrorMessage(err, "Unable to mark refund as completed."),
-      );
-    } finally {
-      setActionBusyId(null);
-    }
+  function handleRetry(item: AdminRefundRecord) {
+    return performAction(
+      item.refundId,
+      async () => {
+        const response = await retryAdminRefund(
+          tokenRef.current,
+          item.refundId,
+        );
+        await loadRefunds();
+        const status = (response.data as { status?: string } | null)?.status;
+        return `Refund ${shortCode(item.refundId)} sent to VNPAY again${status ? ` (now ${status})` : ""}.`;
+      },
+      "Unable to retry VNPAY refund.",
+    );
+  }
+
+  function handleRetryUnsent(item: AdminRefundOutboxRecord) {
+    return performAction(
+      item.id,
+      async () => {
+        await retryAdminRefundOutbox(tokenRef.current, item.id);
+        await loadUnsent();
+        return `Refund for reservation ${shortCode(item.bookingId)} is queued to be sent again.`;
+      },
+      "Unable to queue the refund again.",
+    );
+  }
+
+  function handleConfirmManualComplete() {
+    const target = manualRefund;
+    const reference = externalReference.trim();
+    if (!target || !reference) return;
+    return performAction(
+      target.refundId,
+      async () => {
+        await markAdminRefundCompleted(tokenRef.current, target.refundId, {
+          externalReference: reference,
+          note: manualNote.trim() || undefined,
+        });
+        setManualRefund(null);
+        setExternalReference("");
+        setManualNote("");
+        await loadRefunds();
+        return `Refund ${shortCode(target.refundId)} marked as completed manually.`;
+      },
+      "Unable to mark refund as completed.",
+    );
   }
 
   const metrics = useMemo(
     () => ({
-      total: items.length,
       pending: items.filter(
         (item) => item.status === "PENDING" || item.status === "PROCESSING",
       ).length,
@@ -153,11 +204,19 @@ export function RefundsManagementModule() {
       <div className="mx-auto max-w-[1280px] space-y-6 p-5 sm:p-8">
         <div className="grid gap-4 md:grid-cols-3">
           <AdminMetricCard
-            label="Refund records"
-            value={metrics.total}
-            note="Loaded from admin payment endpoint."
-            accent="brand"
-            icon={ReceiptText}
+            label="Not sent"
+            value={
+              unsentLoading
+                ? "..."
+                : unsentError
+                  ? "N/A"
+                  : unsent.length >= 100
+                    ? "100+"
+                    : unsent.length
+            }
+            note="Never reached payment-service."
+            accent="danger"
+            icon={Send}
           />
           <AdminMetricCard
             label="Pending work"
@@ -179,7 +238,7 @@ export function RefundsManagementModule() {
             {feedback}
           </div>
         ) : null}
-        {actionError ? (
+        {actionError && !manualRefund ? (
           <div
             role="alert"
             className="rounded-[12px] border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
@@ -187,6 +246,78 @@ export function RefundsManagementModule() {
             {actionError}
           </div>
         ) : null}
+        <AdminCard className="p-0">
+          <AdminSectionHeader
+            title="Refunds not sent to payment-service"
+            description="booking-service gave up handing over these refunds. The guest gets nothing until they are sent again."
+          />
+          <div className="p-5">
+            {unsentLoading ? <AdminLoadingRows /> : null}
+            {!unsentLoading && unsentError ? (
+              <AdminErrorState description={unsentError} />
+            ) : null}
+            {!unsentLoading && !unsentError && unsent.length === 0 ? (
+              <AdminEmptyState
+                title="Nothing to resend"
+                description="Every refund request reached payment-service or is still being retried automatically."
+              />
+            ) : null}
+            {!unsentLoading && !unsentError && unsent.length > 0 ? (
+              <Table className="min-w-[880px]">
+                <TableHeader>
+                  <TableRow className="hover:bg-transparent">
+                    <TableHead>Reservation</TableHead>
+                    <TableHead>Cause</TableHead>
+                    <TableHead>Amount</TableHead>
+                    <TableHead>Attempts</TableHead>
+                    <TableHead>Last error</TableHead>
+                    <TableHead>Created</TableHead>
+                    <TableHead className="text-right">Action</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {unsent.map((item) => (
+                    <TableRow key={item.id} className="border-[#eeeeee]">
+                      <TableCell className="font-semibold">
+                        {shortCode(item.bookingId)}
+                      </TableCell>
+                      <TableCell>
+                        {item.businessCause.replaceAll("_", " ")}
+                      </TableCell>
+                      <TableCell>
+                        {formatCurrency(item.amount, "VND")}
+                      </TableCell>
+                      <TableCell>{item.attempts}</TableCell>
+                      <TableCell>
+                        <p
+                          className="max-w-[260px] truncate text-xs text-red-600"
+                          title={item.lastError ?? undefined}
+                        >
+                          {item.lastError ?? "Unknown"}
+                        </p>
+                      </TableCell>
+                      <TableCell>{formatAdminDate(item.createdAt)}</TableCell>
+                      <TableCell className="text-right">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="rounded-full"
+                          disabled={actionBusyId !== null}
+                          onClick={() => void handleRetryUnsent(item)}
+                        >
+                          {actionBusyId === item.id
+                            ? "Sending..."
+                            : "Send again"}
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            ) : null}
+          </div>
+        </AdminCard>
         <AdminCard className="p-0">
           <AdminSectionHeader
             title="Refund operations queue"
@@ -216,11 +347,16 @@ export function RefundsManagementModule() {
                 <TableBody>
                   {items.map((item) => {
                     const busy = actionBusyId === item.refundId;
-                    const canRetry = item.status === "FAILED";
+                    const canRetry =
+                      item.status === "FAILED" ||
+                      item.manualActionRequired === true;
                     const canManualComplete =
                       item.status === "FAILED" || item.status === "PROCESSING";
                     return (
-                      <TableRow key={item.refundId} className="border-[#eeeeee]">
+                      <TableRow
+                        key={item.refundId}
+                        className="border-[#eeeeee]"
+                      >
                         <TableCell>
                           <p className="font-semibold">
                             Refund {shortCode(item.refundId)}
@@ -257,7 +393,7 @@ export function RefundsManagementModule() {
                                 variant="outline"
                                 size="sm"
                                 className="rounded-full"
-                                disabled={busy}
+                                disabled={actionBusyId !== null}
                                 onClick={() => void handleRetry(item)}
                               >
                                 {busy ? "Retrying..." : "Retry VNPAY"}
@@ -269,7 +405,7 @@ export function RefundsManagementModule() {
                                 variant="outline"
                                 size="sm"
                                 className="rounded-full"
-                                disabled={busy}
+                                disabled={actionBusyId !== null}
                                 onClick={() => {
                                   setManualRefund(item);
                                   setExternalReference(
@@ -346,6 +482,11 @@ export function RefundsManagementModule() {
                 disabled={Boolean(actionBusyId)}
               />
             </div>
+            {actionError ? (
+              <p role="alert" className="text-sm text-red-700">
+                {actionError}
+              </p>
+            ) : null}
           </div>
           <DialogFooter>
             <Button

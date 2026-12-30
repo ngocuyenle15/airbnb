@@ -1,6 +1,7 @@
 package com.ratingservice.repository;
 
 import com.ratingservice.entity.Rating;
+import com.ratingservice.entity.RatingPhoto;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -31,6 +32,10 @@ public interface RatingRepository extends JpaRepository<Rating, String> {
   Optional<Rating> findByBookingId(String bookingId);
 
   boolean existsByBookingId(String bookingId);
+
+  /** Matches on the URL because public_id may be null or wrong on photos saved before it was derived. */
+  @Query("select p from RatingPhoto p where p.imageUrl like concat('%', :publicId, '%')")
+  List<RatingPhoto> findPhotosByImageUrlContaining(@Param("publicId") String publicId);
 
   /**
    * Get paginated reviews for a host

@@ -26,6 +26,10 @@ type UnreadCountResponse = {
 type NotificationStreamOptions = {
   signal?: AbortSignal;
   onNotification: (notification: NotificationItem) => void;
+  /** The server registered this stream: every later notification is pushed to it. */
+  onConnected?: () => void;
+  /** The server is dropping this stream because the user has too many open tabs. */
+  onEvicted?: () => void;
 };
 
 type SseFrame = {
@@ -56,7 +60,10 @@ const parseSseFrame = (frame: string): SseFrame | null => {
     }
   });
 
-  return dataLines.length > 0 ? { event, data: dataLines.join("\n") } : null;
+  // "evicted" and "connected" are signals; they count even without a data line.
+  return dataLines.length > 0 || event !== "message"
+    ? { event, data: dataLines.join("\n") }
+    : null;
 };
 
 const consumeNotificationStream = async (
@@ -69,7 +76,16 @@ const consumeNotificationStream = async (
 
   const handleFrame = (rawFrame: string) => {
     const frame = parseSseFrame(rawFrame);
-    if (!frame || frame.event !== "notification") return;
+    if (!frame) return;
+    if (frame.event === "connected") {
+      options.onConnected?.();
+      return;
+    }
+    if (frame.event === "evicted") {
+      options.onEvicted?.();
+      return;
+    }
+    if (frame.event !== "notification") return;
 
     try {
       options.onNotification(JSON.parse(frame.data) as NotificationItem);

@@ -1,10 +1,12 @@
 package com.userservice.repository;
 
 import org.springframework.cloud.openfeign.FeignClient;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 
 import java.util.List;
@@ -28,4 +30,10 @@ public interface ListingServiceClient {
       @RequestParam String status,
       @RequestParam String sort,
       @RequestParam String direction);
+
+  @PatchMapping("/admin/hosts/{hostId}/blocked")
+  void setHostBlocked(
+      @RequestHeader("Authorization") String authorization,
+      @PathVariable("hostId") String hostId,
+      @RequestBody Map<String, Boolean> request);
 }

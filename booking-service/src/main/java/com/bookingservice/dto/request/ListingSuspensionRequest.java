@@ -15,4 +15,8 @@ public class ListingSuspensionRequest {
 
     @NotBlank
     private String reason;
+
+    /** True only for a direct admin order. Otherwise listing-service may only extend a running suspension. */
+    @Builder.Default
+    private Boolean overrideExisting = false;
 }

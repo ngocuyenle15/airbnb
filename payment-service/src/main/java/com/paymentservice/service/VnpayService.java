@@ -2,14 +2,20 @@ package com.paymentservice.service;
 
 import com.paymentservice.config.VnpayConfig;
 import com.paymentservice.exception.BusinessException;
+import com.paymentservice.exception.VnpayRequestNotSentException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import java.net.ConnectException;
+import java.net.NoRouteToHostException;
+import java.net.SocketTimeoutException;
 import java.net.URLEncoder;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
@@ -109,16 +115,61 @@ public class VnpayService {
         return config.getFrontendResultUrl();
     }
 
+    /**
+     * Asks VNPAY to refund. A returned map is always correctly signed, including rejections.
+     *
+     * @throws VnpayRequestNotSentException when the request certainly never reached VNPAY; every other
+     *         exception means the outcome is unknown and the refund must not be sent again blindly
+     */
     public Map<String, Object> requestRefund(String requestId, String transactionType,
                                              String transactionRef, long amount,
                                              String providerTransactionId,
                                              LocalDateTime originalTransactionDate,
                                              String createdBy, String ipAddress, String orderInfo) {
-        requireConfigured();
-        Map<String, Object> response = post(buildRefundBody(requestId, transactionType, transactionRef, amount,
-                providerTransactionId, originalTransactionDate, createdBy, ipAddress, orderInfo));
+        Map<String, Object> body;
+        try {
+            requireConfigured();
+            body = buildRefundBody(requestId, transactionType, transactionRef, amount,
+                    providerTransactionId, originalTransactionDate, createdBy, ipAddress, orderInfo);
+        } catch (RuntimeException exception) {
+            throw new VnpayRequestNotSentException("VNPAY refund was not sent: " + exception.getMessage(), exception);
+        }
+        Map<String, Object> response;
+        try {
+            response = post(body);
+        } catch (ResourceAccessException exception) {
+            if (isConnectFailure(exception)) {
+                throw new VnpayRequestNotSentException("VNPAY is unreachable, refund was not sent", exception);
+            }
+            throw exception;
+        }
         verifyApiResponseIntegrity(response, "refund", transactionRef);
         return response;
+    }
+
+    /** True only when no connection was established. HttpURLConnection reports both timeouts with one type. */
+    static boolean isConnectFailure(Throwable exception) {
+        for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ConnectException || cause instanceof UnknownHostException
+                    || cause instanceof NoRouteToHostException) {
+                return true;
+            }
+            if (cause instanceof SocketTimeoutException && cause.getMessage() != null
+                    && cause.getMessage().toLowerCase(java.util.Locale.ROOT).startsWith("connect timed out")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * PAY-06: the guest was (or may have been) charged although VNPAY does not call the payment
+     * successful: 04 reversed after the bank debit, 05/06 refund in progress, 07 suspected fraud.
+     */
+    public static boolean isUnverifiedCharge(String responseCode, String transactionStatus) {
+        return "07".equals(responseCode)
+                || (transactionStatus != null
+                    && java.util.Set.of("04", "05", "06", "07").contains(transactionStatus));
     }
 
     Map<String, Object> buildRefundBody(String requestId, String transactionType,
@@ -229,7 +280,8 @@ public class VnpayService {
         }
         Object suppliedHash = response.get("vnp_SecureHash");
         if (suppliedHash == null || String.valueOf(suppliedHash).isBlank()) {
-            if (isSuccess) {
+            // An unsigned refund rejection cannot be trusted either: it would trigger a second refund.
+            if (isSuccess || "refund".equals(command)) {
                 throw BusinessException.downstream("VNPAY " + command + " response missing signature");
             }
             return;

@@ -1,5 +1,6 @@
 package com.listingservice.service.Impl;
 
+import com.listingservice.dto.request.AvailabilityRequest;
 import com.listingservice.entity.AvailabilityCalendar;
 import com.listingservice.entity.Listing;
 import com.listingservice.exception.AppException;
@@ -88,5 +89,53 @@ class AvailabilityCalendarServiceTest {
         .isInstanceOf(AppException.class)
         .extracting(ex -> ((AppException) ex).getErrorCode())
         .isEqualTo(ErrorCode.INVALID_DATE_RANGE);
+  }
+
+  @Test
+  void bookableCheckDoesNotExpandStaysLongerThan366Nights() {
+    UUID listingId = UUID.randomUUID();
+    when(listingRepository.findById(listingId)).thenReturn(java.util.Optional.of(
+        Listing.builder().listingId(listingId).build()));
+
+    var response = availabilityCalendarService.checkBookableAvailability(
+        listingId, LocalDate.now().plusDays(1), LocalDate.of(9999, 12, 31));
+
+    assertThat(response.getAvailable()).isFalse();
+    assertThat(response.getReasons()).containsExactly("INVALID_DATE_RANGE");
+    assertThat(response.getDailyAvailability()).isEmpty();
+  }
+
+  @Test
+  void clearMaxNightsRemovesTheStoredLimit() {
+    AvailabilityCalendar stored = setAvailabilityOnStoredRow(AvailabilityRequest.builder()
+        .date(LocalDate.now().plusDays(10)).isAvailable(true).minNights(40).maxNights(30).clearMaxNights(true).build());
+
+    assertThat(stored.getMaxNights()).isNull();
+    assertThat(stored.getMinNights()).isEqualTo(40);
+  }
+
+  @Test
+  void omittedMaxNightsKeepsTheStoredLimit() {
+    AvailabilityCalendar stored = setAvailabilityOnStoredRow(AvailabilityRequest.builder()
+        .date(LocalDate.now().plusDays(10)).isAvailable(true).build());
+
+    assertThat(stored.getMaxNights()).isEqualTo(30);
+  }
+
+  /** Uses the real mapper: the bug was its "ignore nulls" strategy. */
+  private AvailabilityCalendar setAvailabilityOnStoredRow(AvailabilityRequest request) {
+    UUID listingId = UUID.randomUUID();
+    Listing listing = Listing.builder().listingId(listingId).build();
+    AvailabilityCalendar stored = AvailabilityCalendar.builder()
+        .listing(listing).date(request.getDate()).minNights(1).maxNights(30).build();
+    when(listingRepository.findById(listingId)).thenReturn(java.util.Optional.of(listing));
+    when(availabilityCalendarRepository.findByListingListingIdAndDate(listingId, request.getDate()))
+        .thenReturn(java.util.Optional.of(stored));
+    when(availabilityCalendarRepository.saveAndFlush(stored)).thenReturn(stored);
+
+    new AvailabilityCalendarService(availabilityCalendarRepository, listingRepository,
+        org.mapstruct.factory.Mappers.getMapper(IAvailabilityCalendarMapper.class), availabilityClient)
+        .setAvailability(listingId, request);
+    return stored;
   }
 }

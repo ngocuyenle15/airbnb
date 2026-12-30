@@ -117,7 +117,7 @@ class PayoutAndRefundPolicyTest {
     }
 
     @Test
-    void partialRefundRecomputesPlatformFeeAndHostEarningsProRataWithZeroDrift() {
+    void partialRefundWithoutFeePartKeepsPlatformFeeAndChargesTheHostWithZeroDrift() {
         RefundRepository refundRepository = mock(RefundRepository.class);
         TransactionRepository transactionRepository = mock(TransactionRepository.class);
         PaymentRepository paymentRepository = mock(PaymentRepository.class);
@@ -150,6 +150,7 @@ class PayoutAndRefundPolicyTest {
         when(refundRepository.save(any(Refund.class))).thenAnswer(i -> {
             Refund r = i.getArgument(0);
             if (r.getRefundId() == null) r.setRefundId(UUID.randomUUID());
+            when(refundRepository.findById(r.getRefundId())).thenReturn(Optional.of(r));
             return r;
         });
         when(refundRepository.sumRefundAmountByBookingIdAndStatusIn(eq(bookingId), any())).thenReturn(BigDecimal.ZERO);
@@ -166,8 +167,8 @@ class PayoutAndRefundPolicyTest {
         refundService.processBookingRefund(bookingId, req);
 
         assertThat(payment.getRefundedAmount()).isEqualTo(575_000L);
-        assertThat(payout.getPlatformFee()).isEqualByComparingTo("75000");
-        assertThat(payout.getHostEarnings()).isEqualByComparingTo("500000");
+        assertThat(payout.getPlatformFee()).isEqualByComparingTo("150000");
+        assertThat(payout.getHostEarnings()).isEqualByComparingTo("425000");
         // Exact ledger invariant: refunded + platformFee + hostEarnings == paidAmount
         long sum = payment.getRefundedAmount() + payout.getPlatformFee().longValue() + payout.getHostEarnings().longValue();
         assertThat(sum).isEqualTo(payment.getAmount());
@@ -201,6 +202,7 @@ class PayoutAndRefundPolicyTest {
         when(refundRepository.save(any(Refund.class))).thenAnswer(i -> {
             Refund r = i.getArgument(0);
             if (r.getRefundId() == null) r.setRefundId(UUID.randomUUID());
+            when(refundRepository.findById(r.getRefundId())).thenReturn(Optional.of(r));
             savedRefund[0] = r;
             return r;
         });

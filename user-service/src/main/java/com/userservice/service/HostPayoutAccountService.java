@@ -172,6 +172,9 @@ public class HostPayoutAccountService {
      * Admin verification. Persists VERIFIED + default status inside a short DB transaction (holding
      * the host user row lock only for DB writes), then grants the HOST realm role in Keycloak
      * OUTSIDE the DB transaction so Hikari connections are never held across Keycloak HTTP calls.
+     * If the grant fails the account goes back to PENDING_VERIFICATION, so it stays in the admin queue and
+     * can be verified again. An account left VERIFIED without the HOST role (crash between both steps, or
+     * failed compensation) only repeats the grant, which is idempotent in Keycloak.
      */
     public HostPayoutAccountResponse verify(UUID accountId) {
         record VerifyResult(HostPayoutAccount saved, String keycloakUserId, boolean needsHostRole) {}
@@ -182,6 +185,10 @@ public class HostPayoutAccountService {
             User user = lockOrFindUser(keycloakUserId);
             // Reload after acquiring the user row lock so status check never reads stale L1 state.
             HostPayoutAccount account = findAccount(accountId);
+            boolean needsHostRole = user.getAccountRole() != UserRole.HOST && user.getAccountRole() != UserRole.ADMIN;
+            if (account.getStatus() == HostPayoutAccountStatus.VERIFIED && needsHostRole) {
+                return new VerifyResult(account, keycloakUserId, true);
+            }
             if (account.getStatus() != HostPayoutAccountStatus.PENDING_VERIFICATION) {
                 throw new BusinessConflictException("Only accounts pending verification can be verified");
             }
@@ -197,7 +204,6 @@ public class HostPayoutAccountService {
             account.setStatus(HostPayoutAccountStatus.VERIFIED);
             HostPayoutAccount saved = repository.save(account);
             repository.flush();
-            boolean needsHostRole = user.getAccountRole() != UserRole.HOST && user.getAccountRole() != UserRole.ADMIN;
             return new VerifyResult(saved, keycloakUserId, needsHostRole);
         };
 
@@ -208,9 +214,36 @@ public class HostPayoutAccountService {
             throw new IllegalStateException("Payout account verification transaction returned no result");
         }
         if (result.needsHostRole()) {
-            userService.becomeHost(result.keycloakUserId());
+            try {
+                userService.becomeHost(result.keycloakUserId());
+            } catch (RuntimeException grantFailure) {
+                returnToPendingAfterFailedGrant(accountId, result.keycloakUserId(), grantFailure);
+                throw grantFailure;
+            }
         }
         return toResponse(result.saved(), false);
+    }
+
+    private void returnToPendingAfterFailedGrant(UUID accountId, String keycloakUserId, RuntimeException grantFailure) {
+        Runnable revert = () -> {
+            User user = lockOrFindUser(keycloakUserId);
+            HostPayoutAccount account = findAccount(accountId);
+            // A concurrent retry may have granted the role meanwhile; never demote a real host's account.
+            if (account.getStatus() == HostPayoutAccountStatus.VERIFIED
+                    && user.getAccountRole() != UserRole.HOST && user.getAccountRole() != UserRole.ADMIN) {
+                account.setStatus(HostPayoutAccountStatus.PENDING_VERIFICATION);
+                repository.save(account);
+            }
+        };
+        try {
+            if (transactionTemplate != null) {
+                transactionTemplate.executeWithoutResult(status -> revert.run());
+            } else {
+                revert.run();
+            }
+        } catch (RuntimeException revertFailure) {
+            grantFailure.addSuppressed(revertFailure);
+        }
     }
 
     @Transactional
