@@ -4,6 +4,7 @@ import com.paymentservice.config.ClockConfig;
 import com.paymentservice.dto.request.BookingStatus;
 import com.paymentservice.dto.response.AdminPaymentOverviewResponse;
 import com.paymentservice.dto.response.AdminRefundRecordResponse;
+import com.paymentservice.dto.response.AdminTransactionPageResponse;
 import com.paymentservice.dto.response.AdminTransactionRecordResponse;
 import com.paymentservice.dto.response.AdminHostPayableResponse;
 import com.paymentservice.dto.response.BookingResponse;
@@ -28,6 +29,8 @@ import com.paymentservice.exception.BusinessException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -37,6 +40,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -44,6 +48,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BiFunction;
 
 @Service
 @Slf4j
@@ -65,8 +70,7 @@ public class PaymentAdminService {
             PaymentStatus.REFUND_FAILED
     );
 
-    private static final List<RefundStatus> IN_FLIGHT_REFUND_STATUSES =
-            List.of(RefundStatus.PENDING, RefundStatus.PROCESSING);
+    private static final int MAX_PAGE_SIZE = 100;
 
     private static final List<PayoutStatus> QUEUE_PAYOUT_STATUSES = List.of(
             PayoutStatus.PENDING_CHECKIN,
@@ -174,11 +178,6 @@ public class PaymentAdminService {
         if (payout.getHostEarnings() == null || payout.getHostEarnings().signum() <= 0) {
             throw BusinessException.conflict("Host payable has no remaining host earnings to settle");
         }
-        BigDecimal inFlightRefunds = refundRepository.sumRefundAmountByBookingIdAndStatusIn(
-                payout.getBookingId(), IN_FLIGHT_REFUND_STATUSES);
-        if (inFlightRefunds != null && inFlightRefunds.signum() > 0) {
-            throw BusinessException.conflict("Cannot settle payout while a refund is still in flight");
-        }
         if (bookingClient != null) {
             BookingResponse booking = bookingClient.getBooking(
                     serviceTokenProvider.bearerToken(), payout.getBookingId());
@@ -188,6 +187,9 @@ public class PaymentAdminService {
             if (booking.isHasOpenComplaint()) {
                 throw BusinessException.conflict("Cannot settle payout while booking has an open guest complaint");
             }
+            if (booking.isHasUnsentRefund()) {
+                throw BusinessException.conflict("Cannot settle payout while a guest refund is waiting to be sent");
+            }
             if (booking.getStatus() == null || !PAYABLE_BOOKING_STATUSES.contains(booking.getStatus())) {
                 throw BusinessException.conflict("Booking status is not eligible for payout settlement: " + booking.getStatus());
             }
@@ -196,6 +198,18 @@ public class PaymentAdminService {
         if (verifiedAccount != null && verifiedAccount.getStatus() != null
                 && !"VERIFIED".equalsIgnoreCase(verifiedAccount.getStatus())) {
             throw BusinessException.conflict("Host payout account is not VERIFIED (status=" + verifiedAccount.getStatus() + ")");
+        }
+        // PAY-08: locked after the HTTP calls. Refunds take the same lock, and one that changed the
+        // payout since it was read above makes this transaction fail on the payout version.
+        Payment payment = paymentRepository.findByBookingIdForUpdate(payout.getBookingId())
+                .orElseThrow(() -> BusinessException.conflict("Payment record not found for payout"));
+        BigDecimal unresolvedRefunds = refundRepository.sumRefundAmountByBookingIdAndStatusIn(
+                payout.getBookingId(), RefundService.UNRESOLVED_REFUND_STATUSES);
+        if (unresolvedRefunds != null && unresolvedRefunds.signum() > 0) {
+            throw BusinessException.conflict("Cannot settle payout while a guest refund is unresolved");
+        }
+        if (payment.getStatus() != PaymentStatus.PAID && payment.getStatus() != PaymentStatus.PARTIALLY_REFUNDED) {
+            throw BusinessException.conflict("Payment status is not eligible for payout settlement: " + payment.getStatus());
         }
         String bankReference = request.bankTransactionReference().trim();
         if (payoutRepository.existsByBankTransactionReference(bankReference)) {
@@ -368,6 +382,8 @@ public class PaymentAdminService {
                                     : (original == null ? null : original.getStatus()))
                             .providerRefundId(refund.getGatewayRefundId())
                             .failureReason(refund.getFailureReason())
+                            .manualActionRequired(refund.getStatus() == RefundStatus.PROCESSING
+                                    && refund.getStuckAlertedAt() != null)
                             .refundDetails(refund.getRefundDetails())
                             .createdAt(refund.getInitiatedAt())
                             .updatedAt(refund.getCompletedAt())
@@ -379,60 +395,15 @@ public class PaymentAdminService {
     @Transactional(readOnly = true)
     public List<AdminTransactionRecordResponse> getTransactions() {
         List<AdminTransactionRecordResponse> paymentRecords = paymentRepository.findAll().stream()
-                .map(payment -> AdminTransactionRecordResponse.builder()
-                        .id(payment.getId())
-                        .type("PAYMENT")
-                        .bookingId(payment.getBookingId())
-                        .customerId(payment.getGuestId())
-                        .counterpartyId(payment.getHostId())
-                        .status(payment.getStatus().name())
-                        .amount(toMajorAmount(payment.getAmount()))
-                        .currency(normalizeCurrency(payment.getCurrency()))
-                        .paymentMethod(payment.getProvider() == null ? "UNKNOWN" : payment.getProvider())
-                        .description("Booking #" + payment.getBookingId())
-                        .providerId(payment.getProviderTransactionId() != null
-                                ? payment.getProviderTransactionId() : payment.getMerchantTransactionRef())
-                        .createdAt(firstPresent(payment.getSucceededAt(), payment.getUpdatedAt(), payment.getCreatedAt()))
-                        .build())
+                .map(this::toRecord)
                 .toList();
 
         List<AdminTransactionRecordResponse> payoutRecords = payoutRepository.findAll().stream()
-                .map(payout -> AdminTransactionRecordResponse.builder()
-                        .id(payout.getPayoutId())
-                        .type("PAYOUT")
-                        .bookingId(payout.getBookingId())
-                        .customerId(payout.getHostId())
-                        .counterpartyId(null)
-                        .status(payout.getStatus().name())
-                        .amount(payout.getHostEarnings())
-                        .currency(normalizeCurrency(payout.getCurrency()))
-                        .paymentMethod(payout.getPayoutMethod())
-                        .description("Payout for booking #" + payout.getBookingId())
-                        .providerId(payout.getBankTransactionReference())
-                        .createdAt(firstPresent(payout.getProcessedAt(), payout.getScheduledAt(), payout.getCreatedAt()))
-                        .build())
+                .map(this::toRecord)
                 .toList();
 
         List<AdminTransactionRecordResponse> refundRecords = refundRepository.findAll().stream()
-                .map(refund -> {
-                    Transaction original = refund.getOriginalTransaction();
-                    return AdminTransactionRecordResponse.builder()
-                            .id(refund.getRefundId())
-                            .type("REFUND")
-                            .bookingId(original == null ? null : original.getBookingId())
-                            .customerId(original == null ? null : original.getPayerId())
-                            .counterpartyId(original == null ? null : original.getPayeeId())
-                            .status(refund.getStatus().name())
-                            .amount(refund.getRefundAmount())
-                            .currency(normalizeCurrency(original == null ? null : original.getCurrency()))
-                            .paymentMethod("REFUND")
-                            .description(original == null
-                                    ? "Refund #" + refund.getRefundId()
-                                    : "Refund for booking #" + original.getBookingId())
-                            .providerId(refund.getGatewayRefundId())
-                            .createdAt(firstPresent(refund.getCompletedAt(), refund.getInitiatedAt()))
-                            .build();
-                })
+                .map(this::toRecord)
                 .toList();
 
         // Cap per type (100 each) so PAYOUT rows never starve PAYMENT or REFUND rows.
@@ -448,6 +419,130 @@ public class PaymentAdminService {
                 .flatMap(s -> s)
                 .sorted(newestFirst)
                 .toList();
+    }
+
+    /**
+     * C11: one page of one record type, filtered, ordered and counted in SQL. Newest first by the
+     * same timestamp the record shows as createdAt, with the id as tiebreak.
+     */
+    @Transactional(readOnly = true)
+    public AdminTransactionPageResponse getTransactionsPage(String type, String status, String search, int page, int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(MAX_PAGE_SIZE, Math.max(1, size));
+        String pattern = toLikePattern(search);
+        String recordType = type == null ? "" : type.trim().toUpperCase(java.util.Locale.ROOT);
+        return switch (recordType) {
+            case "PAYMENT" -> toPage(paymentRepository.summarizeForAdmin(pattern),
+                    parseStatus(PaymentStatus.class, status), PaymentStatus.class, safePage, safeSize,
+                    (statuses, pageable) -> paymentRepository.searchForAdmin(statuses, pattern, pageable)
+                            .stream().map(this::toRecord).toList());
+            case "PAYOUT" -> toPage(payoutRepository.summarizeForAdmin(pattern),
+                    parseStatus(PayoutStatus.class, status), PayoutStatus.class, safePage, safeSize,
+                    (statuses, pageable) -> payoutRepository.searchForAdmin(statuses, pattern, pageable)
+                            .stream().map(this::toRecord).toList());
+            case "REFUND" -> toPage(refundRepository.summarizeForAdmin(pattern),
+                    parseStatus(RefundStatus.class, status), RefundStatus.class, safePage, safeSize,
+                    (statuses, pageable) -> refundRepository.searchForAdmin(statuses, pattern, pageable)
+                            .stream().map(this::toRecord).toList());
+            default -> throw BusinessException.badRequest("type must be PAYMENT, PAYOUT or REFUND");
+        };
+    }
+
+    private static <S extends Enum<S>> AdminTransactionPageResponse toPage(
+            List<Object[]> summary, S status, Class<S> statusType, int page, int size,
+            BiFunction<Set<S>, Pageable, List<AdminTransactionRecordResponse>> loadItems) {
+        Map<String, Long> statusCounts = new LinkedHashMap<>();
+        BigDecimal totalAmount = BigDecimal.ZERO;
+        long allStatuses = 0L;
+        for (Object[] row : summary) {
+            long count = ((Number) row[1]).longValue();
+            statusCounts.put(((Enum<?>) row[0]).name(), count);
+            allStatuses += count;
+            if (row[2] != null) {
+                totalAmount = totalAmount.add(new BigDecimal(row[2].toString()));
+            }
+        }
+        long totalElements = status == null ? allStatuses : statusCounts.getOrDefault(status.name(), 0L);
+        List<AdminTransactionRecordResponse> items = (long) page * size >= totalElements
+                ? List.of()
+                : loadItems.apply(status == null ? EnumSet.allOf(statusType) : EnumSet.of(status), PageRequest.of(page, size));
+        return new AdminTransactionPageResponse(items, page, size, totalElements,
+                (int) Math.ceilDiv(totalElements, (long) size), totalAmount, statusCounts);
+    }
+
+    private static <S extends Enum<S>> S parseStatus(Class<S> statusType, String status) {
+        if (status == null || status.isBlank()) {
+            return null;
+        }
+        try {
+            return Enum.valueOf(statusType, status.trim().toUpperCase(java.util.Locale.ROOT));
+        } catch (IllegalArgumentException exception) {
+            throw BusinessException.badRequest("Unsupported status for this transaction type: " + status);
+        }
+    }
+
+    private static String toLikePattern(String search) {
+        if (search == null || search.isBlank()) {
+            return "%";
+        }
+        String escaped = search.trim().toLowerCase(java.util.Locale.ROOT)
+                .replace("!", "!!").replace("%", "!%").replace("_", "!_");
+        return "%" + escaped + "%";
+    }
+
+    private AdminTransactionRecordResponse toRecord(Payment payment) {
+        return AdminTransactionRecordResponse.builder()
+                .id(payment.getId())
+                .type("PAYMENT")
+                .bookingId(payment.getBookingId())
+                .customerId(payment.getGuestId())
+                .counterpartyId(payment.getHostId())
+                .status(payment.getStatus().name())
+                .amount(toMajorAmount(payment.getAmount()))
+                .currency(normalizeCurrency(payment.getCurrency()))
+                .paymentMethod(payment.getProvider() == null ? "UNKNOWN" : payment.getProvider())
+                .description("Booking #" + payment.getBookingId())
+                .providerId(payment.getProviderTransactionId() != null
+                        ? payment.getProviderTransactionId() : payment.getMerchantTransactionRef())
+                .createdAt(firstPresent(payment.getSucceededAt(), payment.getUpdatedAt(), payment.getCreatedAt()))
+                .build();
+    }
+
+    private AdminTransactionRecordResponse toRecord(Payout payout) {
+        return AdminTransactionRecordResponse.builder()
+                .id(payout.getPayoutId())
+                .type("PAYOUT")
+                .bookingId(payout.getBookingId())
+                .customerId(payout.getHostId())
+                .counterpartyId(null)
+                .status(payout.getStatus().name())
+                .amount(payout.getHostEarnings())
+                .currency(normalizeCurrency(payout.getCurrency()))
+                .paymentMethod(payout.getPayoutMethod())
+                .description("Payout for booking #" + payout.getBookingId())
+                .providerId(payout.getBankTransactionReference())
+                .createdAt(firstPresent(payout.getProcessedAt(), payout.getScheduledAt(), payout.getCreatedAt()))
+                .build();
+    }
+
+    private AdminTransactionRecordResponse toRecord(Refund refund) {
+        Transaction original = refund.getOriginalTransaction();
+        return AdminTransactionRecordResponse.builder()
+                .id(refund.getRefundId())
+                .type("REFUND")
+                .bookingId(original == null ? null : original.getBookingId())
+                .customerId(original == null ? null : original.getPayerId())
+                .counterpartyId(original == null ? null : original.getPayeeId())
+                .status(refund.getStatus().name())
+                .amount(refund.getRefundAmount())
+                .currency(normalizeCurrency(original == null ? null : original.getCurrency()))
+                .paymentMethod("REFUND")
+                .description(original == null
+                        ? "Refund #" + refund.getRefundId()
+                        : "Refund for booking #" + original.getBookingId())
+                .providerId(refund.getGatewayRefundId())
+                .createdAt(firstPresent(refund.getCompletedAt(), refund.getInitiatedAt()))
+                .build();
     }
 
     private AdminPaymentOverviewResponse.Summary buildSummary(
@@ -476,6 +571,12 @@ public class PaymentAdminService {
                         .map(Refund::getRefundAmount)
                         .filter(Objects::nonNull)
                         .reduce(BigDecimal.ZERO, BigDecimal::add))
+                .refundQueueCount(refunds.stream()
+                        .filter(refund -> RefundService.UNRESOLVED_REFUND_STATUSES.contains(refund.getStatus())).count())
+                .refundFailedCount(refunds.stream()
+                        .filter(refund -> refund.getStatus() == RefundStatus.FAILED).count())
+                .refundCompletedCount(refunds.stream()
+                        .filter(refund -> refund.getStatus() == RefundStatus.COMPLETED).count())
                 .pendingPayoutCount(pendingPayouts.size())
                 .pendingPayoutAmount(pendingPayouts.stream()
                         .map(Payout::getHostEarnings)

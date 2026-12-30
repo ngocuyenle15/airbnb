@@ -63,6 +63,28 @@ public class PaymentReconciliationService {
         }
     }
 
+    /**
+     * Recovery for automatic refunds whose after-commit dispatch never ran (crash, full queue).
+     * They are PENDING, i.e. certainly never sent, and claiming one happens at most once.
+     */
+    public void dispatchQueuedRefunds() {
+        UUID after = MIN_UUID;
+        while (true) {
+            List<UUID> page = refundRepository.findQueuedRefundIds(after, PageRequest.of(0, batchSize));
+            for (UUID refundId : page) {
+                try {
+                    refundService.dispatchQueuedRefund(refundId);
+                } catch (RuntimeException exception) {
+                    log.error("Queued refund dispatch failed refundId={}", refundId, exception);
+                }
+            }
+            if (page.size() < batchSize) {
+                return;
+            }
+            after = page.getLast();
+        }
+    }
+
     public void reconcileRefunds() {
         UUID after = MIN_UUID;
         while (true) {
@@ -93,6 +115,10 @@ public class PaymentReconciliationService {
                     txnNo = null;
                 }
                 paymentService.applyReconciledVnpayPayment(payment.getId(), responseCode, transactionStatus, txnNo);
+                return;
+            }
+            if ("00".equals(responseCode) && VnpayService.isUnverifiedCharge(null, transactionStatus)) {
+                paymentService.flagPaymentForVerification(payment.getId(), responseCode, transactionStatus);
                 return;
             }
             if (isExpiredBeyondGrace(payment) && isDefinitiveUnpaidResponse(responseCode, transactionStatus)) {

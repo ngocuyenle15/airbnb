@@ -115,4 +115,28 @@ class NotificationKafkaListenerTest {
         verify(notificationStreamService).publish("admin-1", res1);
         verify(notificationStreamService).publish("admin-2", res2);
     }
+
+    @Test
+    void malformedEventsAreMarkedNotRetryable() {
+        assertThatThrownBy(() -> listener.handle("{".getBytes())).isInstanceOf(InvalidEventException.class);
+        assertThatThrownBy(() -> listener.handle("null".getBytes())).isInstanceOf(InvalidEventException.class);
+    }
+
+    @Test
+    void deadLetteredAdminEventIsDeliveredOnceUserServiceIsBack() {
+        AdminRecipientDirectory adminDirectory = mock(AdminRecipientDirectory.class);
+        when(adminDirectory.getActiveAdminIds())
+                .thenThrow(new IllegalStateException("user-service down"))
+                .thenReturn(java.util.List.of("admin-1"));
+        NotificationKafkaListener adminListener = new NotificationKafkaListener(
+                new ObjectMapper(), notificationService, notificationStreamService, adminDirectory);
+        byte[] event = """
+                {"eventId":"evt-1","eventType":"REFUND_FAILED","recipientRole":"ADMIN"}
+                """.getBytes();
+
+        assertThatThrownBy(() -> adminListener.handle(event)).isInstanceOf(IllegalStateException.class);
+        adminListener.replayDeadLetter(event);
+
+        verify(notificationService).saveEvent(argThat(saved -> "evt-1:admin-1".equals(saved.getEventId())));
+    }
 }

@@ -20,6 +20,9 @@ import java.util.UUID;
 public interface BookingRepository extends JpaRepository<Booking, UUID> {
 
     long countByGuestIdAndStatusAndExpiresAtAfter(UUID guestId, BookingStatus status, LocalDateTime now);
+
+    java.util.Optional<Booking> findByGuestIdAndIdempotencyKey(UUID guestId, String idempotencyKey);
+
     /**
      * Tìm booking theo roomId và khoảng thời gian (để check conflict)
      */

@@ -5,7 +5,11 @@ export type PaymentStatus =
   | "pending"
   | "failed"
   | "cancelled"
-  | "refunded";
+  | "refund_pending"
+  | "refunded"
+  | "partially_refunded"
+  | "refund_failed"
+  | "not_refunded";
 
 interface BookingStatusBadgeProps {
   status: PaymentStatus;
@@ -33,9 +37,25 @@ const statusConfig: Record<
     label: "Cancelled",
     className: "bg-slate-100 text-slate-600 border border-slate-200",
   },
+  refund_pending: {
+    label: "Refund pending",
+    className: "bg-sky-50 text-sky-700 border border-sky-200",
+  },
   refunded: {
     label: "Refunded",
     className: "bg-blue-50 text-blue-700 border border-blue-200",
+  },
+  partially_refunded: {
+    label: "Partially refunded",
+    className: "bg-blue-50 text-blue-700 border border-blue-200",
+  },
+  refund_failed: {
+    label: "Refund failed",
+    className: "bg-rose-50 text-rose-700 border border-rose-200",
+  },
+  not_refunded: {
+    label: "No refund",
+    className: "bg-slate-100 text-slate-600 border border-slate-200",
   },
 };
 

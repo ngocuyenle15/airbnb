@@ -3,6 +3,7 @@ import axios, {
   type AxiosInstance,
   type AxiosResponse,
   type InternalAxiosRequestConfig,
+  isAxiosError,
 } from "axios";
 import { notifyAuthSessionExpired } from "@/lib/auth-session";
 import { authStorage } from "@/lib/auth-storage";
@@ -96,26 +97,59 @@ const extractAccessToken = (response: AxiosResponse<AuthRefreshResponse>) => {
   );
 };
 
+// A deploy or a short network drop must not look like the end of the session.
+const REFRESH_RETRY_DELAYS_MS = [500, 1500];
+
+/** Only these answers prove that the refresh cookie is no longer accepted. */
+const isSessionRejected = (error: unknown) => {
+  const status = isAxiosError(error) ? error.response?.status : undefined;
+  return status === 400 || status === 401 || status === 403;
+};
+
+const isRetryableRefreshError = (error: unknown) => {
+  if (!isAxiosError(error)) return false;
+  const status = error.response?.status;
+  if (status !== undefined) return status === 429 || status >= 500;
+  // A timed-out refresh already kept every request waiting for 20s; let the next 401 try again.
+  return error.code !== "ECONNABORTED" && error.code !== "ETIMEDOUT";
+};
+
+const postRefresh = async (revisionBeforeRefresh: number) => {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      // Dùng axios gốc, không dùng apiClient.
+      // apiClient đang gắn response interceptor này. Nếu /refresh cũng dùng
+      // apiClient và trả 401, chính request refresh có thể tự kích hoạt refresh
+      // tiếp, tạo vòng lặp. Refresh endpoint là cơ chế recover, nó không được tự
+      // recover lại chính nó.
+      return await axios.post<AuthRefreshResponse>(
+        `${apiBaseURL ?? ""}${refreshEndpoint}`,
+        {},
+        {
+          timeout: 20000,
+          // Backend lưu refresh_token trong httpOnly cookie, nên browser chỉ gửi
+          // cookie khi bật credentials. Nếu thiếu dòng này, Network tab sẽ thấy
+          // /refresh không có Cookie và server sẽ hiểu là user không có refresh
+          // token.
+          withCredentials: true,
+        },
+      );
+    } catch (error) {
+      const delayMs = REFRESH_RETRY_DELAYS_MS[attempt];
+      if (delayMs === undefined || !isRetryableRefreshError(error)) throw error;
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+      // Logged out while waiting: do not touch the refresh cookie again.
+      if (authStorage.getRevision() !== revisionBeforeRefresh) {
+        throw new AuthRefreshCancelledError();
+      }
+    }
+  }
+};
+
 const refreshAccessToken = async () => {
   const revisionBeforeRefresh = authStorage.getRevision();
 
-  // Dùng axios gốc, không dùng apiClient.
-  // apiClient đang gắn response interceptor này. Nếu /refresh cũng dùng
-  // apiClient và trả 401, chính request refresh có thể tự kích hoạt refresh
-  // tiếp, tạo vòng lặp. Refresh endpoint là cơ chế recover, nó không được tự
-  // recover lại chính nó.
-  const response = await axios.post<AuthRefreshResponse>(
-    `${apiBaseURL ?? ""}${refreshEndpoint}`,
-    {},
-    {
-      timeout: 20000,
-      // Backend lưu refresh_token trong httpOnly cookie, nên browser chỉ gửi
-      // cookie khi bật credentials. Nếu thiếu dòng này, Network tab sẽ thấy
-      // /refresh không có Cookie và server sẽ hiểu là user không có refresh
-      // token.
-      withCredentials: true,
-    },
-  );
+  const response = await postRefresh(revisionBeforeRefresh);
   const token = extractAccessToken(response);
 
   if (!token) {
@@ -241,9 +275,12 @@ apiClient.interceptors.response.use(
         return Promise.reject(error);
       }
 
-      // Bất kỳ lỗi refresh nào cũng nghĩa là browser không còn chứng minh được
-      // user có session hợp lệ. Bao gồm refresh 401, thiếu cookie, sai
-      // CORS/credentials, network error, hoặc response shape không hợp lệ.
+      // Network error, timeout, 429 or 5xx: the refresh cookie may still be valid, so only this
+      // request fails and the session is kept. The next 401 tries to refresh again.
+      if (!isSessionRejected(refreshError)) {
+        return Promise.reject(error);
+      }
+
       notifyAuthSessionExpired();
 
       if ((refreshError as AxiosError)?.response?.status === 401) {

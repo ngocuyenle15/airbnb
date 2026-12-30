@@ -24,4 +24,15 @@ class ListingFilterRequestValidationTest {
 
         assertThat(validator.validate(request)).hasSize(3);
     }
+
+    @Test
+    void rejectsStaysLongerThan366Nights() {
+        var validator = Validation.buildDefaultValidatorFactory().getValidator();
+        LocalDate checkIn = LocalDate.now().plusDays(5);
+
+        assertThat(validator.validate(ListingFilterRequest.builder()
+                .checkIn(checkIn).checkOut(checkIn.plusDays(366)).build())).isEmpty();
+        assertThat(validator.validate(ListingFilterRequest.builder()
+                .checkIn(checkIn).checkOut(checkIn.plusDays(367)).build())).hasSize(1);
+    }
 }

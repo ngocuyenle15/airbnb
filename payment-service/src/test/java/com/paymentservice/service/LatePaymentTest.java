@@ -135,7 +135,7 @@ class LatePaymentTest {
         LocalDateTime hold = LocalDateTime.now().plusMinutes(15).truncatedTo(ChronoUnit.SECONDS);
         UUID hostId = UUID.randomUUID();
         when(bookingMapper.toCreateBookingRequest(any())).thenReturn(new CreateBookingRequest());
-        when(bookingClient.createBooking(anyString(), any())).thenReturn(CreateBookingResponse.builder()
+        when(bookingClient.createBooking(anyString(), any(), any())).thenReturn(CreateBookingResponse.builder()
                 .bookingId(bookingId).hostId(hostId.toString()).currency("VND").totalAmount(500_000L)
                 .expiresAt(hold).build());
         HostPayoutAccountResponse account = new HostPayoutAccountResponse();
@@ -162,7 +162,7 @@ class LatePaymentTest {
         SecurityContextHolder.getContext().setAuthentication(new TestingAuthenticationToken(jwt, null));
         UUID hostId = UUID.randomUUID();
         when(bookingMapper.toCreateBookingRequest(any())).thenReturn(new CreateBookingRequest());
-        when(bookingClient.createBooking(anyString(), any())).thenReturn(CreateBookingResponse.builder()
+        when(bookingClient.createBooking(anyString(), any(), any())).thenReturn(CreateBookingResponse.builder()
                 .bookingId(bookingId).hostId(hostId.toString()).currency("VND").totalAmount(500_000L)
                 .expiresAt(LocalDateTime.now().plusMinutes(15)).build());
         return hostId;
@@ -288,5 +288,82 @@ class LatePaymentTest {
         verify(paymentRepository, never()).save(any());
         verify(transactionRepository, never()).save(any());
         verify(bookingClient, never()).getBooking(anyString(), any());
+    }
+
+    // ---------- PAY-06: charges reported after we gave up, or not confirmed by VNPAY ----------
+
+    @Test
+    void successfulIpnForCancelledOrFailedPaymentIsRecordedAndRefunded() {
+        payment.setStatus(PaymentStatus.PAYMENT_CANCELLED);
+        bookingStatus(BookingStatus.EXPIRED);
+
+        assertThat(service.handleVnpayIpn(successIpn()).get("RspCode")).isEqualTo("00");
+
+        assertPaymentTransactionRecordedAndRefunded();
+    }
+
+    @Test
+    void failedIpnForCancelledPaymentIsStillIgnored() {
+        payment.setStatus(PaymentStatus.PAYMENT_CANCELLED);
+
+        assertThat(service.handleVnpayIpn(ipn("24", "02")).get("RspCode")).isEqualTo("02");
+        verify(paymentRepository, never()).save(any());
+    }
+
+    @Test
+    void suspectedFraudChargeStaysPendingAndAlertsAdminsOnce() {
+        NotificationEventPublisher notifications = mock(NotificationEventPublisher.class);
+        service = new PaymentService(paymentRepository, bookingClient, bookingMapper, userClient,
+                serviceTokenProvider, transactionRepository, payoutRepository,
+                eventPublisher, vnpayService, refundService, notifications);
+
+        assertThat(service.handleVnpayIpn(ipn("07", "07")).get("RspCode")).isEqualTo("00");
+        service.flagPaymentForVerification(payment.getId(), "00", "07");
+
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.PAYMENT_PENDING);
+        verify(notifications).publishAdminAlert(eq("PAYMENT_VERIFICATION_REQUIRED"), anyString(), anyString(), any());
+        verify(bookingClient, never()).updateBookingStatus(anyString(), any(), any());
+    }
+
+    private static Map<String, String> ipn(String responseCode, String transactionStatus) {
+        return Map.of("vnp_TxnRef", "ref123", "vnp_Amount", "50000000", "vnp_ResponseCode", responseCode,
+                "vnp_TransactionStatus", transactionStatus, "vnp_TransactionNo", "777", "vnp_SecureHash", "x");
+    }
+
+    // ---------- PAY-07: checkout idempotency key reaches booking-service ----------
+
+    @Test
+    void checkoutForwardsIdempotencyKeyToBookingService() {
+        UUID hostId = heldBooking();
+        when(userClient.getDefaultPayoutAccount("Bearer service", hostId))
+                .thenThrow(BusinessException.notFound("No verified payout account"));
+
+        assertThatThrownBy(() -> service.checkout(new CheckoutRequest(), " key-1 "));
+
+        verify(bookingClient).createBooking(anyString(), eq("key-1"), any());
+        assertHoldReleased();
+    }
+
+    @Test
+    void bookingConflictReturnsTheCheckoutCreatedByTheConcurrentRequest() {
+        heldBooking();
+        when(bookingClient.createBooking(anyString(), any(), any()))
+                .thenThrow(BusinessException.conflict("Listing is not available for the selected dates"));
+        when(paymentRepository.findByGuestIdAndCheckoutIdempotencyKey(any(), eq("key-1")))
+                .thenReturn(Optional.empty(), Optional.of(payment));
+
+        assertThat(service.checkout(new CheckoutRequest(), "key-1").getPaymentId()).isEqualTo(payment.getId());
+    }
+
+    @Test
+    void failingDuplicateCheckoutDoesNotReleaseTheBookingItSharesWithTheWinner() {
+        UUID hostId = heldBooking();
+        when(userClient.getDefaultPayoutAccount("Bearer service", hostId))
+                .thenThrow(BusinessException.downstream("user-service down"));
+        when(paymentRepository.findByBookingId(bookingId)).thenReturn(Optional.of(payment));
+
+        assertThatThrownBy(() -> service.checkout(new CheckoutRequest(), "key-1"));
+
+        verify(bookingClient, never()).updateBookingStatus(anyString(), any(), any());
     }
 }

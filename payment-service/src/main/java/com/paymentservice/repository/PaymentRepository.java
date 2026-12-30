@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -55,4 +56,28 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
                                               @Param("provider") String provider,
                                               @Param("afterId") UUID afterId,
                                               Pageable pageable);
+
+    /** Admin list (C11). search is a lower-case LIKE pattern with '!' as escape character. */
+    @Query("""
+            SELECT p FROM Payment p
+            WHERE p.status IN :statuses
+            AND (LOWER(CAST(p.id AS String)) LIKE :search ESCAPE '!'
+                OR LOWER(CAST(p.bookingId AS String)) LIKE :search ESCAPE '!'
+                OR LOWER(p.merchantTransactionRef) LIKE :search ESCAPE '!'
+                OR LOWER(p.providerTransactionId) LIKE :search ESCAPE '!')
+            ORDER BY COALESCE(p.succeededAt, p.updatedAt, p.createdAt) DESC, p.id DESC
+            """)
+    List<Payment> searchForAdmin(@Param("statuses") Collection<PaymentStatus> statuses,
+                                 @Param("search") String search, Pageable pageable);
+
+    /** Rows of [PaymentStatus, Long count, Long sum] for the same search. */
+    @Query("""
+            SELECT p.status, COUNT(p), SUM(p.amount) FROM Payment p
+            WHERE LOWER(CAST(p.id AS String)) LIKE :search ESCAPE '!'
+                OR LOWER(CAST(p.bookingId AS String)) LIKE :search ESCAPE '!'
+                OR LOWER(p.merchantTransactionRef) LIKE :search ESCAPE '!'
+                OR LOWER(p.providerTransactionId) LIKE :search ESCAPE '!'
+            GROUP BY p.status
+            """)
+    List<Object[]> summarizeForAdmin(@Param("search") String search);
 }

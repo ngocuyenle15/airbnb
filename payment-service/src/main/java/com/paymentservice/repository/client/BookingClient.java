@@ -13,6 +13,7 @@ import java.util.UUID;
 public interface BookingClient {
     @PostMapping
     CreateBookingResponse createBooking(@RequestHeader("Authorization") String token,
+                                        @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
                                         @RequestBody CreateBookingRequest request);
 
     @PostMapping(value = "/{id}/status")

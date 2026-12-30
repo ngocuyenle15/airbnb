@@ -13,7 +13,7 @@ import java.time.LocalDateTime;
 public class RatingPhotoDTO {
   private String id;
   private String imageUrl;
-  /** Accepted on write so rating-service can clean up Cloudinary assets, never exposed on public reads. */
+  /** Still accepted on write for old clients but ignored: the id is derived from imageUrl. Never exposed on reads. */
   @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
   private String publicId;
   private Integer sortOrder;

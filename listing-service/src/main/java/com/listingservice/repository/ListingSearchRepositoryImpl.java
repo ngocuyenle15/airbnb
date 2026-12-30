@@ -24,6 +24,7 @@ import lombok.RequiredArgsConstructor;
 
 import java.math.BigDecimal;
 import java.text.Normalizer;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -34,7 +35,10 @@ class ListingSearchRepositoryImpl implements ListingSearchRepository {
     private static final BigDecimal PRICE_ASC_NULL_SENTINEL = BigDecimal.valueOf(Long.MAX_VALUE);
     private static final BigDecimal PRICE_DESC_NULL_SENTINEL = BigDecimal.ZERO;
     private static final double EARTH_RADIUS_KM = 6371.0;
+    private static final double COORDINATE_ROUNDING_ERROR_DEGREES = 0.0051;
     private static final double DEGREES_TO_RADIANS = Math.PI / 180.0;
+
+    private static final String NON_WORD_CHARACTERS = "[^a-z0-9]+";
 
     private final EntityManager entityManager;
 
@@ -94,11 +98,17 @@ class ListingSearchRepositoryImpl implements ListingSearchRepository {
         }
 
         if (criteria.checkIn() != null && criteria.checkOut() != null && criteria.checkOut().isAfter(criteria.checkIn())) {
+            int nights = (int) ChronoUnit.DAYS.between(criteria.checkIn(), criteria.checkOut());
             Subquery<Integer> blockedSubquery = query.subquery(Integer.class);
             Root<AvailabilityCalendar> cal = blockedSubquery.from(AvailabilityCalendar.class);
             blockedSubquery.select(criteriaBuilder.literal(1)).where(
                     criteriaBuilder.equal(cal.get("listing"), listing),
-                    criteriaBuilder.isFalse(cal.get("isAvailable")),
+                    // LIST-07: same min/max nights rule as /availability/bookable.
+                    criteriaBuilder.or(
+                            criteriaBuilder.isFalse(cal.get("isAvailable")),
+                            criteriaBuilder.greaterThan(cal.get("minNights"), nights),
+                            criteriaBuilder.lessThan(cal.get("maxNights"), nights)
+                    ),
                     criteriaBuilder.greaterThanOrEqualTo(cal.get("date"), criteria.checkIn()),
                     criteriaBuilder.lessThan(cal.get("date"), criteria.checkOut())
             );
@@ -148,6 +158,8 @@ class ListingSearchRepositoryImpl implements ListingSearchRepository {
      * {@code 2R·asin(√a) <= r  ⇔  a <= sin²(r / 2R)}, so only sin/cos are needed and there is
      * no acos/asin domain error from rounding. A latitude bounding box is added so an index on
      * latitude (if any) can prune rows before the trigonometry runs.
+     * LIST-06: the distance uses the 2-decimal coordinates that are shown publicly, so repeated
+     * searches cannot reveal the exact position. The bounding box is widened by the rounding error.
      */
     private void addRadiusPredicates(
             List<Predicate> predicates,
@@ -159,15 +171,16 @@ class ListingSearchRepositoryImpl implements ListingSearchRepository {
         double centerLatitude = criteria.latitude();
         double centerLongitude = criteria.longitude();
 
-        double latitudeDeltaDegrees = Math.toDegrees(radiusKm / EARTH_RADIUS_KM) * 1.001;
+        double latitudeDeltaDegrees = Math.toDegrees(radiusKm / EARTH_RADIUS_KM) * 1.001
+                + COORDINATE_ROUNDING_ERROR_DEGREES;
         predicates.add(cb.between(
                 listing.get("latitude"),
                 BigDecimal.valueOf(centerLatitude - latitudeDeltaDegrees),
                 BigDecimal.valueOf(centerLatitude + latitudeDeltaDegrees)
         ));
 
-        Expression<Double> latitudeRadians = cb.prod(listing.get("latitude").as(Double.class), DEGREES_TO_RADIANS);
-        Expression<Double> longitudeRadians = cb.prod(listing.get("longitude").as(Double.class), DEGREES_TO_RADIANS);
+        Expression<Double> latitudeRadians = cb.prod(publicCoordinate(cb, listing.get("latitude")), DEGREES_TO_RADIANS);
+        Expression<Double> longitudeRadians = cb.prod(publicCoordinate(cb, listing.get("longitude")), DEGREES_TO_RADIANS);
         double centerLatitudeRadians = Math.toRadians(centerLatitude);
         double centerLongitudeRadians = Math.toRadians(centerLongitude);
 
@@ -186,6 +199,10 @@ class ListingSearchRepositoryImpl implements ListingSearchRepository {
 
         double maxHaversine = Math.pow(Math.sin(radiusKm / (2 * EARTH_RADIUS_KM)), 2);
         predicates.add(cb.lessThanOrEqualTo(haversine, maxHaversine));
+    }
+
+    private Expression<Double> publicCoordinate(CriteriaBuilder cb, Path<BigDecimal> coordinate) {
+        return cb.round(coordinate, 2).as(Double.class);
     }
 
     /** "Contains all" semantics: one EXISTS per required amenity id / name. */
@@ -234,6 +251,12 @@ class ListingSearchRepositoryImpl implements ListingSearchRepository {
         return cb.function("cos", Double.class, value);
     }
 
+    /**
+     * City, state and country match regardless of accents and spaces ("danang" finds "Đà Nẵng").
+     * Free text (title, description) keeps its word boundaries, otherwise "hue" would match
+     * "thuê" and "hanoi" would match "nhà nội thất". The address is hidden from the public response,
+     * so it is not searchable.
+     */
     private void addTextSearchPredicate(
             List<Predicate> predicates,
             CriteriaBuilder criteriaBuilder,
@@ -245,14 +268,44 @@ class ListingSearchRepositoryImpl implements ListingSearchRepository {
         }
 
         String pattern = "%" + compactText(keyword) + "%";
-        predicates.add(criteriaBuilder.or(
-            containsIgnoreCase(criteriaBuilder, listing.get("title"), pattern),
-            containsIgnoreCase(criteriaBuilder, listing.get("description"), pattern),
-            containsIgnoreCase(criteriaBuilder, listing.get("address"), pattern),
+        List<Predicate> matches = new ArrayList<>(List.of(
             containsIgnoreCase(criteriaBuilder, listing.get("city"), pattern),
             containsIgnoreCase(criteriaBuilder, listing.get("state"), pattern),
             containsIgnoreCase(criteriaBuilder, listing.get("country"), pattern)
         ));
+
+        String folded = foldText(keyword);
+        if (folded.codePoints().anyMatch(cp -> cp > 127 && Character.isLetterOrDigit(cp))) {
+            // Scripts without spaces between words (e.g. Japanese) have no usable word boundary.
+            matches.add(containsIgnoreCase(criteriaBuilder, listing.get("title"), pattern));
+            matches.add(containsIgnoreCase(criteriaBuilder, listing.get("description"), pattern));
+        } else {
+            String words = folded.replaceAll(NON_WORD_CHARACTERS, " ").trim();
+            if (!words.isEmpty()) {
+                matches.add(containsWords(criteriaBuilder, listing.get("title"), words));
+                matches.add(containsWords(criteriaBuilder, listing.get("description"), words));
+            }
+        }
+        predicates.add(criteriaBuilder.or(matches.toArray(Predicate[]::new)));
+    }
+
+    /**
+     * Compares " word word " with " text with single spaces ". regexp_replace with the 'g' flag is
+     * the PostgreSQL signature; H2 accepts the same call in PostgreSQL mode (used by the tests).
+     */
+    private Predicate containsWords(CriteriaBuilder criteriaBuilder, Path<String> path, String words) {
+        Expression<String> singleSpaced = criteriaBuilder.function(
+                "regexp_replace",
+                String.class,
+                foldedExpression(criteriaBuilder, path),
+                criteriaBuilder.literal(NON_WORD_CHARACTERS),
+                criteriaBuilder.literal(" "),
+                criteriaBuilder.literal("g")
+        );
+        return criteriaBuilder.like(
+                criteriaBuilder.concat(criteriaBuilder.concat(" ", singleSpaced), " "),
+                "% " + words + " %"
+        );
     }
 
     private Predicate containsIgnoreCase(CriteriaBuilder criteriaBuilder, Path<String> path, String pattern) {
@@ -277,15 +330,19 @@ class ListingSearchRepositoryImpl implements ListingSearchRepository {
         return criteriaBuilder.function(
                 "replace",
                 String.class,
-            criteriaBuilder.function(
+                foldedExpression(criteriaBuilder, path),
+                criteriaBuilder.literal(" "),
+                criteriaBuilder.literal("")
+        );
+    }
+
+    private Expression<String> foldedExpression(CriteriaBuilder criteriaBuilder, Path<String> path) {
+        return criteriaBuilder.function(
                 "translate",
                 String.class,
                 criteriaBuilder.lower(path),
                 criteriaBuilder.literal(VietnameseTextFolding.ACCENTED),
                 criteriaBuilder.literal(VietnameseTextFolding.PLAIN)
-            ),
-                criteriaBuilder.literal(" "),
-                criteriaBuilder.literal("")
         );
     }
 
@@ -294,11 +351,14 @@ class ListingSearchRepositoryImpl implements ListingSearchRepository {
             return null;
         }
 
-        String normalized = Normalizer.normalize(value.toLowerCase(Locale.ROOT), Normalizer.Form.NFD)
+        return foldText(value).replaceAll("\\s+", "");
+    }
+
+    private String foldText(String value) {
+        return Normalizer.normalize(value.toLowerCase(Locale.ROOT), Normalizer.Form.NFD)
             .replaceAll("\\p{M}+", "")
             .replace('\u0111', 'd')
             .replace('\u0110', 'D');
-        return normalized.replaceAll("\\s+", "");
     }
 
     private List<Order> orderBy(

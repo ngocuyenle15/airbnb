@@ -54,7 +54,8 @@ public class ListingDetailService implements IListingDetailService {
     if (listing.getStatus() != ListingStatus.ACTIVE) {
       throw new AppException(ErrorCode.LISTING_UNAVAILABLE);
     }
-    if (checkIn == null || checkOut == null || !checkOut.isAfter(checkIn)) {
+    if (checkIn == null || checkOut == null || !checkOut.isAfter(checkIn)
+        || StayPriceCalculator.exceedsMaxStay(checkIn, checkOut)) {
       throw new AppException(ErrorCode.INVALID_DATE_RANGE);
     }
     if (checkIn.isBefore(LocalDate.now(com.listingservice.scheduling.ListingSuspensionExpiryJob.BUSINESS_ZONE))) {
@@ -169,6 +170,7 @@ public class ListingDetailService implements IListingDetailService {
       Integer infants,
       Integer pets) {
     if (checkIn == null || checkOut == null || !checkOut.isAfter(checkIn)
+        || StayPriceCalculator.exceedsMaxStay(checkIn, checkOut)
         || checkIn.isBefore(LocalDate.now(com.listingservice.scheduling.ListingSuspensionExpiryJob.BUSINESS_ZONE))) {
       throw new AppException(ErrorCode.INVALID_DATE_RANGE);
     }

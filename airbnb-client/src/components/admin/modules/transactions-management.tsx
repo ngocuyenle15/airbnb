@@ -1,19 +1,25 @@
 "use client";
 
 import { Calendar, Search } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  type AdminPaymentOverview,
+  type AdminPaymentOverviewSummary,
   type AdminReservationSummary,
   type AdminTransactionRecord,
+  type AdminTransactionsPage,
   getAdminPaymentOverview,
   listAdminHostPayables,
   listAdminReservations,
-  listAdminTransactions,
+  listAdminTransactionsPage,
   markAdminHostPayableSettled,
   resolveAdminHostPayableAdjustment,
 } from "@/api/endpoints/admin";
 import { useAdminToken } from "@/components/admin/admin-shell";
+import {
+  buildPayoutSummaryCards,
+  buildServerSummaryCards,
+} from "@/components/admin/admin-transactions-summary";
 import {
   AdminEmptyState,
   AdminErrorState,
@@ -44,22 +50,6 @@ import {
 import { fetchPagesUntilCovered } from "@/lib/host-income";
 import { cn, formatCurrency } from "@/lib/utils";
 
-const emptyOverview: AdminPaymentOverview = {
-  summary: {
-    paymentCount: 0,
-    capturedAmount: 0,
-    refundCount: 0,
-    refundedAmount: 0,
-    pendingPayoutCount: 0,
-    pendingPayoutAmount: 0,
-    currency: "VND",
-  },
-  paymentFlow: [],
-  transactionStatus: [],
-  payoutAging: [],
-  queue: [],
-};
-
 type TransactionTab = "PAYMENTS" | "PAYOUTS" | "REFUNDS";
 
 const tabs: Array<{ label: string; value: TransactionTab }> = [
@@ -68,6 +58,7 @@ const tabs: Array<{ label: string; value: TransactionTab }> = [
   { label: "Refunds", value: "REFUNDS" },
 ];
 const PAGE_SIZE = 10;
+const noRows: AdminTransactionRecord[] = [];
 
 function statusTone(status: string) {
   const normalized = status.toUpperCase();
@@ -109,152 +100,28 @@ function statusTone(status: string) {
   return "neutral";
 }
 
-function rowTypeMatches(item: AdminTransactionRecord, tab: TransactionTab) {
-  const type = item.type.toUpperCase();
-  if (tab === "PAYMENTS") return type.includes("PAYMENT");
-  if (tab === "PAYOUTS") return type.includes("PAYOUT");
-  return type.includes("REFUND");
-}
-
-function countRowsByStatus(rows: AdminTransactionRecord[], statuses: string[]) {
-  const normalizedStatuses = new Set(
-    statuses.map((status) => status.toUpperCase()),
-  );
-  return rows.filter((item) =>
-    normalizedStatuses.has(item.status.toUpperCase()),
-  ).length;
-}
-
-function sumRowsByStatus(rows: AdminTransactionRecord[], statuses: string[]) {
-  const normalizedStatuses = new Set(
-    statuses.map((status) => status.toUpperCase()),
-  );
-  return rows
-    .filter((item) => normalizedStatuses.has(item.status.toUpperCase()))
-    .reduce((sum, item) => sum + (item.amount ?? 0), 0);
-}
-
-function buildSummaryCards(
-  overview: AdminPaymentOverview,
-  tab: TransactionTab,
-  currency: string,
-  rows: AdminTransactionRecord[],
-) {
-  if (tab === "PAYOUTS") {
-    return [
-      { label: "All", value: rows.length },
-      {
-        label: "Completed",
-        value: formatCurrency(
-          sumRowsByStatus(rows, ["COMPLETED", "SETTLED_EXTERNALLY"]),
-          currency,
-        ),
-      },
-      {
-        label: "Pending / Ready",
-        value: countRowsByStatus(rows, [
-          "PENDING_CHECKIN",
-          "SCHEDULED",
-          "PROCESSING",
-          "RETRY",
-          "READY_FOR_SETTLEMENT",
-          "ON_HOLD",
-        ]),
-      },
-      {
-        label: "Failed / Adjust",
-        value: countRowsByStatus(rows, [
-          "FAILED",
-          "ADJUSTMENT_REQUIRED",
-          "REVERSED",
-        ]),
-      },
-    ];
-  }
-
-  if (tab === "REFUNDS") {
-    return [
-      { label: "All", value: rows.length || overview.summary.refundCount },
-      {
-        label: "Refunded",
-        value: formatCurrency(
-          rows.length
-            ? sumRowsByStatus(rows, ["COMPLETED", "SUCCEEDED"])
-            : overview.summary.refundedAmount,
-          currency,
-        ),
-      },
-      {
-        label: "Pending",
-        value: countRowsByStatus(rows, ["PENDING", "PROCESSING"]),
-      },
-      { label: "Failed", value: countRowsByStatus(rows, ["FAILED"]) },
-    ];
-  }
-
-  return [
-    { label: "All", value: rows.length || overview.summary.paymentCount },
-    {
-      label: "Captured",
-      value: formatCurrency(
-        rows.length
-          ? sumRowsByStatus(rows, [
-              "PAID",
-              "COMPLETED",
-              "SUCCEEDED",
-              "CAPTURED",
-              "PARTIALLY_REFUNDED",
-              "REFUNDED",
-              "REFUND_PENDING",
-              "REFUND_FAILED",
-            ])
-          : overview.summary.capturedAmount,
-        currency,
-      ),
-    },
-    { label: "Refunded", value: overview.summary.refundCount },
-    {
-      label: "Failed",
-      value: countRowsByStatus(rows, [
-        "PAYMENT_FAILED",
-        "FAILED",
-        "PAYMENT_CANCELLED",
-      ]),
-    },
-  ];
-}
-
-function filterRows(
+function filterPayouts(
   rows: AdminTransactionRecord[],
   reservationsByBookingId: Map<string, AdminReservationSummary>,
-  tab: TransactionTab,
   search: string,
 ) {
   const normalizedSearch = search.trim().toLowerCase();
-  return rows
-    .filter((item) => rowTypeMatches(item, tab))
-    .filter((item) => {
-      if (!normalizedSearch) return true;
-      const reservation = item.bookingId
-        ? reservationsByBookingId.get(item.bookingId)
-        : undefined;
-      const customerName =
-        tab === "PAYOUTS" ? reservation?.hostName : reservation?.guestName;
-      return [
-        item.id,
-        item.type,
-        item.bookingId,
-        customerName,
-        item.status,
-        item.currency,
-        item.description,
-        item.providerId,
-      ]
-        .filter(Boolean)
-        .some((value) =>
-          String(value).toLowerCase().includes(normalizedSearch),
-        );
-    });
+  if (!normalizedSearch) return rows;
+  return rows.filter((item) =>
+    [
+      item.id,
+      item.bookingId,
+      item.bookingId
+        ? reservationsByBookingId.get(item.bookingId)?.hostName
+        : undefined,
+      item.status,
+      item.currency,
+      item.description,
+      item.providerId,
+    ]
+      .filter(Boolean)
+      .some((value) => String(value).toLowerCase().includes(normalizedSearch)),
+  );
 }
 
 // booking-service clamps admin reservation pages to 200 rows.
@@ -269,14 +136,24 @@ export function maskAccountNumber(value?: string | null) {
 }
 
 export function TransactionsManagementModule() {
-  const { token } = useAdminToken();
-  const [overview, setOverview] = useState<AdminPaymentOverview>(emptyOverview);
-  const [reservations, setReservations] = useState<AdminReservationSummary[]>(
-    [],
+  const { token, userId } = useAdminToken();
+  // Read through a ref so a renewed token does not reload the page.
+  const tokenRef = useRef(token);
+  tokenRef.current = token;
+  const [overview, setOverview] = useState<AdminPaymentOverviewSummary | null>(
+    null,
   );
-  const [transactions, setTransactions] = useState<AdminTransactionRecord[]>(
-    [],
+  // Names for the rows on screen, kept while paging.
+  const [reservationsByBookingId, setReservationsByBookingId] = useState<
+    Map<string, AdminReservationSummary>
+  >(() => new Map());
+  const requestedBookingIdsRef = useRef(new Set<string>());
+  // Payments and refunds are paged by the server.
+  const [serverPage, setServerPage] = useState<AdminTransactionsPage | null>(
+    null,
   );
+  // Payouts need the bank details, which only the (unlimited) host-payables list returns.
+  const [payouts, setPayouts] = useState<AdminTransactionRecord[]>([]);
   // S4: full payout account numbers stay out of the rendered rows until explicitly revealed.
   const [payoutAccountNumbers, setPayoutAccountNumbers] = useState<
     Record<string, string>
@@ -295,6 +172,7 @@ export function TransactionsManagementModule() {
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<TransactionTab>("PAYMENTS");
   const [search, setSearch] = useState("");
+  const [serverSearch, setServerSearch] = useState("");
   const [page, setPage] = useState(1);
   const [settlingPayout, setSettlingPayout] =
     useState<AdminTransactionRecord | null>(null);
@@ -306,103 +184,51 @@ export function TransactionsManagementModule() {
   const [settling, setSettling] = useState(false);
   const [settleFeedback, setSettleFeedback] = useState<string | null>(null);
   const [settleError, setSettleError] = useState<string | null>(null);
-  const reservationsByBookingId = useMemo(
-    () =>
-      new Map(
-        reservations.map((reservation) => [reservation.bookingId, reservation]),
-      ),
-    [reservations],
-  );
+  const isPayoutTab = activeTab === "PAYOUTS";
 
   useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setServerSearch(search.trim());
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
+  useEffect(() => {
+    if (!userId) return;
     let active = true;
-    const controller = new AbortController();
+    getAdminPaymentOverview(tokenRef.current)
+      .then((response) => {
+        if (active) setOverview(response.data?.summary ?? null);
+      })
+      .catch(() => {
+        // Only the captured/refunded cards need it; they show N/A.
+        if (active) setOverview(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [userId]);
+
+  useEffect(() => {
+    if (!userId || activeTab === "PAYOUTS") return;
+    let active = true;
     setLoading(true);
     setError(null);
 
-    Promise.all([
-      getAdminPaymentOverview(token),
-      listAdminTransactions(token),
-      listAdminHostPayables(token),
-    ])
-      .then(([overviewResponse, transactionsResponse, payablesResponse]) => {
+    listAdminTransactionsPage(tokenRef.current, {
+      type: activeTab === "PAYMENTS" ? "PAYMENT" : "REFUND",
+      search: serverSearch,
+      page: page - 1,
+      size: PAGE_SIZE,
+    })
+      .then((response) => {
         if (!active) return;
-        setOverview(overviewResponse.data ?? emptyOverview);
-        const nonPayouts = (transactionsResponse.data ?? []).filter(
-          (item) => !item.type.toUpperCase().includes("PAYOUT"),
-        );
-        const payableRows: AdminTransactionRecord[] = (
-          payablesResponse.data ?? []
-        ).map((item) => ({
-          id: item.id,
-          type: "PAYOUT",
-          bookingId: item.bookingId,
-          customerId: item.hostId,
-          status: item.status,
-          amount: item.hostAmount,
-          currency: item.currency,
-          // S4: never render the full account number by default (screenshots, screen sharing).
-          paymentMethod:
-            `${item.bankCode ?? "BANK"} ${item.accountNumberMasked || maskAccountNumber(item.accountNumber)}`.trim(),
-          description: `${item.accountHolderName ?? "Host"} · ${item.bankName ?? "Bank transfer"}`,
-          providerId: item.bankTransactionReference,
-          createdAt: item.settledAt ?? item.eligibleAt,
-        }));
-        setTransactions([...nonPayouts, ...payableRows]);
-        // Payouts are manual bank transfers, so the admin can reveal the full number per row.
-        setPayoutAccountNumbers(
-          Object.fromEntries(
-            (payablesResponse.data ?? []).flatMap((item) =>
-              item.accountNumber ? [[item.id, item.accountNumber]] : [],
-            ),
-          ),
-        );
-        setRevealedPayoutIds(new Set());
-        // Names come from reservations. Load every reservation the rows reference, page by
-        // page (backend caps size at 200), instead of only the first 200 bookings.
-        const neededBookingIds = [
-          ...nonPayouts.map((item) => item.bookingId),
-          ...payableRows.map((item) => item.bookingId),
-        ].filter((id): id is string => Boolean(id));
-        void fetchPagesUntilCovered(
-          async (page) => {
-            const response = await listAdminReservations(token, {
-              page,
-              size: ADMIN_RESERVATION_PAGE_SIZE,
-            });
-            const content = response.data ?? [];
-            // Plain list without a total: a full page means there may be another one.
-            return {
-              content,
-              totalPages:
-                content.length === ADMIN_RESERVATION_PAGE_SIZE
-                  ? page + 2
-                  : page + 1,
-            };
-          },
-          (reservation) => reservation.bookingId,
-          neededBookingIds,
-          10,
-          controller.signal,
-        )
-          .then((loaded) => {
-            if (active && !controller.signal.aborted) setReservations(loaded);
-          })
-          .catch(() => {
-            // Names fall back to "Guest"/"Host"; the transactions stay visible.
-          });
+        setServerPage(response.data ?? null);
       })
       .catch((err) => {
         if (!active) return;
-        setOverview(emptyOverview);
-        setTransactions([]);
-        setReservations([]);
-        setError(
-          getAdminErrorMessage(
-            err,
-            "GET /payments/admin/transactions is not available yet.",
-          ),
-        );
+        setServerPage(null);
+        setError(getAdminErrorMessage(err, "Unable to load transactions."));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -410,9 +236,59 @@ export function TransactionsManagementModule() {
 
     return () => {
       active = false;
-      controller.abort();
     };
-  }, [token]);
+  }, [userId, activeTab, serverSearch, page]);
+
+  useEffect(() => {
+    if (!userId || !isPayoutTab) return;
+    let active = true;
+    setLoading(true);
+    setError(null);
+
+    listAdminHostPayables(tokenRef.current)
+      .then((response) => {
+        if (!active) return;
+        const payables = response.data ?? [];
+        setPayouts(
+          payables.map((item) => ({
+            id: item.id,
+            type: "PAYOUT",
+            bookingId: item.bookingId,
+            customerId: item.hostId,
+            status: item.status,
+            amount: item.hostAmount,
+            currency: item.currency,
+            // S4: never render the full account number by default (screenshots, screen sharing).
+            paymentMethod:
+              `${item.bankCode ?? "BANK"} ${item.accountNumberMasked || maskAccountNumber(item.accountNumber)}`.trim(),
+            description: `${item.accountHolderName ?? "Host"} · ${item.bankName ?? "Bank transfer"}`,
+            providerId: item.bankTransactionReference,
+            createdAt: item.settledAt ?? item.eligibleAt,
+          })),
+        );
+        // Payouts are manual bank transfers, so the admin can reveal the full number per row.
+        setPayoutAccountNumbers(
+          Object.fromEntries(
+            payables.flatMap((item) =>
+              item.accountNumber ? [[item.id, item.accountNumber]] : [],
+            ),
+          ),
+        );
+        setRevealedPayoutIds(new Set());
+      })
+      .catch((err) => {
+        if (!active) return;
+        setPayouts([]);
+        setError(getAdminErrorMessage(err, "Unable to load host payouts."));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [userId, isPayoutTab]);
 
   async function handleConfirmSettle() {
     if (!settlingPayout || settling || !bankReference.trim()) return;
@@ -429,7 +305,7 @@ export function TransactionsManagementModule() {
         },
       );
       const updated = response.data;
-      setTransactions((current) =>
+      setPayouts((current) =>
         current.map((item) =>
           item.id === settlingPayout.id
             ? {
@@ -469,7 +345,7 @@ export function TransactionsManagementModule() {
         { note: adjustmentNote.trim() },
       );
       const updated = response.data;
-      setTransactions((current) =>
+      setPayouts((current) =>
         current.map((item) =>
           item.id === resolvingAdjustment.id
             ? { ...item, status: updated?.status ?? "SETTLED_EXTERNALLY" }
@@ -489,27 +365,96 @@ export function TransactionsManagementModule() {
     }
   }
 
-  const currency = overview.summary.currency || "VND";
-  const rows = useMemo(
-    () => filterRows(transactions, reservationsByBookingId, activeTab, search),
-    [activeTab, reservationsByBookingId, transactions, search],
+  const filteredPayouts = useMemo(
+    () => filterPayouts(payouts, reservationsByBookingId, search),
+    [payouts, reservationsByBookingId, search],
   );
-  const rowCurrency = rows.find((item) => item.currency)?.currency || currency;
-  const summaryCards = useMemo(
-    () => buildSummaryCards(overview, activeTab, rowCurrency, rows),
-    [activeTab, rowCurrency, overview, rows],
-  );
-  const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
-  const paginatedRows = useMemo(() => {
+  const serverItems = serverPage?.items ?? noRows;
+  const totalRows = isPayoutTab
+    ? filteredPayouts.length
+    : (serverPage?.totalElements ?? 0);
+  const totalPages = Math.max(1, Math.ceil(totalRows / PAGE_SIZE));
+  const visibleRows = useMemo(() => {
+    if (!isPayoutTab) return serverItems;
     const start = (page - 1) * PAGE_SIZE;
-    return rows.slice(start, start + PAGE_SIZE);
-  }, [page, rows]);
+    return filteredPayouts.slice(start, start + PAGE_SIZE);
+  }, [filteredPayouts, isPayoutTab, page, serverItems]);
+  const summaryCards = useMemo(() => {
+    if (activeTab === "PAYOUTS") {
+      return buildPayoutSummaryCards(
+        filteredPayouts,
+        filteredPayouts.find((item) => item.currency)?.currency || "VND",
+      );
+    }
+    return serverPage
+      ? buildServerSummaryCards(
+          activeTab,
+          serverPage,
+          overview,
+          Boolean(serverSearch),
+        )
+      : [];
+  }, [activeTab, filteredPayouts, overview, serverPage, serverSearch]);
 
+  // Wait for the response before clamping: the row count of the previous tab says nothing here.
   useEffect(() => {
-    if (page > totalPages) {
+    if (!loading && page > totalPages) {
       setPage(totalPages);
     }
-  }, [page, totalPages]);
+  }, [loading, page, totalPages]);
+
+  // Guest and host names come from reservations. The payouts tab needs all of them because its
+  // search covers the host name; the others only need the page on screen.
+  useEffect(() => {
+    if (!userId || loading) return;
+    const requested = requestedBookingIdsRef.current;
+    const neededBookingIds = (isPayoutTab ? payouts : serverItems)
+      .map((item) => item.bookingId)
+      .filter(
+        (id): id is string => Boolean(id) && !requested.has(id as string),
+      );
+    if (neededBookingIds.length === 0) return;
+
+    const controller = new AbortController();
+    void fetchPagesUntilCovered(
+      async (reservationPage) => {
+        const response = await listAdminReservations(tokenRef.current, {
+          page: reservationPage,
+          size: ADMIN_RESERVATION_PAGE_SIZE,
+        });
+        const content = response.data ?? [];
+        // Plain list without a total: a full page means there may be another one.
+        return {
+          content,
+          totalPages:
+            content.length === ADMIN_RESERVATION_PAGE_SIZE
+              ? reservationPage + 2
+              : reservationPage + 1,
+        };
+      },
+      (reservation) => reservation.bookingId,
+      neededBookingIds,
+      10,
+      controller.signal,
+    )
+      .then((loaded) => {
+        if (controller.signal.aborted) return;
+        for (const id of neededBookingIds) requested.add(id);
+        setReservationsByBookingId((current) => {
+          const next = new Map(current);
+          for (const item of loaded) {
+            next.set(item.bookingId, item);
+            requested.add(item.bookingId);
+          }
+          return next;
+        });
+      })
+      .catch(() => {
+        // Names fall back to "Guest"/"Host"; the transactions stay visible.
+      });
+
+    return () => controller.abort();
+  }, [userId, loading, isPayoutTab, payouts, serverItems]);
 
   return (
     <>
@@ -529,7 +474,11 @@ export function TransactionsManagementModule() {
                   setSearch(event.target.value);
                   setPage(1);
                 }}
-                placeholder="Search"
+                placeholder={
+                  isPayoutTab
+                    ? "Search booking, host, account holder or reference"
+                    : "Search booking ID, transaction ID or provider reference"
+                }
                 className="h-11 rounded-[8px] border-0 bg-[#f3f6fb] pl-11 text-[#1a2b49] shadow-none focus-visible:ring-[#635bff]"
               />
             </div>
@@ -542,8 +491,12 @@ export function TransactionsManagementModule() {
                   key={tab.value}
                   type="button"
                   onClick={() => {
+                    if (tab.value === activeTab) return;
                     setActiveTab(tab.value);
                     setPage(1);
+                    setServerPage(null);
+                    setError(null);
+                    setLoading(true);
                   }}
                   className={cn(
                     "-mb-px border-b-2 px-0 pb-3 text-sm font-semibold transition",
@@ -567,7 +520,13 @@ export function TransactionsManagementModule() {
             <div className="rounded-[8px] bg-[#f4f7fb] px-5 py-4 text-sm text-[#314766]">
               <p>
                 Payment operations are grouped by payment, payout, and refund
-                activity.
+                activity.{" "}
+                <Link
+                  href="/admin/refunds"
+                  className="font-semibold text-[#635bff] underline-offset-2 hover:underline"
+                >
+                  Retry or complete failed refunds
+                </Link>
               </p>
             </div>
 
@@ -597,213 +556,219 @@ export function TransactionsManagementModule() {
               ))}
             </section>
 
-          <div className="border-b border-[#d9e2ef] pb-3">
-            <div className="text-sm text-[#526680]">
-              {rows.length
-                ? `Showing ${(page - 1) * PAGE_SIZE + 1}-${Math.min(page * PAGE_SIZE, rows.length)} of ${rows.length} records`
-                : "No records to display"}
-            </div>
-          </div>
-
-          <div className="overflow-hidden rounded-[8px] border border-[#d9e2ef] bg-white">
-            <div className="overflow-x-auto">
-              {loading ? (
-                <div className="p-5">
-                  <AdminLoadingRows rows={8} />
-                </div>
-              ) : rows.length ? (
-                <Table className="min-w-[1040px]">
-                  <TableHeader>
-                    <TableRow className="border-[#e6edf5] bg-white hover:bg-white">
-                      <TableHead className="text-[#172033]">Amount</TableHead>
-                      <TableHead className="text-[#172033]">
-                        Payment method
-                      </TableHead>
-                      <TableHead className="text-[#172033]">
-                        Description
-                      </TableHead>
-                      <TableHead className="text-[#172033]">Customer</TableHead>
-                      <TableHead className="text-[#172033]">Date</TableHead>
-                      <TableHead className="text-[#172033]">Status</TableHead>
-                      <TableHead className="text-right text-[#172033]">
-                        Action
-                      </TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {paginatedRows.map((item) => {
-                      const isPayout = item.type
-                        .toUpperCase()
-                        .includes("PAYOUT");
-                      const canMarkSettled =
-                        isPayout &&
-                        item.status.toUpperCase() === "READY_FOR_SETTLEMENT";
-                      const canResolveAdjustment =
-                        isPayout &&
-                        item.status.toUpperCase() === "ADJUSTMENT_REQUIRED";
-
-                      return (
-                        <TableRow
-                          key={item.id}
-                          className="border-[#e6edf5] hover:bg-[#f7f9fc]"
-                        >
-                          <TableCell>
-                            <div className="flex items-baseline gap-2">
-                              <span className="font-semibold text-[#172033]">
-                                {formatCurrency(item.amount, item.currency)}
-                              </span>
-                              <span className="text-xs font-semibold uppercase text-[#526680]">
-                                {item.currency}
-                              </span>
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            <div className="flex items-center gap-2">
-                              <span className="rounded-[4px] bg-[#1a32c8] px-1.5 py-1 text-[10px] font-bold uppercase text-white">
-                                {isPayout
-                                  ? "BANK"
-                                  : item.paymentMethod || "VNPAY"}
-                              </span>
-                              <span className="text-[#526680]">
-                                {isPayout
-                                  ? revealedPayoutIds.has(item.id) &&
-                                    payoutAccountNumbers[item.id]
-                                    ? payoutAccountNumbers[item.id]
-                                    : item.paymentMethod
-                                  : item.paymentMethod || "Gateway"}
-                              </span>
-                              {isPayout && payoutAccountNumbers[item.id] ? (
-                                <button
-                                  type="button"
-                                  onClick={() => toggleRevealPayout(item.id)}
-                                  className="text-xs font-semibold text-[#1a32c8] underline-offset-2 hover:underline"
-                                  aria-label={
-                                    revealedPayoutIds.has(item.id)
-                                      ? "Hide account number"
-                                      : "Show full account number"
-                                  }
-                                >
-                                  {revealedPayoutIds.has(item.id)
-                                    ? "Hide"
-                                    : "Show"}
-                                </button>
-                              ) : null}
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            <p className="max-w-[360px] truncate text-[#314766]">
-                              {item.description ||
-                                (item.bookingId
-                                  ? `Booking #${item.bookingId}`
-                                  : `${item.type.replaceAll("_", " ")} #${item.id}`)}
-                            </p>
-                          </TableCell>
-                          <TableCell className="text-[#314766]">
-                            {(() => {
-                              const reservation = item.bookingId
-                                ? reservationsByBookingId.get(item.bookingId)
-                                : undefined;
-                              if (isPayout) {
-                                return reservation?.hostName?.trim() || "Host";
-                              }
-                              return reservation?.guestName?.trim() || "Guest";
-                            })()}
-                          </TableCell>
-                          <TableCell>
-                            <div className="flex items-center gap-2 text-[#314766]">
-                              <Calendar className="size-3.5 text-[#526680]" />
-                              {formatAdminDate(item.createdAt)}
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            <TextStatusPill tone={statusTone(item.status)}>
-                              {item.status}
-                            </TextStatusPill>
-                          </TableCell>
-                          <TableCell className="text-right">
-                            {canMarkSettled ? (
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                className="h-8 rounded-[8px] text-xs"
-                                onClick={() => {
-                                  setSettlingPayout(item);
-                                  setBankReference(item.providerId ?? "");
-                                  setSettlementNote("");
-                                  setSettleFeedback(null);
-                                  setSettleError(null);
-                                }}
-                              >
-                                Mark settled
-                              </Button>
-                            ) : canResolveAdjustment ? (
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                className="h-8 rounded-[8px] text-xs"
-                                onClick={() => {
-                                  setResolvingAdjustment(item);
-                                  setAdjustmentNote("");
-                                  setSettleFeedback(null);
-                                  setSettleError(null);
-                                }}
-                              >
-                                Resolve adjustment
-                              </Button>
-                            ) : null}
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
-                  </TableBody>
-                </Table>
-              ) : (
-                <div className="p-8">
-                  <AdminEmptyState
-                    title={`No ${tabs.find((tab) => tab.value === activeTab)?.label.toLowerCase()}`}
-                    description="No matching transaction records were returned by payment-service."
-                  />
-                </div>
-              )}
-            </div>
-            {!loading && rows.length ? (
-              <div className="flex items-center justify-between border-t border-[#e6edf5] px-5 py-4">
-                <p className="text-sm text-[#526680]">
-                  Page {page} of {totalPages}
-                </p>
-                <div className="flex items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-9 rounded-[8px]"
-                    onClick={() =>
-                      setPage((current) => Math.max(1, current - 1))
-                    }
-                    disabled={page === 1}
-                  >
-                    Previous
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-9 rounded-[8px]"
-                    onClick={() =>
-                      setPage((current) => Math.min(totalPages, current + 1))
-                    }
-                    disabled={page === totalPages}
-                  >
-                    Next
-                  </Button>
-                </div>
+            <div className="border-b border-[#d9e2ef] pb-3">
+              <div className="text-sm text-[#526680]">
+                {!loading && visibleRows.length
+                  ? `Showing ${(page - 1) * PAGE_SIZE + 1}-${(page - 1) * PAGE_SIZE + visibleRows.length} of ${totalRows} records`
+                  : "No records to display"}
               </div>
-            ) : null}
+            </div>
+
+            <div className="overflow-hidden rounded-[8px] border border-[#d9e2ef] bg-white">
+              <div className="overflow-x-auto">
+                {loading ? (
+                  <div className="p-5">
+                    <AdminLoadingRows rows={8} />
+                  </div>
+                ) : visibleRows.length ? (
+                  <Table className="min-w-[1040px]">
+                    <TableHeader>
+                      <TableRow className="border-[#e6edf5] bg-white hover:bg-white">
+                        <TableHead className="text-[#172033]">Amount</TableHead>
+                        <TableHead className="text-[#172033]">
+                          Payment method
+                        </TableHead>
+                        <TableHead className="text-[#172033]">
+                          Description
+                        </TableHead>
+                        <TableHead className="text-[#172033]">
+                          Customer
+                        </TableHead>
+                        <TableHead className="text-[#172033]">Date</TableHead>
+                        <TableHead className="text-[#172033]">Status</TableHead>
+                        <TableHead className="text-right text-[#172033]">
+                          Action
+                        </TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {visibleRows.map((item) => {
+                        const isPayout = item.type
+                          .toUpperCase()
+                          .includes("PAYOUT");
+                        const canMarkSettled =
+                          isPayout &&
+                          item.status.toUpperCase() === "READY_FOR_SETTLEMENT";
+                        const canResolveAdjustment =
+                          isPayout &&
+                          item.status.toUpperCase() === "ADJUSTMENT_REQUIRED";
+
+                        return (
+                          <TableRow
+                            key={item.id}
+                            className="border-[#e6edf5] hover:bg-[#f7f9fc]"
+                          >
+                            <TableCell>
+                              <div className="flex items-baseline gap-2">
+                                <span className="font-semibold text-[#172033]">
+                                  {formatCurrency(item.amount, item.currency)}
+                                </span>
+                                <span className="text-xs font-semibold uppercase text-[#526680]">
+                                  {item.currency}
+                                </span>
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              <div className="flex items-center gap-2">
+                                <span className="rounded-[4px] bg-[#1a32c8] px-1.5 py-1 text-[10px] font-bold uppercase text-white">
+                                  {isPayout
+                                    ? "BANK"
+                                    : item.paymentMethod || "VNPAY"}
+                                </span>
+                                <span className="text-[#526680]">
+                                  {isPayout
+                                    ? revealedPayoutIds.has(item.id) &&
+                                      payoutAccountNumbers[item.id]
+                                      ? payoutAccountNumbers[item.id]
+                                      : item.paymentMethod
+                                    : item.paymentMethod || "Gateway"}
+                                </span>
+                                {isPayout && payoutAccountNumbers[item.id] ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleRevealPayout(item.id)}
+                                    className="text-xs font-semibold text-[#1a32c8] underline-offset-2 hover:underline"
+                                    aria-label={
+                                      revealedPayoutIds.has(item.id)
+                                        ? "Hide account number"
+                                        : "Show full account number"
+                                    }
+                                  >
+                                    {revealedPayoutIds.has(item.id)
+                                      ? "Hide"
+                                      : "Show"}
+                                  </button>
+                                ) : null}
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              <p className="max-w-[360px] truncate text-[#314766]">
+                                {item.description ||
+                                  (item.bookingId
+                                    ? `Booking #${item.bookingId}`
+                                    : `${item.type.replaceAll("_", " ")} #${item.id}`)}
+                              </p>
+                            </TableCell>
+                            <TableCell className="text-[#314766]">
+                              {(() => {
+                                const reservation = item.bookingId
+                                  ? reservationsByBookingId.get(item.bookingId)
+                                  : undefined;
+                                if (isPayout) {
+                                  return (
+                                    reservation?.hostName?.trim() || "Host"
+                                  );
+                                }
+                                return (
+                                  reservation?.guestName?.trim() || "Guest"
+                                );
+                              })()}
+                            </TableCell>
+                            <TableCell>
+                              <div className="flex items-center gap-2 text-[#314766]">
+                                <Calendar className="size-3.5 text-[#526680]" />
+                                {formatAdminDate(item.createdAt)}
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              <TextStatusPill tone={statusTone(item.status)}>
+                                {item.status}
+                              </TextStatusPill>
+                            </TableCell>
+                            <TableCell className="text-right">
+                              {canMarkSettled ? (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-8 rounded-[8px] text-xs"
+                                  onClick={() => {
+                                    setSettlingPayout(item);
+                                    setBankReference(item.providerId ?? "");
+                                    setSettlementNote("");
+                                    setSettleFeedback(null);
+                                    setSettleError(null);
+                                  }}
+                                >
+                                  Mark settled
+                                </Button>
+                              ) : canResolveAdjustment ? (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-8 rounded-[8px] text-xs"
+                                  onClick={() => {
+                                    setResolvingAdjustment(item);
+                                    setAdjustmentNote("");
+                                    setSettleFeedback(null);
+                                    setSettleError(null);
+                                  }}
+                                >
+                                  Resolve adjustment
+                                </Button>
+                              ) : null}
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                ) : (
+                  <div className="p-8">
+                    <AdminEmptyState
+                      title={`No ${tabs.find((tab) => tab.value === activeTab)?.label.toLowerCase()}`}
+                      description="No matching transaction records were returned by payment-service."
+                    />
+                  </div>
+                )}
+              </div>
+              {!loading && visibleRows.length ? (
+                <div className="flex items-center justify-between border-t border-[#e6edf5] px-5 py-4">
+                  <p className="text-sm text-[#526680]">
+                    Page {page} of {totalPages}
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-9 rounded-[8px]"
+                      onClick={() =>
+                        setPage((current) => Math.max(1, current - 1))
+                      }
+                      disabled={page === 1}
+                    >
+                      Previous
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-9 rounded-[8px]"
+                      onClick={() =>
+                        setPage((current) => Math.min(totalPages, current + 1))
+                      }
+                      disabled={page === totalPages}
+                    >
+                      Next
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+            </div>
           </div>
         </div>
-      </div>
       </main>
       <Dialog
         open={settlingPayout !== null}
@@ -906,7 +871,8 @@ export function TransactionsManagementModule() {
           <DialogHeader>
             <DialogTitle>Resolve payout adjustment</DialogTitle>
             <DialogDescription>
-              Record how the post-settlement refund adjustment was reconciled with the host.
+              Record how the post-settlement refund adjustment was reconciled
+              with the host.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2 py-2">

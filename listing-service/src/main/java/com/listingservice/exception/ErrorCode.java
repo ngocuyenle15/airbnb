@@ -23,6 +23,7 @@ public enum ErrorCode {
     LISTING_STATUS_LOCKED(2010, "Listing is suspended or awaiting approval; only an admin can change its status", HttpStatus.CONFLICT),
     LISTING_INCOMPLETE(2009, "Listing must have valid pricing, at least one photo, and house rules before activation", HttpStatus.CONFLICT),
     LISTING_NOT_SUSPENDED(2011, "Listing is not suspended", HttpStatus.CONFLICT),
+    LISTING_HOST_BLOCKED(2012, "The host account is blocked; unblock the host first", HttpStatus.CONFLICT),
     
     // Amenity errors (2100-2199)
     AMENITY_NOT_FOUND(2101, "Amenity not found", HttpStatus.NOT_FOUND),
@@ -52,6 +53,7 @@ public enum ErrorCode {
     INVALID_DATE_RANGE(2403, "Invalid date range", HttpStatus.BAD_REQUEST),
     PAST_DATE_NOT_ALLOWED(2404, "Cannot set availability for past dates", HttpStatus.BAD_REQUEST),
     DATE_ALREADY_BOOKED(2405, "Date is already booked", HttpStatus.BAD_REQUEST),
+    AVAILABILITY_CHECK_FAILED(2406, "Availability could not be verified right now. Please try again later", HttpStatus.SERVICE_UNAVAILABLE),
     
     // House Rules errors (2500-2599)
     HOUSE_RULES_NOT_FOUND(2501, "House rules not found", HttpStatus.NOT_FOUND),

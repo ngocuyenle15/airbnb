@@ -15,6 +15,7 @@ import com.listingservice.repository.ListingRepository;
 import com.listingservice.scheduling.ListingSuspensionExpiryJob;
 import com.listingservice.service.AvailabilityClient;
 import com.listingservice.service.IAvailabilityCalendarService;
+import com.listingservice.service.pricing.StayPriceCalculator;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
@@ -54,7 +55,8 @@ public class AvailabilityCalendarService implements IAvailabilityCalendarService
         if (request.getDate() != null && request.getDate().isBefore(LocalDate.now(ListingSuspensionExpiryJob.BUSINESS_ZONE))) {
             throw new AppException(ErrorCode.PAST_DATE_NOT_ALLOWED);
         }
-        if (request.getMinNights() != null && request.getMaxNights() != null
+        if (!Boolean.TRUE.equals(request.getClearMaxNights())
+                && request.getMinNights() != null && request.getMaxNights() != null
                 && request.getMaxNights() < request.getMinNights()) {
             throw new AppException(ErrorCode.INVALID_DATE_RANGE);
         }
@@ -81,14 +83,22 @@ public class AvailabilityCalendarService implements IAvailabilityCalendarService
                             .listing(listing)
                             .date(request.getDate())
                             .build());
-            availabilityCalendarMapper.updateEntity(availability, request);
+            applyRequest(availability, request);
             return availabilityCalendarRepository.saveAndFlush(availability);
         } catch (DataIntegrityViolationException race) {
             AvailabilityCalendar existing = availabilityCalendarRepository
                     .findByListingListingIdAndDate(listingId, request.getDate())
                     .orElseThrow(() -> race);
-            availabilityCalendarMapper.updateEntity(existing, request);
+            applyRequest(existing, request);
             return availabilityCalendarRepository.save(existing);
+        }
+    }
+
+    /** The mapper ignores nulls, so removing a stored limit needs the explicit clearMaxNights flag. */
+    private void applyRequest(AvailabilityCalendar availability, AvailabilityRequest request) {
+        availabilityCalendarMapper.updateEntity(availability, request);
+        if (Boolean.TRUE.equals(request.getClearMaxNights())) {
+            availability.setMaxNights(null);
         }
     }
     
@@ -168,7 +178,8 @@ public class AvailabilityCalendarService implements IAvailabilityCalendarService
         List<String> globalDailyReasons = new ArrayList<>();
         long nights = 0;
 
-        if (checkIn == null || checkOut == null || !checkOut.isAfter(checkIn)) {
+        if (checkIn == null || checkOut == null || !checkOut.isAfter(checkIn)
+                || StayPriceCalculator.exceedsMaxStay(checkIn, checkOut)) {
             rangeReasons.add("INVALID_DATE_RANGE");
             return buildBookableResponse(listingId, checkIn, checkOut, nights, List.of(), rangeReasons);
         }
@@ -348,7 +359,8 @@ public class AvailabilityCalendarService implements IAvailabilityCalendarService
         }
 
         if (reasons.contains("INVALID_DATE_RANGE")) {
-            return "Check-out date must be after check-in date.";
+            return "Check-out date must be after check-in date and the stay must not exceed "
+                    + StayPriceCalculator.MAX_STAY_NIGHTS + " nights.";
         }
         if (reasons.contains("PAST_DATE_RANGE")) {
             return "Check-in date must be today or a future date.";

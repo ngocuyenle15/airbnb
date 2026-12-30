@@ -30,6 +30,8 @@ public class BookingResponse {
     private Long platformFeeAmount;
     private Long hostAmount;
     private boolean hasOpenComplaint;
+    /** True while a refund of this booking has not been accepted by payment-service: do not pay the host yet. */
+    private boolean hasUnsentRefund;
     private String currency;
     private BookingStatus status;
     private String statusDisplayName;  // Status dạng text dễ đọc cho UI

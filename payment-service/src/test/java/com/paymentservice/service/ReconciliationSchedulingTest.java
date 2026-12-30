@@ -171,4 +171,18 @@ class ReconciliationSchedulingTest {
         assertThat(broken.getNextRetryAt()).isNotNull();
         assertThat(cancelled.getStatus()).isEqualTo(PayoutStatus.CANCELLED);
     }
+
+    @Test
+    void unverifiedChargeIsFlaggedInsteadOfExpired() {
+        Payment expired = pending(new UUID(0, 1));
+        expired.setExpiresAt(LocalDateTime.now().minusDays(1));
+        when(paymentRepository.findPageByStatusAndProvider(any(), any(), any(), any())).thenReturn(List.of(expired));
+        when(vnpayService.queryTransaction(anyString(), anyString(), any(), anyString()))
+                .thenReturn(Map.of("vnp_ResponseCode", "00", "vnp_TransactionStatus", "07"));
+
+        reconciliation(50).reconcilePaymentIntents();
+
+        verify(paymentService).flagPaymentForVerification(expired.getId(), "00", "07");
+        verify(paymentService, never()).expireStalePendingPayment(any(), any());
+    }
 }

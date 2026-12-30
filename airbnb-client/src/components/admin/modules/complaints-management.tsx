@@ -1,7 +1,7 @@
 "use client";
 
 import { AlertTriangle, CheckCircle2, Inbox } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   decideAdminComplaint,
   listAdminComplaints,
@@ -104,7 +104,11 @@ const decisionDescriptions: Record<AdminComplaintDecision, string> = {
 };
 
 export function ComplaintsManagementModule() {
-  const { token } = useAdminToken();
+  const { token, userId } = useAdminToken();
+  // Read through a ref: a renewed token must not re-run the load below, which clears the selected
+  // complaint and the decision being typed.
+  const tokenRef = useRef(token);
+  tokenRef.current = token;
   const [status, setStatus] = useState<ComplaintStatus | "ALL">(
     "ESCALATED_TO_ADMIN",
   );
@@ -124,13 +128,18 @@ export function ComplaintsManagementModule() {
   const [actionMessage, setActionMessage] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!userId) return;
     let active = true;
     setLoading(true);
     setError(null);
     setSelected(null);
     setActionMessage(null);
 
-    listAdminComplaints(token, status === "ALL" ? undefined : status, page)
+    listAdminComplaints(
+      tokenRef.current,
+      status === "ALL" ? undefined : status,
+      page,
+    )
       .then((response) => {
         if (!active) return;
         setItems(response.data?.content ?? []);
@@ -151,7 +160,7 @@ export function ComplaintsManagementModule() {
     return () => {
       active = false;
     };
-  }, [token, status, page]);
+  }, [userId, status, page]);
 
   const metrics = useMemo(
     () => ({

@@ -31,6 +31,10 @@ public class AdminPaymentOverviewResponse {
         private BigDecimal capturedAmount;
         private long refundCount;
         private BigDecimal refundedAmount;
+        /** PENDING + PROCESSING + FAILED. */
+        private long refundQueueCount;
+        private long refundFailedCount;
+        private long refundCompletedCount;
         private long pendingPayoutCount;
         private BigDecimal pendingPayoutAmount;
         private String currency;

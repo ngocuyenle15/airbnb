@@ -7,6 +7,10 @@ import GuestSelector, {
   type GuestCounts,
 } from "@/components/booking/GuestSelector";
 import { Button } from "@/components/ui/button";
+import {
+  buildSearchBarQuery,
+  type NearbyCoordinates,
+} from "@/lib/search-destination";
 import { cn } from "@/lib/utils";
 
 interface SearchBarProps {
@@ -306,6 +310,7 @@ export default function SearchBar({ className, onSearch }: SearchBarProps) {
   const [checkIn, setCheckIn] = useState("");
   const [checkOut, setCheckOut] = useState("");
   const [locationKeyword, setLocationKeyword] = useState("");
+  const [nearby, setNearby] = useState<NearbyCoordinates | null>(null);
   const [guests, setGuests] = useState<GuestCounts>({
     adults: 1,
     children: 0,
@@ -353,6 +358,15 @@ export default function SearchBar({ className, onSearch }: SearchBarProps) {
             : 1;
 
       setWhere(q || (lat && lng ? "Nearby" : ""));
+      setNearby(
+        !q && lat && lng
+          ? {
+              latitude: lat,
+              longitude: lng,
+              radius: params.get("radius") || "25",
+            }
+          : null,
+      );
       setLocationKeyword(locKeyword);
       setCheckIn(nextCheckIn);
       setCheckOut(nextCheckOut);
@@ -384,43 +398,14 @@ export default function SearchBar({ className, onSearch }: SearchBarProps) {
   };
 
   const handleSearch = () => {
-    const query = new URLSearchParams();
-    const destination = where.trim();
-
-    if (destination) {
-      query.set("q", destination);
-    }
-
-    if (locationKeyword) {
-      query.set("locationKeyword", locationKeyword);
-    }
-
-    const stayGuests = countStayGuests(guests);
-
-    if (stayGuests > 1) {
-      query.set("guests", String(stayGuests));
-    }
-
-    if (guests.adults > 1) {
-      query.set("adults", String(guests.adults));
-    }
-
-    if (guests.children > 0) {
-      query.set("children", String(guests.children));
-    }
-
-    if (guests.infants > 0) {
-      query.set("infants", String(guests.infants));
-    }
-
-    if (guests.pets > 0) {
-      query.set("pets", String(guests.pets));
-    }
-
-    if (checkIn && checkOut) {
-      query.set("checkIn", checkIn);
-      query.set("checkOut", checkOut);
-    }
+    const query = buildSearchBarQuery({
+      where,
+      locationKeyword,
+      nearby,
+      checkIn,
+      checkOut,
+      guests,
+    });
 
     setActiveTab(null);
     onSearch?.();
@@ -456,42 +441,24 @@ export default function SearchBar({ className, onSearch }: SearchBarProps) {
 
     navigator.geolocation.getCurrentPosition(
       (position) => {
-        const query = new URLSearchParams();
-
-        query.set("latitude", String(position.coords.latitude));
-        query.set("longitude", String(position.coords.longitude));
-        query.set("radius", "25");
-        query.set("locationKeyword", "Vị trí hiện tại, Việt Nam");
-
-        const stayGuests = countStayGuests(guests);
-
-        if (stayGuests > 1) {
-          query.set("guests", String(stayGuests));
-        }
-
-        if (guests.adults > 1) {
-          query.set("adults", String(guests.adults));
-        }
-
-        if (guests.children > 0) {
-          query.set("children", String(guests.children));
-        }
-
-        if (guests.infants > 0) {
-          query.set("infants", String(guests.infants));
-        }
-
-        if (guests.pets > 0) {
-          query.set("pets", String(guests.pets));
-        }
-
-        if (checkIn && checkOut) {
-          query.set("checkIn", checkIn);
-          query.set("checkOut", checkOut);
-        }
+        const nextNearby = {
+          latitude: String(position.coords.latitude),
+          longitude: String(position.coords.longitude),
+          radius: "25",
+        };
+        const nextKeyword = "Vị trí hiện tại, Việt Nam";
+        const query = buildSearchBarQuery({
+          where: "Nearby",
+          locationKeyword: nextKeyword,
+          nearby: nextNearby,
+          checkIn,
+          checkOut,
+          guests,
+        });
 
         setWhere("Nearby");
-        setLocationKeyword("Vị trí hiện tại, Việt Nam");
+        setNearby(nextNearby);
+        setLocationKeyword(nextKeyword);
         setLocationStatus("idle");
         setActiveTab(null);
         onSearch?.();
@@ -512,6 +479,7 @@ export default function SearchBar({ className, onSearch }: SearchBarProps) {
   const selectDestination = (city: Destination) => {
     setWhere(city.value);
     setLocationKeyword(city.googleKeyword);
+    setNearby(null);
     setActiveTab("who");
   };
 
@@ -553,6 +521,7 @@ export default function SearchBar({ className, onSearch }: SearchBarProps) {
               onChange={(event) => {
                 setWhere(event.target.value);
                 setLocationKeyword("");
+                setNearby(null);
               }}
               onKeyDown={(event) => {
                 if (event.key === "Enter") handleSearch();

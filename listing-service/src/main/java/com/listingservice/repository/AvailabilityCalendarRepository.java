@@ -52,13 +52,16 @@ public interface AvailabilityCalendarRepository extends JpaRepository<Availabili
         @Param("endDate") LocalDate endDate
     );
 
+    // LIST-07: a stay that breaks a min/max nights rule on any night is not bookable either.
     @Query("SELECT DISTINCT ac.listing.listingId FROM AvailabilityCalendar ac " +
            "WHERE ac.listing.listingId IN :listingIds " +
-           "AND ac.date BETWEEN :startDate AND :endDate AND ac.isAvailable = false")
+           "AND ac.date BETWEEN :startDate AND :endDate " +
+           "AND (ac.isAvailable = false OR ac.minNights > :nights OR ac.maxNights < :nights)")
     List<UUID> findBlockedListingIdsInRange(
         @Param("listingIds") List<UUID> listingIds,
         @Param("startDate") LocalDate startDate,
-        @Param("endDate") LocalDate endDate
+        @Param("endDate") LocalDate endDate,
+        @Param("nights") int nights
     );
     
     // Xóa theo listing

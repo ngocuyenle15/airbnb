@@ -1,12 +1,14 @@
 package com.apigateway.configuration;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.web.server.MockServerWebExchange;
 import reactor.core.publisher.Mono;
 
 import java.net.InetSocketAddress;
+import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -40,7 +42,7 @@ class AuthRateLimitFilterTest {
     private final AtomicInteger passed = new AtomicInteger();
 
     private HttpStatusCode call(String path, String ip, String forwardedFor) {
-        MockServerHttpRequest.BodyBuilder request = MockServerHttpRequest.post(path)
+        MockServerHttpRequest.BodyBuilder request = MockServerHttpRequest.method(HttpMethod.POST, URI.create(path))
                 .remoteAddress(new InetSocketAddress(ip, 5555));
         if (forwardedFor != null) {
             request.header("X-Forwarded-For", forwardedFor);
@@ -69,6 +71,22 @@ class AuthRateLimitFilterTest {
             call("/api/v1/users/auth/register", "10.0.0.2", "1.1.1." + i);
         }
         assertThat(call("/api/v1/users/auth/register", "10.0.0.2", "9.9.9.9").value()).isEqualTo(429);
+    }
+
+    /** INFRA-06: encoded spellings reach the same endpoint, so they share the same quota. */
+    @Test
+    void percentEncodedPathsAreLimitedToo() {
+        String[] spellings = {
+                "/api/v1/users/auth/%6Cogin", "/api/v1/users/auth/log%69n", "/api/v1/users/%61uth/%72egister",
+                "/%61pi/v1/users/auth/refres%68", "/api/v1/users/auth/login;x=1"};
+        for (int i = 0; i < spellings.length; i++) {
+            String ip = "10.0.1." + i;
+            for (int n = 0; n < 3; n++) {
+                assertThat(call(spellings[i], ip, null)).isNull();
+            }
+            assertThat(call(spellings[i], ip, null).value()).as(spellings[i]).isEqualTo(429);
+            assertThat(call("/api/v1/users/auth/login", ip, null).value()).isEqualTo(429);
+        }
     }
 
     @Test

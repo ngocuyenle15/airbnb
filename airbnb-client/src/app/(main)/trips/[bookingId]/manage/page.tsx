@@ -14,7 +14,7 @@ import {
 import Image from "next/image";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSelector } from "react-redux";
 import {
   acceptComplaintHostResponse,
@@ -43,6 +43,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { useAuthSubject } from "@/hooks/useAuthSubject";
 import { useResumePayment } from "@/hooks/useResumePayment";
 import { useSingleFlight } from "@/hooks/useSingleFlight";
 import {
@@ -50,8 +51,13 @@ import {
   resolveListingImageUrl,
 } from "@/lib/safe-image-url";
 import { formatCurrency, formatDate } from "@/lib/utils";
-import { TRIP_NOTES_KEY_PREFIX } from "@/lib/auth-storage";
-import { parseJwt } from "@/lib/jwt";
+import { authStorage, TRIP_NOTES_KEY_PREFIX } from "@/lib/auth-storage";
+import {
+  applyCancellationQuote,
+  getPaymentHeadline,
+  getRefundAmount,
+  mapPaymentStatus,
+} from "@/lib/trip-payment";
 import type { RootState } from "@/store";
 import { extractApiErrorMessage } from "@/types/api.type";
 import type {
@@ -65,10 +71,9 @@ import { parseBackendInstant, serverNow } from "@/lib/server-clock";
 
 const fallbackImage = "/header/home.png";
 
-function tripNotesStorageKey(token: string, bookingId: string) {
-  const subject = parseJwt(token)?.sub;
+function tripNotesStorageKey(userSub: string, bookingId: string) {
   // Prefix shared with purgeUserScopedStorage, which removes notes on explicit logout (S3).
-  return subject ? `${TRIP_NOTES_KEY_PREFIX}${subject}:${bookingId}` : null;
+  return `${TRIP_NOTES_KEY_PREFIX}${userSub}:${bookingId}`;
 }
 
 function getApiErrorMessage(error: unknown) {
@@ -89,32 +94,6 @@ const complaintTypes: Array<{ value: ComplaintType; label: string }> = [
   { value: "SAFETY_ISSUE", label: "Safety issue" },
 ];
 
-function mapPaymentStatus(booking: BookingDetailResponse) {
-  const paymentStatus = booking.payment?.paymentStatus;
-  if (paymentStatus === "PAID") return "paid";
-  if (paymentStatus === "PAYMENT_FAILED" || paymentStatus === "REFUND_FAILED") {
-    return "failed";
-  }
-  if (paymentStatus === "PAYMENT_CANCELLED") return "cancelled";
-  if (
-    paymentStatus === "REFUND_PENDING" ||
-    paymentStatus === "PARTIALLY_REFUNDED" ||
-    paymentStatus === "REFUNDED"
-  ) {
-    return "refunded";
-  }
-  if (booking.status === "PENDING_PAYMENT") return "pending";
-  if (
-    booking.status === "CANCELLED_BY_GUEST" ||
-    booking.status === "CANCELLED_BY_HOST" ||
-    booking.status === "CANCELLED_BY_ADMIN" ||
-    booking.status === "EXPIRED"
-  ) {
-    return "cancelled";
-  }
-  return "paid";
-}
-
 function coverImage(booking: BookingDetailResponse) {
   const raw =
     booking.listing?.photos?.find((photo) => photo.isCover)?.photoUrl ??
@@ -132,6 +111,8 @@ export default function ManageReservationPage() {
   const params = useParams<{ bookingId: string }>();
   const token = useSelector((state: RootState) => state.auth.token);
   const authStatus = useSelector((state: RootState) => state.auth.status);
+  // Not the token: a silent token refresh must not reload the page or overwrite unsaved notes.
+  const userSub = useAuthSubject();
   // B1: resume this booking's own payment; going through /checkout would create a new booking.
   const {
     resume: resumePayment,
@@ -174,11 +155,24 @@ export default function ManageReservationPage() {
   }, []);
 
   useEffect(() => {
+    if (!userSub) return;
+    try {
+      setNotes(
+        window.localStorage.getItem(
+          tripNotesStorageKey(userSub, params.bookingId),
+        ) ?? "",
+      );
+    } catch {
+      setNotes("");
+    }
+  }, [params.bookingId, userSub]);
+
+  useEffect(() => {
     if (authStatus !== "ready") return;
     let cancelled = false;
 
     async function fetchDetail() {
-      if (!token) {
+      if (!userSub) {
         setLoading(false);
         setError(true);
         return;
@@ -188,6 +182,7 @@ export default function ManageReservationPage() {
         setLoading(true);
         setError(false);
         setErrorMessage(null);
+        const token = authStorage.getAccessToken();
         const [detailRes, complaintsRes] = await Promise.allSettled([
           getBookingDetail(token, params.bookingId),
           getMyComplaints(token),
@@ -197,10 +192,6 @@ export default function ManageReservationPage() {
         }
         if (!cancelled) {
           setBooking(detailRes.value.data);
-          const notesKey = tripNotesStorageKey(token, params.bookingId);
-          setNotes(
-            notesKey ? (window.localStorage.getItem(notesKey) ?? "") : "",
-          );
           if (complaintsRes.status === "fulfilled") {
             const matching = (complaintsRes.value.data ?? []).find(
               (item) => item.bookingId === params.bookingId,
@@ -229,7 +220,7 @@ export default function ManageReservationPage() {
     return () => {
       cancelled = true;
     };
-  }, [authStatus, params.bookingId, token]);
+  }, [authStatus, params.bookingId, userSub]);
 
   const isPaymentPending = booking?.status === "PENDING_PAYMENT";
   const countdown = usePaymentCountdown(
@@ -250,10 +241,8 @@ export default function ManageReservationPage() {
       )
     : null;
 
-  const totalAmount = useMemo(
-    () => Number(booking?.payment?.totalAmount ?? 0),
-    [booking],
-  );
+  const totalAmount = Number(booking?.payment?.totalAmount ?? 0);
+  const paymentHeadline = getPaymentHeadline(booking?.payment, paymentStatus);
   const checkedInAtMs = booking?.checkedInAt
     ? parseBackendInstant(booking.checkedInAt)
     : Number.NaN;
@@ -281,9 +270,8 @@ export default function ManageReservationPage() {
     nowMs - effectiveCheckInMs <= 24 * 60 * 60 * 1000;
 
   const saveNotes = () => {
-    if (!token) return;
-    const notesKey = tripNotesStorageKey(token, params.bookingId);
-    if (!notesKey) return;
+    if (!userSub) return;
+    const notesKey = tripNotesStorageKey(userSub, params.bookingId);
     try {
       window.localStorage.setItem(notesKey, notes);
       setNotesError("");
@@ -380,6 +368,10 @@ export default function ManageReservationPage() {
                 ...current,
                 status: "CANCELLED_BY_GUEST",
                 statusDisplayName: "Cancelled by guest",
+                payment: applyCancellationQuote(
+                  current.payment,
+                  cancellationQuote,
+                ),
               }
             : current,
         );
@@ -526,17 +518,50 @@ export default function ManageReservationPage() {
         subtitle: "Complete payment to confirm this reservation.",
       };
     }
+    const refundAmount = getRefundAmount(booking.payment, paymentStatus);
+    const refundAmountText =
+      refundAmount === null
+        ? ""
+        : ` Amount: ${formatCurrency(refundAmount, booking.currency)}.`;
+    if (paymentStatus === "refund_pending") {
+      return {
+        border: "border-sky-100",
+        iconBg: "bg-sky-50 text-sky-600",
+        title: "Refund pending",
+        subtitle: `Your refund is currently being processed.${refundAmountText}`,
+      };
+    }
+    if (paymentStatus === "partially_refunded") {
+      return {
+        border: "border-sky-100",
+        iconBg: "bg-sky-50 text-sky-600",
+        title: "Partially refunded",
+        subtitle: `A partial refund has been issued according to the cancellation policy.${refundAmountText}`,
+      };
+    }
     if (paymentStatus === "refunded") {
       return {
         border: "border-sky-100",
         iconBg: "bg-sky-50 text-sky-600",
-        title: "Refund processed",
+        title: "Refunded",
+        subtitle: `Your payment has been refunded.${refundAmountText}`,
+      };
+    }
+    if (paymentStatus === "refund_failed") {
+      return {
+        border: "border-red-100",
+        iconBg: "bg-red-50 text-red-600",
+        title: "Refund failed",
+        subtitle: `Your payment was received, but the refund could not be completed. Our support team will handle it; please do not pay again.${refundAmountText}`,
+      };
+    }
+    if (paymentStatus === "not_refunded") {
+      return {
+        border: "border-slate-200",
+        iconBg: "bg-slate-100 text-slate-600",
+        title: "No refund",
         subtitle:
-          booking.payment?.paymentStatus === "REFUND_PENDING"
-            ? "Your refund is currently being processed."
-            : booking.payment?.paymentStatus === "PARTIALLY_REFUNDED"
-              ? "A partial refund has been issued according to the cancellation policy."
-              : "Your payment has been refunded.",
+          "This reservation has been cancelled. No refund is due under the cancellation policy.",
       };
     }
     if (paymentStatus === "failed") {
@@ -623,17 +648,9 @@ export default function ManageReservationPage() {
           </div>
           <div className="hidden text-right sm:block">
             <p className="text-lg font-bold text-slate-900">
-              {formatCurrency(totalAmount, booking.currency)}
+              {formatCurrency(paymentHeadline.amount, booking.currency)}
             </p>
-            <p className="text-xs text-slate-400">
-              {paymentStatus === "pending"
-                ? "Total due"
-                : paymentStatus === "refunded"
-                  ? "Total refunded"
-                  : paymentStatus === "paid"
-                    ? "Total paid"
-                    : "Total"}
-            </p>
+            <p className="text-xs text-slate-400">{paymentHeadline.label}</p>
           </div>
         </div>
 

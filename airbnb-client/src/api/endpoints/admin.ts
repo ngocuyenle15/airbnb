@@ -132,6 +132,8 @@ export interface AdminRefundRecord {
   providerRefundId?: string | null;
   failureReason?: string | null;
   refundDetails?: string | null;
+  /** PROCESSING for too long and VNPAY shows no such refund: an admin has to resolve it. */
+  manualActionRequired?: boolean;
   createdAt: string;
   updatedAt?: string | null;
 }
@@ -219,6 +221,10 @@ export interface AdminPaymentOverviewSummary {
   pendingPayoutCount: number;
   pendingPayoutAmount: number;
   currency: string;
+  /** Refunds that still need work: PENDING, PROCESSING and FAILED. */
+  refundQueueCount?: number;
+  refundFailedCount?: number;
+  refundCompletedCount?: number;
 }
 
 export interface AdminPaymentFlowPoint {
@@ -262,6 +268,42 @@ export interface AdminTransactionRecord {
   description?: string | null;
   providerId?: string | null;
   createdAt?: string | null;
+}
+
+export interface AdminTransactionsPageQuery {
+  type: "PAYMENT" | "PAYOUT" | "REFUND";
+  status?: string;
+  /** Matches booking id, transaction id or provider reference. */
+  search?: string;
+  page?: number;
+  size?: number;
+}
+
+export interface AdminTransactionsPage {
+  items: AdminTransactionRecord[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  /** Totals of the type + search filter, over all pages. */
+  totalAmount: number;
+  statusCounts: Record<string, number>;
+}
+
+/** A refund request booking-service has to hand over to payment-service. */
+export interface AdminRefundOutboxRecord {
+  id: string;
+  bookingId: string;
+  amount: number;
+  reason: string;
+  details?: string | null;
+  businessCause: string;
+  status: "PENDING" | "SENT" | "FAILED";
+  attempts: number;
+  lastError?: string | null;
+  createdAt: string;
+  nextAttemptAt?: string | null;
+  sentAt?: string | null;
 }
 
 export interface AdminHostPayable {
@@ -391,6 +433,31 @@ export async function markAdminRefundCompleted(
   );
 }
 
+export async function listAdminRefundOutbox(
+  token: string | null,
+  status: AdminRefundOutboxRecord["status"] = "FAILED",
+): Promise<ApiResponse<AdminRefundOutboxRecord[]>> {
+  return unwrap(
+    await apiClient.get(`${prefix}/bookings/admin/refund-outbox`, {
+      ...authConfig(token),
+      params: { status },
+    }),
+  );
+}
+
+export async function retryAdminRefundOutbox(
+  token: string | null,
+  outboxId: string,
+): Promise<ApiResponse<unknown>> {
+  return unwrap(
+    await apiClient.post(
+      `${prefix}/bookings/admin/refund-outbox/${encodeURIComponent(outboxId)}/retry`,
+      {},
+      authConfig(token),
+    ),
+  );
+}
+
 export async function getAdminPaymentOverview(
   token: string | null,
 ): Promise<ApiResponse<AdminPaymentOverview>> {
@@ -399,14 +466,22 @@ export async function getAdminPaymentOverview(
   );
 }
 
-export async function listAdminTransactions(
+export async function listAdminTransactionsPage(
   token: string | null,
-): Promise<ApiResponse<AdminTransactionRecord[]>> {
+  query: AdminTransactionsPageQuery,
+): Promise<ApiResponse<AdminTransactionsPage>> {
+  const search = query.search?.trim();
   return unwrap(
-    await apiClient.get(
-      `${prefix}/payments/admin/transactions`,
-      authConfig(token),
-    ),
+    await apiClient.get(`${prefix}/payments/admin/transactions/page`, {
+      ...authConfig(token),
+      params: {
+        type: query.type,
+        ...(query.status ? { status: query.status } : {}),
+        ...(search ? { search } : {}),
+        page: query.page ?? 0,
+        size: query.size ?? 20,
+      },
+    }),
   );
 }
 

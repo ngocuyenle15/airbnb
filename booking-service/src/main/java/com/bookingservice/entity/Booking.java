@@ -1,5 +1,6 @@
 package com.bookingservice.entity;
 
+import com.bookingservice.constant.TextLimits;
 import jakarta.persistence.*;
 import lombok.*;
 import java.math.BigDecimal;
@@ -10,6 +11,10 @@ import java.util.UUID;
 @Entity
 @Table(
         name = "bookings",
+        uniqueConstraints = @UniqueConstraint(
+                name = "uk_bookings_guest_idempotency_key",
+                columnNames = {"guest_id", "idempotency_key"}
+        ),
         indexes = {
                 // Index phục vụ query theo listing (check availability)
                 @Index(name = "idx_bookings_listing", columnList = "listing_id"),
@@ -102,6 +107,12 @@ public class Booking {
      */
     @Column(name = "guest_id", nullable = false)
     private UUID guestId;
+
+    /**
+     * Idempotency-Key of the checkout that created this booking (null when the caller sent none).
+     */
+    @Column(name = "idempotency_key", length = 255)
+    private String idempotencyKey;
 
     /**
      * ID của host (User Service)
@@ -303,8 +314,13 @@ public class Booking {
      * Lý do hủy reservation, tối đa 500 ký tự.
      * Frontend gửi field này từ cancel dialog để host/guest có ngữ cảnh khi xem lại.
      */
-    @Column(name = "cancellation_reason", length = 500)
+    @Column(name = "cancellation_reason", length = TextLimits.CANCELLATION_REASON)
     private String cancellationReason;
+
+    /** Composed reasons (prefix + admin note) can be longer than the column. */
+    public void setCancellationReason(String cancellationReason) {
+        this.cancellationReason = TextLimits.truncate(cancellationReason, TextLimits.CANCELLATION_REASON);
+    }
 
     /**
      * Thời điểm tạo record

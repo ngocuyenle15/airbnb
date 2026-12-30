@@ -27,6 +27,10 @@ spring:
           auth: true
           starttls:
             enable: true
+          # Jakarta Mail waits forever by default, which would stall the email consumer.
+          connectiontimeout: ${MAIL_CONNECTION_TIMEOUT_MS:5000}
+          timeout: ${MAIL_READ_TIMEOUT_MS:10000}
+          writetimeout: ${MAIL_WRITE_TIMEOUT_MS:10000}
 
 server:
   port: 8084

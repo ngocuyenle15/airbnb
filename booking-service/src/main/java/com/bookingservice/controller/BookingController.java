@@ -28,13 +28,16 @@ import com.bookingservice.dto.response.BookingReviewContextResponse;
 import com.bookingservice.dto.response.HostPenaltyResponse;
 import com.bookingservice.dto.response.HostCancellationQuoteResponse;
 import com.bookingservice.dto.response.HostReservationsPageResponse;
+import com.bookingservice.dto.response.RefundOutboxResponse;
 import com.bookingservice.dto.response.ReservationDetailResponse;
 import com.bookingservice.dto.response.ReservationResponse;
 import com.bookingservice.entity.BookingStatus;
 import com.bookingservice.entity.ComplaintStatus;
+import com.bookingservice.entity.RefundOutbox;
 import com.bookingservice.service.BookingService;
 import com.bookingservice.service.ComplaintService;
 import com.bookingservice.service.HostPenaltyService;
+import com.bookingservice.service.RefundOutboxService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -58,6 +61,7 @@ public class BookingController {
     private final BookingService bookingService;
     private final ComplaintService complaintService;
     private final HostPenaltyService hostPenaltyService;
+    private final RefundOutboxService refundOutboxService;
 
     @GetMapping("/availability")
     public ResponseEntity<ApiResponse<Boolean>> isListingAvailable(
@@ -107,13 +111,14 @@ public class BookingController {
 
     @PostMapping({"", "/"})
     public ResponseEntity<CreateBookingResponse> createBooking(
-            @Valid @RequestBody CreateBookingRequest request) {
+            @Valid @RequestBody CreateBookingRequest request,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         Jwt jwt = (Jwt) authentication.getPrincipal();
         String userId = jwt.getSubject();
 
         log.info("Received create booking request: roomId={}, userId {}", request.getRoomId(), userId);
-        CreateBookingResponse response = bookingService.createBooking(request);
+        CreateBookingResponse response = bookingService.createBooking(request, idempotencyKey);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
@@ -387,6 +392,28 @@ public class BookingController {
                 .success(true)
                 .message("Get admin host penalties success")
                 .data(hostPenaltyService.getAdminPenalties())
+                .build());
+    }
+
+    @GetMapping("/admin/refund-outbox")
+    public ResponseEntity<ApiResponse<List<RefundOutboxResponse>>> getAdminRefundOutbox(
+            @RequestParam(defaultValue = "FAILED") RefundOutbox.Status status,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "100") int size
+    ) {
+        return ResponseEntity.ok(ApiResponse.<List<RefundOutboxResponse>>builder()
+                .success(true)
+                .message("Get admin refund outbox success")
+                .data(refundOutboxService.getAdminRefundOutbox(status, page, size))
+                .build());
+    }
+
+    @PostMapping("/admin/refund-outbox/{id}/retry")
+    public ResponseEntity<ApiResponse<RefundOutboxResponse>> retryRefundOutbox(@PathVariable UUID id) {
+        return ResponseEntity.ok(ApiResponse.<RefundOutboxResponse>builder()
+                .success(true)
+                .message("Refund queued for retry")
+                .data(refundOutboxService.retryFailedRefund(id))
                 .build());
     }
 

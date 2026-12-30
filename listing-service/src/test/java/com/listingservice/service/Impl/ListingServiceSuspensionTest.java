@@ -1,6 +1,7 @@
 package com.listingservice.service.Impl;
 
 import com.listingservice.constant.ListingStatus;
+import com.listingservice.dto.request.ListingSuspensionRequest;
 import com.listingservice.dto.request.ListingUnsuspensionRequest;
 import com.listingservice.entity.HouseRules;
 import com.listingservice.entity.Listing;
@@ -8,6 +9,7 @@ import com.listingservice.entity.ListingPhoto;
 import com.listingservice.entity.ListingPricing;
 import com.listingservice.exception.AppException;
 import com.listingservice.exception.ErrorCode;
+import com.listingservice.repository.BlockedHostRepository;
 import com.listingservice.repository.ListingRepository;
 import com.listingservice.scheduling.ListingSuspensionExpiryJob;
 import com.listingservice.service.IListingService;
@@ -44,6 +46,8 @@ class ListingServiceSuspensionTest {
 
     @Mock
     private ListingRepository listingRepository;
+    @Mock
+    private BlockedHostRepository blockedHostRepository;
     @InjectMocks
     private ListingService listingService;
 
@@ -141,5 +145,59 @@ class ListingServiceSuspensionTest {
         when(service.liftExpiredSuspensions(any())).thenThrow(new IllegalStateException("db down"));
 
         new ListingSuspensionExpiryJob(service).liftExpiredSuspensions();
+    }
+
+    // ---------------------------------------------------------------- LIST-03 / C6
+
+    private LocalDateTime suspend(Listing listing, LocalDateTime until, Boolean overrideExisting) {
+        when(listingRepository.findById(listing.getListingId())).thenReturn(Optional.of(listing));
+        ListingSuspensionRequest request = new ListingSuspensionRequest();
+        request.setReason("penalty");
+        request.setSuspendedUntil(until);
+        request.setOverrideExisting(overrideExisting);
+        listingService.suspendListing(listing.getListingId(), request);
+        assertThat(listing.getStatus()).isEqualTo(ListingStatus.SUSPENDED);
+        return listing.getSuspendedUntil();
+    }
+
+    @Test
+    void repeatedSuspensionOnlyExtendsUnlessItOverrides() {
+        LocalDateTime week = LocalDateTime.now().plusDays(7);
+        LocalDateTime quarter = LocalDateTime.now().plusDays(90);
+
+        assertThat(suspend(suspended(true, null), week, null)).isNull();
+        assertThat(suspend(suspended(true, quarter), week, false)).isEqualTo(quarter);
+        assertThat(suspend(suspended(true, week), quarter, null)).isEqualTo(quarter);
+        assertThat(suspend(suspended(true, week), null, null)).isNull();
+        assertThat(suspend(suspended(true, null), week, true)).isEqualTo(week);
+        assertThat(suspend(suspended(true, quarter), week, true)).isEqualTo(week);
+    }
+
+    @Test
+    void firstSuspensionUsesTheRequestedEndDate() {
+        Listing listing = suspended(true, null);
+        listing.setStatus(ListingStatus.ACTIVE);
+        LocalDateTime week = LocalDateTime.now().plusDays(7);
+
+        assertThat(suspend(listing, week, null)).isEqualTo(week);
+    }
+
+    // ---------------------------------------------------------------- LIST-08
+
+    @ParameterizedTest
+    @EnumSource(value = ListingStatus.class, names = {"DRAFT", "INACTIVE", "ACTIVE", "PENDING_APPROVAL"})
+    void expiryRestoresTheStatusTheListingHadBefore(ListingStatus before) {
+        Listing listing = suspended(true, null);
+        listing.setStatus(before);
+        suspend(listing, LocalDateTime.now().plusDays(7), null);
+        suspend(listing, LocalDateTime.now().plusDays(9), null); // must not record SUSPENDED as "before"
+        LocalDateTime later = LocalDateTime.now().plusDays(10);
+        when(listingRepository.findByStatusAndSuspendedUntilLessThanEqual(ListingStatus.SUSPENDED, later))
+                .thenReturn(List.of(listing));
+
+        listingService.liftExpiredSuspensions(later);
+
+        assertThat(listing.getStatus()).isEqualTo(before);
+        assertThat(listing.getStatusBeforeSuspension()).isNull();
     }
 }

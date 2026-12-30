@@ -22,6 +22,8 @@ spring:
       keepalive-time: ${DB_KEEPALIVE_TIME_MS:300000}
 
   jpa:
+    # Keep false: with OSIV a request holds its DB connection while it waits for HTTP calls to other services.
+    open-in-view: false
     hibernate:
       ddl-auto: ${SPRING_JPA_HIBERNATE_DDL_AUTO:update}
     show-sql: false

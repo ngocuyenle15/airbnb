@@ -22,6 +22,9 @@ spring:
       keepalive-time: ${DB_KEEPALIVE_TIME_MS:300000}
 
   jpa:
+    # Must stay false: RefundService re-reads rows after calling VNPAY and needs a persistence context per
+    # transaction; it also keeps DB connections free during HTTP calls.
+    open-in-view: false
     hibernate:
       ddl-auto: ${SPRING_JPA_HIBERNATE_DDL_AUTO:update}
     show-sql: false
@@ -44,6 +47,9 @@ spring:
       value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
       acks: all
       retries: 3
+      properties:
+        # send() blocks this long while Kafka is unreachable (default 60s)
+        max.block.ms: 3000
     consumer:
       group-id: payment-service-group
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
@@ -103,3 +109,6 @@ payment:
   reconciliation:
     enabled: ${PAYMENT_RECONCILIATION_ENABLED:true}
     delay-ms: ${PAYMENT_RECONCILIATION_DELAY_MS:180000}
+  refund:
+    # A PROCESSING refund unknown to VNPAY for this long is raised to the admins, once
+    stuck-after-minutes: ${PAYMENT_REFUND_STUCK_AFTER_MINUTES:60}

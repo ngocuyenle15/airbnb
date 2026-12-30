@@ -207,5 +207,21 @@ class ListingDetailServiceTest {
     host.setJoinedAt(Instant.parse("2025-01-01T00:00:00Z"));
     return host;
   }
-}
 
+  @Test
+  void quoteAndDetailRejectStaysLongerThan366Nights() {
+    UUID listingId = UUID.randomUUID();
+    LocalDate checkIn = LocalDate.now().plusDays(20);
+    LocalDate checkOut = LocalDate.of(9999, 12, 31);
+    when(listingRepository.findById(listingId)).thenReturn(Optional.of(
+        Listing.builder().listingId(listingId).status(ListingStatus.ACTIVE).maxGuests(4).build()));
+
+    org.assertj.core.api.Assertions.assertThatThrownBy(
+            () -> listingDetailService.getPriceQuote(listingId, checkIn, checkOut))
+        .extracting("errorCode").isEqualTo(com.listingservice.exception.ErrorCode.INVALID_DATE_RANGE);
+    org.assertj.core.api.Assertions.assertThatThrownBy(
+            () -> listingDetailService.getDetail(listingId, checkIn, checkOut, 1, 0, 0, 0))
+        .extracting("errorCode").isEqualTo(com.listingservice.exception.ErrorCode.INVALID_DATE_RANGE);
+    org.mockito.Mockito.verifyNoInteractions(customPricingRepository);
+  }
+}

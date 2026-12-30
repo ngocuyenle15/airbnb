@@ -45,6 +45,14 @@ public class Listing extends BaseEntity {
     @Column(name = "listing_id")
     UUID listingId;
     
+    /**
+     * Optimistic lock: a slow host request must not overwrite a suspension committed meanwhile (409).
+     * The DB default is what fills existing rows when ddl-auto=update adds the column.
+     */
+    @Version
+    @Column(nullable = false, columnDefinition = "bigint default 0")
+    Long version;
+
     @Column(name = "host_id", nullable = false)
     String hostId;  // Keycloak user ID
     
@@ -122,12 +130,25 @@ public class Listing extends BaseEntity {
     @Column(name = "suspended_until")
     LocalDateTime suspendedUntil;
 
+    /** Status to go back to when the suspension ends; null on rows suspended before this column existed. */
+    @Column(name = "status_before_suspension", length = 50)
+    @Enumerated(EnumType.STRING)
+    ListingStatus statusBeforeSuspension;
+
+    /**
+     * true: the listing is SUSPENDED only because its host account is blocked, not by moderation.
+     * null (old rows) means false.
+     */
+    @Column(name = "hidden_by_host_block")
+    Boolean hiddenByHostBlock;
+
     /** Soft-delete marker; a non-null value hides the listing everywhere (see @SQLRestriction). */
     @Column(name = "deleted_at")
     LocalDateTime deletedAt;
     
     @OneToMany(mappedBy = "listing", cascade = CascadeType.ALL, orphanRemoval = true)
     @BatchSize(size = 50)
+    @OrderBy("isCover DESC, displayOrder ASC, photoId ASC")
     @Builder.Default
     Set<ListingPhoto> photos = new HashSet<>();
     

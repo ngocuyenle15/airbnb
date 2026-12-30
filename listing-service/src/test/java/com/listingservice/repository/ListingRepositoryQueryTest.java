@@ -6,6 +6,7 @@ import com.listingservice.constant.PropertyType;
 import com.listingservice.constant.RoomType;
 import com.listingservice.dto.request.ListingFilterRequest;
 import com.listingservice.entity.Amenity;
+import com.listingservice.entity.AvailabilityCalendar;
 import com.listingservice.entity.Listing;
 import com.listingservice.entity.ListingAmenity;
 import com.listingservice.entity.ListingPhoto;
@@ -24,6 +25,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -46,6 +48,8 @@ class ListingRepositoryQueryTest {
 
     @Autowired
     private ListingRepository listingRepository;
+    @Autowired
+    private AvailabilityCalendarRepository availabilityCalendarRepository;
     @Autowired
     private EntityManager entityManager;
 
@@ -264,5 +268,134 @@ class ListingRepositoryQueryTest {
 
         assertThat(listingRepository.findByStatusAndSuspendedUntilLessThanEqual(ListingStatus.SUSPENDED, now))
                 .extracting(Listing::getListingId).containsExactly(expired.getListingId());
+    }
+
+    // ---------------------------------------------------------------- WEB-04 / C8 keyword matching
+
+    private Listing persistText(String title, String description, String address, String city) {
+        Listing listing = persistActive(HANOI_LAT, HANOI_LON, false);
+        listing.setTitle(title);
+        listing.setDescription(description);
+        listing.setAddress(address);
+        listing.setCity(city);
+        return listing;
+    }
+
+    private List<UUID> search(String keyword) {
+        return listingRepository.findCandidateIds(criteria(ListingFilterRequest.builder().keyword(keyword), 50));
+    }
+
+    @Test
+    void keywordMatchesPlacesWithoutSpacesAndFreeTextOnlyOnWholeWords() {
+        UUID hue = persistText("Homestay", "Yên tĩnh", "x", "Thành phố Huế").getListingId();
+        UUID emojiTitle = persistText("🏠Huế, gần sông\nHương", "x", "x", "Elsewhere").getListingId();
+        UUID rent = persistText("Căn hộ cho thuê", "Cho thuê theo tháng", "x", "Đà Lạt").getListingId();
+        UUID furniture = persistText("Căn hộ B", "Nhà nội thất - mới", "x", "Đà Nẵng").getListingId();
+        UUID hanoi = persistText("Căn hộ C", "x", "x", "Hà Nội").getListingId();
+        flushAndClear();
+
+        assertThat(search("Huế")).containsExactlyInAnyOrder(hue, emojiTitle);
+        assertThat(search("sông hương")).containsExactly(emojiTitle);
+        assertThat(search("Hanoi")).containsExactly(hanoi);
+        assertThat(search("danang")).containsExactly(furniture);
+        assertThat(search("nội thất mới")).containsExactly(furniture);
+        assertThat(search("THUÊ")).containsExactly(rent);
+        assertThat(search("!!!")).isEmpty();
+    }
+
+    @Test
+    void keywordInAScriptWithoutWordSpacingStillMatchesFreeText() {
+        UUID japanese = persistText("静かな東京の家", "x", "x", "Tokyo").getListingId();
+        flushAndClear();
+
+        assertThat(search("東京")).containsExactly(japanese);
+    }
+
+    // ---------------------------------------------------------------- LIST-06 hidden location
+
+    @Test
+    void addressIsNotSearchable() {
+        persistText("Villa", "x", "12 Ngõ Huyện", "Ha Noi");
+        flushAndClear();
+
+        assertThat(search("Ngõ Huyện")).isEmpty();
+        assertThat(search("12")).isEmpty();
+    }
+
+    @Test
+    void radiusSearchesCannotTellApartPositionsThatLookTheSamePublicly() {
+        // Both are shown as (21.03, 105.85); raw distances from the centers below differ by ~1 km.
+        UUID a = persistActive(new BigDecimal("21.0255"), new BigDecimal("105.8455"), false).getListingId();
+        UUID b = persistActive(new BigDecimal("21.0345"), new BigDecimal("105.8545"), false).getListingId();
+        flushAndClear();
+
+        for (double offset = -0.02; offset <= 0.02; offset += 0.002) {
+            BigDecimal lat = BigDecimal.valueOf(21.03 + offset);
+            BigDecimal lon = BigDecimal.valueOf(105.85 + offset);
+            List<UUID> filter = listingRepository.findCandidateIds(criteria(ListingFilterRequest.builder()
+                    .latitude(lat).longitude(lon).radiusKm(0.1), 10));
+            List<UUID> legacy = listingRepository.findByLocationWithinRadius(lat, lon, 1.0, ListingStatus.ACTIVE)
+                    .stream().map(Listing::getListingId).toList();
+            for (List<UUID> ids : List.of(filter, legacy)) {
+                assertThat(ids.contains(a)).as("offset %s", offset).isEqualTo(ids.contains(b));
+            }
+        }
+        assertThat(listingRepository.findCandidateIds(criteria(ListingFilterRequest.builder()
+                .latitude(new BigDecimal("21.0345")).longitude(new BigDecimal("105.8545")).radiusKm(0.1), 10)))
+                .as("radius is raised to 1 km").containsExactlyInAnyOrder(a, b);
+    }
+
+    // ---------------------------------------------------------------- LIST-07 min / max nights
+
+    @Test
+    void dateSearchLeavesOutListingsWhoseNightRulesTheStayBreaks() {
+        LocalDate checkIn = LocalDate.now().plusDays(10);
+        Listing open = persistActive(HANOI_LAT, HANOI_LON, false);
+        Listing minFive = persistActive(HANOI_LAT, HANOI_LON, false);
+        entityManager.persist(AvailabilityCalendar.builder().listing(minFive).date(checkIn.plusDays(1)).minNights(5).build());
+        Listing maxThree = persistActive(HANOI_LAT, HANOI_LON, false);
+        entityManager.persist(AvailabilityCalendar.builder().listing(maxThree).date(checkIn).maxNights(3).build());
+        Listing noMax = persistActive(HANOI_LAT, HANOI_LON, false);
+        entityManager.persist(AvailabilityCalendar.builder().listing(noMax).date(checkIn).build());
+        flushAndClear();
+        UUID o = open.getListingId(), min = minFive.getListingId(), max = maxThree.getListingId(), n = noMax.getListingId();
+
+        assertDateSearch(checkIn, 2, List.of(o, max, n), List.of(min));
+        assertDateSearch(checkIn, 4, List.of(o, n), List.of(min, max));
+        assertDateSearch(checkIn, 5, List.of(o, min, n), List.of(max));
+        assertDateSearch(checkIn, 1, List.of(o, min, max, n), List.of()); // the min-5 night is not part of the stay
+    }
+
+    private void assertDateSearch(LocalDate checkIn, int nights, List<UUID> bookable, List<UUID> notBookable) {
+        List<UUID> all = new ArrayList<>(bookable);
+        all.addAll(notBookable);
+        assertThat(listingRepository.findCandidateIds(criteria(ListingFilterRequest.builder()
+                .checkIn(checkIn).checkOut(checkIn.plusDays(nights)), 50))).containsExactlyInAnyOrderElementsOf(bookable);
+        assertThat(availabilityCalendarRepository.findBlockedListingIdsInRange(
+                all, checkIn, checkIn.plusDays(nights - 1), nights)).containsExactlyInAnyOrderElementsOf(notBookable);
+    }
+
+    // ---------------------------------------------------------------- LIST-05 photo order
+
+    @Test
+    void photosAreLoadedCoverFirstThenByDisplayOrder() {
+        Listing listing = persistActive(HANOI_LAT, HANOI_LON, false);
+        listing.getPhotos().clear();
+        for (int order : new int[]{5, 3, 0, 4, 1, 2}) {
+            listing.getPhotos().add(ListingPhoto.builder().listing(listing)
+                    .photoUrl("p" + order).displayOrder(order).isCover(order == 3).build());
+        }
+        flushAndClear();
+        UUID id = listing.getListingId();
+        String[] expected = {"p3", "p0", "p1", "p2", "p4", "p5"};
+
+        assertThat(listingRepository.findById(id).orElseThrow().getPhotos())
+                .extracting(ListingPhoto::getPhotoUrl).containsExactly(expected);
+        entityManager.clear();
+        assertThat(listingRepository.findByListingIdIn(List.of(id)).getFirst().getPhotos())
+                .extracting(ListingPhoto::getPhotoUrl).containsExactly(expected);
+        entityManager.clear();
+        assertThat(listingRepository.findByStatus(ListingStatus.ACTIVE, PageRequest.of(0, 5)).getContent().getFirst().getPhotos())
+                .extracting(ListingPhoto::getPhotoUrl).containsExactly(expected);
     }
 }

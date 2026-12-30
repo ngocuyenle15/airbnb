@@ -209,4 +209,17 @@ class PaymentAuthorizationTest {
         assertThat(com.paymentservice.dto.identity.ClientTokenExchangeParam.builder().client_secret("s3cr3t").build().toString())
                 .doesNotContain("s3cr3t");
     }
+
+    @Test
+    void refundSummaryIsForBookingServiceAndAdminsOnly() {
+        RefundService service = mock(RefundService.class);
+        RefundController controller = new RefundController(service);
+        UUID bookingId = UUID.randomUUID();
+
+        assertForbidden(() -> controller.getBookingRefundSummary(bookingId, jwt(ALICE, "USER")));
+        verifyNoInteractions(service);
+        controller.getBookingRefundSummary(bookingId, serviceJwt("booking_service", "SERVICE_BOOKING"));
+        controller.getBookingRefundSummary(bookingId, jwt(ADMIN, "ADMIN"));
+        verify(service, org.mockito.Mockito.times(2)).getBookingRefundSummary(bookingId);
+    }
 }

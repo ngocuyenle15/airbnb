@@ -124,7 +124,7 @@ class ComplaintAdminFlowV2RulesTest {
 
         // A1: the refund is queued in the decision transaction (sent after commit with the service token).
         ArgumentCaptor<String> causeCaptor = ArgumentCaptor.forClass(String.class);
-        verify(refundOutboxService).enqueue(org.mockito.ArgumentMatchers.eq(BOOKING_ID), any(), any(), any(), causeCaptor.capture(), org.mockito.ArgumentMatchers.eq(complaint.getComplaintId()));
+        verify(refundOutboxService).enqueue(org.mockito.ArgumentMatchers.eq(BOOKING_ID), any(), any(), any(), any(), causeCaptor.capture(), org.mockito.ArgumentMatchers.eq(complaint.getComplaintId()));
         verifyNoInteractions(paymentClient);
         assertThat(response.getStatus()).isEqualTo(ComplaintStatus.RESOLVED);
         assertThat(booking.getStatus()).isEqualTo(BookingStatus.CANCELLED_BY_ADMIN);

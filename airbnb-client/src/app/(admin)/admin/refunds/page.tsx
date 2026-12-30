@@ -1,5 +1,5 @@
-import { redirect } from "next/navigation";
+import { RefundsManagementModule } from "@/components/admin/modules/refunds-management";
 
 export default function AdminRefundsPage() {
-  redirect("/admin/transactions");
+  return <RefundsManagementModule />;
 }

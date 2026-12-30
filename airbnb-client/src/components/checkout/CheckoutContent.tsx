@@ -12,7 +12,7 @@ import { vi } from "date-fns/locale";
 import { ArrowLeft } from "lucide-react";
 import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { DateRange } from "react-day-picker";
 import { getListingUnavailableDates } from "@/api/endpoints/booking";
 import { listingAPI, unwrapApiData } from "@/api/endpoints/listing";
@@ -382,9 +382,11 @@ export default function CheckoutContent({
   const [priceQuote, setPriceQuote] = useState<CheckoutPriceQuote | null>(
     initialQuote,
   );
-  const lastQuotedDatesRef = useRef<string | null>(
+  // Dates the current quote was computed for; a quote for other dates must never be shown or paid.
+  const [quotedDateKey, setQuotedDateKey] = useState<string | null>(
     initialQuote ? `${bookingIntent.checkin}:${bookingIntent.checkout}` : null,
   );
+  const [failedDateKey, setFailedDateKey] = useState<string | null>(null);
 
   useEffect(() => {
     if (!room.listingId) return;
@@ -456,7 +458,10 @@ export default function CheckoutContent({
   const fallbackSubtotal = basePrice * nights;
   const fallbackServiceFee = (fallbackSubtotal * serviceFeePercentage) / 100;
   const fallbackTotal = fallbackSubtotal + cleaningFee + fallbackServiceFee;
-  const [quoteError, setQuoteError] = useState<string | null>(null);
+  const dateKey = `${currentIntent.checkin}:${currentIntent.checkout}`;
+  const activeQuote = quotedDateKey === dateKey ? priceQuote : null;
+  const quoteReady = activeQuote !== null;
+  const quoteFailed = !quoteReady && failedDateKey === dateKey;
   const checkInTime = formatTimeRange(
     room.checkInStartTime ?? room.houseRules?.checkInFrom,
     room.checkInEndTime ?? room.houseRules?.checkInTo,
@@ -477,17 +482,10 @@ export default function CheckoutContent({
   const intentValid = intentErrors.length === 0;
 
   useEffect(() => {
-    if (!room.listingId || !intentValid || nights <= 0) {
-      setPriceQuote(null);
-      return;
-    }
-    const dateKey = `${currentIntent.checkin}:${currentIntent.checkout}`;
-    if (lastQuotedDatesRef.current === dateKey) {
-      return;
-    }
+    if (!room.listingId || !intentValid || nights <= 0) return;
+    if (quoteReady || quoteFailed) return;
 
     let cancelled = false;
-    setQuoteError(null);
     const loadQuote = async () => {
       try {
         const res = await listingAPI.getPriceQuote(
@@ -502,18 +500,14 @@ export default function CheckoutContent({
           typeof quoteData.totalPrice === "number" &&
           Number.isFinite(quoteData.totalPrice)
         ) {
-          lastQuotedDatesRef.current = dateKey;
           setPriceQuote(quoteData);
+          setQuotedDateKey(dateKey);
+          setFailedDateKey(null);
         } else {
-          setPriceQuote(null);
+          setFailedDateKey(dateKey);
         }
       } catch {
-        if (!cancelled) {
-          setPriceQuote(null);
-          setQuoteError(
-            "Không thể tải báo giá chi tiết từ hệ thống. Đang hiển thị giá ước tính.",
-          );
-        }
+        if (!cancelled) setFailedDateKey(dateKey);
       }
     };
 
@@ -526,20 +520,25 @@ export default function CheckoutContent({
     room.listingId,
     currentIntent.checkin,
     currentIntent.checkout,
+    dateKey,
     intentValid,
     nights,
+    quoteFailed,
+    quoteReady,
   ]);
 
-  const subtotal = priceQuote ? Number(priceQuote.basePrice) : fallbackSubtotal;
-  const discount = priceQuote ? Number(priceQuote.discount ?? 0) : 0;
-  const discountType = priceQuote?.discountType ?? null;
-  const displayedCleaningFee = priceQuote
-    ? Number(priceQuote.cleaningFee)
+  const subtotal = activeQuote
+    ? Number(activeQuote.basePrice)
+    : fallbackSubtotal;
+  const discount = activeQuote ? Number(activeQuote.discount ?? 0) : 0;
+  const discountType = activeQuote?.discountType ?? null;
+  const displayedCleaningFee = activeQuote
+    ? Number(activeQuote.cleaningFee)
     : cleaningFee;
-  const serviceFee = priceQuote
-    ? Number(priceQuote.serviceFee)
+  const serviceFee = activeQuote
+    ? Number(activeQuote.serviceFee)
     : fallbackServiceFee;
-  const total = priceQuote ? Number(priceQuote.totalPrice) : fallbackTotal;
+  const total = activeQuote ? Number(activeQuote.totalPrice) : fallbackTotal;
 
   const updateIntent = (nextIntent: BookingIntent) => {
     setCurrentIntent(nextIntent);
@@ -699,8 +698,31 @@ export default function CheckoutContent({
                 roomId={room.listingId}
                 bookingIntent={currentIntent}
                 listingCurrency={currency}
-                canSubmit={intentValid}
+                canSubmit={intentValid && quoteReady}
               />
+              {intentValid && quoteFailed && (
+                <div
+                  role="alert"
+                  className="flex flex-col gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <span>
+                    Chưa lấy được giá chính xác cho các ngày này nên chưa thể
+                    thanh toán.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setFailedDateKey(null)}
+                    className="shrink-0 rounded-full bg-zinc-900 px-4 py-2 text-xs font-semibold text-white hover:bg-zinc-800"
+                  >
+                    Thử lại
+                  </button>
+                </div>
+              )}
+              {intentValid && !quoteReady && !quoteFailed && (
+                <output className="block text-sm text-zinc-500">
+                  Đang tính giá...
+                </output>
+              )}
               {!intentValid && (
                 <ul
                   role="alert"
@@ -838,11 +860,13 @@ export default function CheckoutContent({
                 Chi tiết giá
               </p>
 
-              {quoteError ? (
+              {quoteReady ? null : (
                 <p className="mb-3 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800">
-                  {quoteError}
+                  {quoteFailed
+                    ? "Không thể tải báo giá chi tiết từ hệ thống. Đang hiển thị giá ước tính."
+                    : "Đang tính giá. Số tiền dưới đây là giá ước tính."}
                 </p>
-              ) : null}
+              )}
 
               <div className="flex justify-between gap-5 py-1.5 text-[15px] text-zinc-600">
                 <span className="underline">

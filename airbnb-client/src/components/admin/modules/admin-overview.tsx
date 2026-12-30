@@ -29,6 +29,10 @@ import {
   listAdminListingItems,
   listAdminReservations,
 } from "@/api/endpoints/admin";
+import {
+  buildTopBookedListings,
+  buildTransactionTypes,
+} from "@/components/admin/admin-overview-metrics";
 import { useAdminToken } from "@/components/admin/admin-shell";
 import {
   AdminEmptyState,
@@ -176,43 +180,6 @@ function getDateRange() {
   return `${format(start)} - ${format(end)}`;
 }
 
-function buildTransactionTypes(
-  payment: AdminPaymentOverview,
-  reservations: AdminReservationSummary[],
-) {
-  const bookingCount = reservations.filter((item) =>
-    ["CONFIRMED", "CHECKED_IN", "CHECKED_OUT", "COMPLETED"].includes(
-      item.status,
-    ),
-  ).length;
-  const pendingCount = reservations.filter(
-    (item) => item.status === "PENDING_PAYMENT",
-  ).length;
-  const cancelledCount = reservations.filter((item) =>
-    item.status.includes("CANCELLED"),
-  ).length;
-  const refundCount = payment.summary.refundCount;
-  const payoutCount = payment.summary.pendingPayoutCount;
-  const total = Math.max(
-    bookingCount + refundCount + payoutCount + pendingCount + cancelledCount,
-    1,
-  );
-
-  return [
-    { name: "Bookings", count: bookingCount },
-    { name: "Refunds", count: refundCount },
-    { name: "Payouts", count: payoutCount },
-    { name: "Pending", count: pendingCount },
-    { name: "Cancelled", count: cancelledCount },
-  ]
-    .filter((item) => item.count > 0)
-    .map((item) => ({
-      name: item.name,
-      count: item.count,
-      value: Math.round((item.count / total) * 100),
-    }));
-}
-
 function buildReservationStatusRows(reservations: AdminReservationSummary[]) {
   const counts = new Map<string, number>();
   reservations.forEach((reservation) => {
@@ -225,50 +192,6 @@ function buildReservationStatusRows(reservations: AdminReservationSummary[]) {
       count,
     }))
     .sort((a, b) => b.count - a.count);
-}
-
-function buildTopBookedListingsWithListings(
-  reservations: AdminReservationSummary[],
-  listingMap: Map<string, AdminListingItemRecord>,
-) {
-  const counts = new Map<
-    string,
-    {
-      listingId: string;
-      title: string;
-      city?: string | null;
-      country?: string | null;
-      coverImageUrl?: string;
-      status?: string;
-      bookingCount: number;
-      revenue: number;
-      currency: string;
-    }
-  >();
-
-  reservations.forEach((reservation) => {
-    const current = counts.get(reservation.listingId);
-    const listing = listingMap.get(reservation.listingId);
-
-    counts.set(reservation.listingId, {
-      listingId: reservation.listingId,
-      title:
-        reservation.listingTitle ??
-        listing?.title ??
-        "Listing title unavailable",
-      city: listing?.city,
-      country: listing?.country,
-      coverImageUrl: listing?.thumbnailUrl ?? undefined,
-      status: listing?.status ?? undefined,
-      bookingCount: (current?.bookingCount ?? 0) + 1,
-      revenue: (current?.revenue ?? 0) + reservation.totalAmount,
-      currency: reservation.currency,
-    });
-  });
-
-  return Array.from(counts.values())
-    .sort((a, b) => b.bookingCount - a.bookingCount || b.revenue - a.revenue)
-    .slice(0, 8);
 }
 
 export function AdminOverviewModule() {
@@ -368,15 +291,15 @@ export function AdminOverviewModule() {
     [reservations],
   );
   const transactionTypes = useMemo(
-    () => buildTransactionTypes(payment, reservations),
-    [payment, reservations],
+    () => buildTransactionTypes(payment.summary),
+    [payment.summary],
   );
   const listingMap = useMemo(
     () => new Map(listings.map((listing) => [listing.id, listing])),
     [listings],
   );
   const topBookedListings = useMemo(
-    () => buildTopBookedListingsWithListings(reservations, listingMap),
+    () => buildTopBookedListings(reservations, listingMap),
     [listingMap, reservations],
   );
   const completedReservations = reservations.filter(
@@ -391,8 +314,6 @@ export function AdminOverviewModule() {
   const errorMessages = Object.values(errors).filter(Boolean);
   const paymentReady = paymentStatus === "success";
   const reservationsReady = reservationsStatus === "success";
-  const transactionTypesReady =
-    paymentStatus !== "loading" || reservationsStatus !== "loading";
 
   const stats = [
     {
@@ -410,12 +331,12 @@ export function AdminOverviewModule() {
     {
       label: "Refund queue",
       value: paymentReady
-        ? payment.summary.refundCount.toLocaleString("en-US")
+        ? (payment.summary.refundQueueCount?.toLocaleString("en-US") ?? "N/A")
         : "...",
       note: paymentReady
-        ? formatCurrency(payment.summary.refundedAmount, currency)
+        ? `${(payment.summary.refundFailedCount ?? 0).toLocaleString("en-US")} failed, waiting for an admin`
         : "Loading",
-      href: "/admin/transactions",
+      href: "/admin/refunds",
       icon: BadgeDollarSign,
       tone: "bg-rose-50 text-[#ff385c]",
     },
@@ -499,7 +420,7 @@ export function AdminOverviewModule() {
               </div>
               <CardAction className="flex items-center gap-3">
                 <span className="text-sm text-[#6a6a6a]">
-                  Captured{" "}
+                  All time: captured{" "}
                   {payment.summary.paymentCount.toLocaleString("en-US")}
                 </span>
                 <span className="text-sm text-[#6a6a6a]">
@@ -670,12 +591,14 @@ export function AdminOverviewModule() {
                 Transaction Types
               </CardTitle>
               <CardDescription>
-                Bookings, refunds, payouts and pending work
+                All-time payments, refunds and pending payouts
               </CardDescription>
             </CardHeader>
             <CardContent>
-              {!transactionTypesReady ? (
+              {paymentStatus === "loading" ? (
                 <AdminLoadingRows rows={3} />
+              ) : paymentStatus === "error" ? (
+                <AdminErrorState description="Payment overview API is not available." />
               ) : transactionTypes.length ? (
                 <>
                   <ChartContainer config={visitsConfig} className="h-[220px]">
@@ -719,7 +642,7 @@ export function AdminOverviewModule() {
               ) : (
                 <AdminEmptyState
                   title="No transaction type data"
-                  description="Booking, refund and payout activity will populate this chart."
+                  description="Payment, refund and payout activity will populate this chart."
                 />
               )}
             </CardContent>
@@ -801,8 +724,8 @@ export function AdminOverviewModule() {
                 Top Booked Listings
               </CardTitle>
               <CardDescription>
-                Ranked across recent 40 reservations (up to 20 listings
-                metadata)
+                Paid bookings among the recent 40 reservations (up to 20
+                listings metadata)
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-2">

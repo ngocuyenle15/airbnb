@@ -8,19 +8,23 @@ import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.server.PathContainer;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
 import org.springframework.web.server.WebFilter;
 import org.springframework.web.server.WebFilterChain;
+import org.springframework.web.util.pattern.PathPattern;
+import org.springframework.web.util.pattern.PathPatternParser;
 import reactor.core.publisher.Mono;
 
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 
 /**
  * Fixed-window rate limit per client IP for public auth endpoints
@@ -39,7 +43,7 @@ public class AuthRateLimitFilter implements WebFilter {
             "{\"code\":4290,\"message\":\"Too many requests. Please try again later.\"}"
                     .getBytes(StandardCharsets.UTF_8);
 
-    private final Set<String> rateLimitedPaths;
+    private final List<PathPattern> rateLimitedPaths;
     private final int limitPerWindow;
     private final Clock clock;
     private final boolean trustForwardedHeaders;
@@ -64,11 +68,11 @@ public class AuthRateLimitFilter implements WebFilter {
         if (limitPerWindow < 1) {
             throw new IllegalArgumentException("gateway.rate-limit.auth-requests-per-minute must be >= 1");
         }
-        this.rateLimitedPaths = Set.of(
-                prefix + "/users/auth/login",
-                prefix + "/users/auth/register",
-                prefix + "/users/auth/refresh"
-        );
+        // Same matching as the gateway routes and downstream controllers: percent-encoded letters
+        // ("%6Cogin") and matrix parameters must not slip past the limit.
+        this.rateLimitedPaths = Stream.of("/users/auth/login", "/users/auth/register", "/users/auth/refresh")
+                .map(path -> PathPatternParser.defaultInstance.parse(prefix + path))
+                .toList();
         this.limitPerWindow = limitPerWindow;
         this.clock = clock;
         this.trustForwardedHeaders = trustForwardedHeaders;
@@ -79,8 +83,8 @@ public class AuthRateLimitFilter implements WebFilter {
         if (exchange.getRequest().getMethod() == HttpMethod.OPTIONS) {
             return chain.filter(exchange);
         }
-        String path = exchange.getRequest().getPath().pathWithinApplication().value();
-        if (!rateLimitedPaths.contains(path)) {
+        PathContainer path = exchange.getRequest().getPath().pathWithinApplication();
+        if (rateLimitedPaths.stream().noneMatch(pattern -> pattern.matches(path))) {
             return chain.filter(exchange);
         }
         if (!tryAcquire(clientKey(exchange))) {

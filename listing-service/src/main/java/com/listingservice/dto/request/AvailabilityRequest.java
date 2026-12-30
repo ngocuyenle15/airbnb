@@ -25,4 +25,7 @@ public class AvailabilityRequest {
     
     @Min(value = 1, message = "MAX_NIGHTS_INVALID")
     Integer maxNights;
+
+    /** true removes the stored maximum (maxNights is then ignored); null/false keeps the old behaviour. */
+    Boolean clearMaxNights;
 }

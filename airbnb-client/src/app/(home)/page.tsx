@@ -9,6 +9,7 @@ import {
   unwrapApiData,
 } from "@/api/endpoints/listing";
 import ListingCard from "@/components/cards/ListingCard";
+import { useAuthSubject } from "@/hooks/useAuthSubject";
 import { useWishlistStore } from "@/hooks/useWishlistStore";
 import useLoginModal from "@/hooks/userLoginModal";
 import { authStorage } from "@/lib/auth-storage";
@@ -43,6 +44,8 @@ export default function Home() {
   const isAuthenticated = useSelector(selectIsAuthenticated);
   const authStatus = useSelector((state: RootState) => state.auth.status);
   const token = useSelector((state: RootState) => state.auth.token);
+  // Not the token: a silent token refresh must not send the page back to the loading screen.
+  const userSub = useAuthSubject();
 
   const { hydrateWishlist, toggleListing, listingMap, pendingByListingId } =
     useWishlistStore();
@@ -51,7 +54,7 @@ export default function Home() {
     if (authStatus !== "ready") return;
 
     let cancelled = false;
-    const requestToken = token ?? authStorage.getAccessToken();
+    const requestToken = userSub ? authStorage.getAccessToken() : null;
 
     const fetchHomeSections = async () => {
       setLoading(true);
@@ -102,15 +105,15 @@ export default function Home() {
     return () => {
       cancelled = true;
     };
-  }, [authStatus, isAuthenticated, token]);
+  }, [authStatus, isAuthenticated, userSub]);
 
   useEffect(() => {
     if (authStatus !== "ready") return;
-    const requestToken = token ?? authStorage.getAccessToken();
-    if (!isAuthenticated && !requestToken) return;
+    if (!userSub) return;
+    const requestToken = authStorage.getAccessToken();
     if (!requestToken) return;
     void hydrateWishlist(requestToken);
-  }, [authStatus, hydrateWishlist, isAuthenticated, token]);
+  }, [authStatus, hydrateWishlist, userSub]);
 
   const handleToggleWishlist = async (listingId: string) => {
     const authToken =

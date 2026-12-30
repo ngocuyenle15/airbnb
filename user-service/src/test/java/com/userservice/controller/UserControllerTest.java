@@ -35,6 +35,19 @@ class UserControllerTest {
         verify(userService).getMe("verified-keycloak-user");
     }
 
+    /** USER-02: a signed-in user without a profile is healed instead of getting 404 forever. */
+    @Test
+    void getMeCreatesTheProfileWhenRegistrationNeverSavedIt() {
+        Jwt jwt = org.mockito.Mockito.mock(Jwt.class);
+        when(jwt.getSubject()).thenReturn("kc-orphan");
+        when(userService.getMe("kc-orphan"))
+                .thenThrow(new com.userservice.exception.ResourceNotFoundException("User not found"));
+
+        controller.getMe(jwt);
+
+        verify(userService).provisionMissingProfile(jwt);
+    }
+
     @Test
     void logoutRevokesRefreshTokenAndExpiresCookie() {
         ReflectionTestUtils.setField(controller, "refreshCookieSecure", true);

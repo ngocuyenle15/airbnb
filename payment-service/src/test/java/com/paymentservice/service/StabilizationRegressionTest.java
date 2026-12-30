@@ -165,12 +165,12 @@ class StabilizationRegressionTest {
         when(transactionRepository.findByBookingId(bookingId)).thenReturn(List.of(original));
         when(paymentRepository.findByBookingIdForUpdate(bookingId)).thenReturn(Optional.of(payment));
         when(refundRepository.findByBusinessCauseAndBusinessCauseId(any(), any())).thenReturn(Optional.empty());
-        when(refundRepository.existsByBusinessCauseAndBusinessCauseId(any(), any())).thenReturn(false);
         when(refundRepository.sumRefundAmountByBookingIdAndStatusIn(eq(bookingId), any())).thenReturn(BigDecimal.ZERO);
         when(transactionRepository.save(any(Transaction.class))).thenAnswer(inv -> inv.getArgument(0));
         when(refundRepository.save(any(Refund.class))).thenAnswer(inv -> {
             Refund r = inv.getArgument(0);
             if (r.getRefundId() == null) r.setRefundId(UUID.randomUUID());
+            org.mockito.Mockito.lenient().when(refundRepository.findById(r.getRefundId())).thenReturn(Optional.of(r));
             return r;
         });
         when(vnpayService.requestRefund(anyString(), anyString(), anyString(), anyLong(), any(), any(), anyString(), anyString(), anyString()))
@@ -237,6 +237,7 @@ class StabilizationRegressionTest {
                 transactionService, refundMapper, eventPublisher, notificationEventPublisher, vnpayService);
 
         when(refundRepository.findById(refundId)).thenReturn(Optional.of(failedRefund));
+        when(refundRepository.findBookingIdByRefundId(refundId)).thenReturn(Optional.of(bookingId));
         when(paymentRepository.findByBookingIdForUpdate(bookingId)).thenReturn(Optional.of(payment));
         when(refundRepository.sumRefundAmountByBookingIdAndStatusIn(eq(bookingId), any())).thenReturn(BigDecimal.ZERO);
         when(vnpayService.requestRefund(anyString(), anyString(), anyString(), anyLong(), any(), any(), anyString(), anyString(), anyString()))
@@ -295,6 +296,8 @@ class StabilizationRegressionTest {
         ApiResponse<HostPayoutAccountResponse> userResp = new ApiResponse<>();
         userResp.setData(verified);
         when(userClient.getDefaultPayoutAccount("Bearer svc", hostId)).thenReturn(userResp);
+        when(paymentRepository.findByBookingIdForUpdate(bookingId)).thenReturn(Optional.of(Payment.builder()
+                .bookingId(bookingId).amount(1_000_000L).status(PaymentStatus.PAID).build()));
         when(payoutRepository.existsByBankTransactionReference("BANK-REF-1")).thenReturn(false);
         when(payoutRepository.save(any(Payout.class))).thenAnswer(inv -> inv.getArgument(0));
 
@@ -323,5 +326,72 @@ class StabilizationRegressionTest {
                 "TXN1"))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("missing signature");
+    }
+
+    // ---------- PAY-08 / C3: the host is not paid while the guest is owed a refund ----------
+
+    private Payout readyPayout(UUID bookingId) {
+        return Payout.builder().payoutId(UUID.randomUUID()).bookingId(bookingId).hostId(UUID.randomUUID())
+                .paymentId(UUID.randomUUID()).hostEarnings(BigDecimal.valueOf(850_000))
+                .platformFee(BigDecimal.valueOf(150_000)).currency("VND")
+                .status(PayoutStatus.READY_FOR_SETTLEMENT).build();
+    }
+
+    private void assertSettlementRejected(Payout payout, String message) {
+        PaymentAdminService adminService = new PaymentAdminService(
+                paymentRepository, transactionRepository, refundRepository, payoutRepository,
+                userClient, serviceTokenProvider, eventPublisher, notificationEventPublisher,
+                bookingClient, Clock.system(ClockConfig.DEFAULT_BUSINESS_ZONE));
+        when(payoutRepository.findById(payout.getPayoutId())).thenReturn(Optional.of(payout));
+        assertThatThrownBy(() -> adminService.markSettled(payout.getPayoutId(), UUID.randomUUID(),
+                new MarkPayoutSettledRequest("BANK-REF-2", null, null)))
+                .isInstanceOf(BusinessException.class).hasMessageContaining(message);
+        assertThat(payout.getStatus()).isEqualTo(PayoutStatus.READY_FOR_SETTLEMENT);
+    }
+
+    private BookingResponse checkedOut(UUID bookingId) {
+        BookingResponse booking = new BookingResponse();
+        booking.setId(bookingId);
+        booking.setStatus(BookingStatus.CHECKED_OUT);
+        booking.setCheckInDate(LocalDate.of(2026, 1, 1));
+        when(serviceTokenProvider.bearerToken()).thenReturn("Bearer svc");
+        when(bookingClient.getBooking("Bearer svc", bookingId)).thenReturn(booking);
+        return booking;
+    }
+
+    @Test
+    void markSettledRejectsFailedRefundUnpayablePaymentAndUnsentRefund() {
+        UUID bookingId = UUID.randomUUID();
+        BookingResponse booking = checkedOut(bookingId);
+        Payment payment = Payment.builder().bookingId(bookingId).amount(1_000_000L)
+                .status(PaymentStatus.PARTIALLY_REFUNDED).build();
+        when(paymentRepository.findByBookingIdForUpdate(bookingId)).thenReturn(Optional.of(payment));
+
+        when(refundRepository.sumRefundAmountByBookingIdAndStatusIn(bookingId,
+                List.of(RefundStatus.PENDING, RefundStatus.PROCESSING, RefundStatus.FAILED)))
+                .thenReturn(BigDecimal.valueOf(100_000), BigDecimal.ZERO);
+        assertSettlementRejected(readyPayout(bookingId), "refund is unresolved");
+
+        payment.setStatus(PaymentStatus.REFUND_FAILED);
+        assertSettlementRejected(readyPayout(bookingId), "Payment status is not eligible");
+
+        booking.setHasUnsentRefund(true);
+        assertSettlementRejected(readyPayout(bookingId), "waiting to be sent");
+    }
+
+    @Test
+    void payoutIsHeldWhileBookingServiceHasAnUnsentRefund() {
+        UUID bookingId = UUID.randomUUID();
+        Payout due = readyPayout(bookingId);
+        due.setStatus(PayoutStatus.SCHEDULED);
+        checkedOut(bookingId).setHasUnsentRefund(true);
+        when(payoutRepository.findDueForProcessing(any(), any())).thenReturn(List.of(due));
+        when(paymentRepository.findById(due.getPaymentId())).thenReturn(Optional.of(
+                Payment.builder().bookingId(bookingId).status(PaymentStatus.PAID).amount(1_000_000L).build()));
+
+        new PayoutService(payoutRepository, paymentRepository, bookingClient, serviceTokenProvider, refundRepository,
+                Clock.system(ClockConfig.DEFAULT_BUSINESS_ZONE)).processDuePayouts();
+
+        assertThat(due.getStatus()).isEqualTo(PayoutStatus.ON_HOLD);
     }
 }

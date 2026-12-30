@@ -72,6 +72,7 @@ class RefundConcurrencyTest {
         when(refundRepository.save(any(Refund.class))).thenAnswer(i -> {
             Refund r = i.getArgument(0);
             if (r.getRefundId() == null) r.setRefundId(UUID.randomUUID());
+            stored(r);
             return r;
         });
         when(refundRepository.sumRefundAmountByBookingIdAndStatusIn(eq(bookingId), any()))
@@ -79,6 +80,12 @@ class RefundConcurrencyTest {
         when(vnpayService.requestRefund(anyString(), anyString(), anyString(), anyLong(), any(), any(),
                 anyString(), anyString(), anyString()))
                 .thenReturn(Map.of("vnp_ResponseCode", "00", "vnp_TransactionStatus", "05"));
+    }
+
+    /** The refund is re-read in a second transaction after VNPAY answered. */
+    private void stored(Refund refund) {
+        when(refundRepository.findById(refund.getRefundId())).thenReturn(Optional.of(refund));
+        when(refundRepository.findBookingIdByRefundId(refund.getRefundId())).thenReturn(Optional.of(bookingId));
     }
 
     private BookingRefundRequest request(long amount) {
@@ -112,7 +119,8 @@ class RefundConcurrencyTest {
 
         service.processBookingRefund(bookingId, request(200_000));
 
-        verify(paymentRepository).findByBookingIdForUpdate(bookingId);
+        // locked once to reserve the refund and once to apply VNPAY's answer
+        verify(paymentRepository, org.mockito.Mockito.times(2)).findByBookingIdForUpdate(bookingId);
         verify(paymentRepository, never()).findByBookingId(any());
         verify(vnpayService).requestRefund(anyString(), eq("03"), eq("ref"), eq(200_000L), any(), any(),
                 anyString(), anyString(), anyString());
@@ -145,6 +153,15 @@ class RefundConcurrencyTest {
     @Test
     void unconfirmableBookingPaymentIsFullyRefundedOnce() {
         RefundResponse ignored = service.refundUnconfirmableBookingPayment(paymentTx, "hold expired");
+
+        // Only queued inside the caller's transaction; VNPAY is called by the after-commit dispatch.
+        verify(vnpayService, never()).requestRefund(anyString(), anyString(), anyString(), anyLong(), any(),
+                any(), anyString(), anyString(), anyString());
+        ArgumentCaptor<Refund> queued = ArgumentCaptor.forClass(Refund.class);
+        verify(refundRepository, org.mockito.Mockito.atLeastOnce()).save(queued.capture());
+        assertThat(queued.getValue().getStatus()).isEqualTo(RefundStatus.PENDING);
+        service.dispatchQueuedRefund(queued.getValue().getRefundId());
+        service.dispatchQueuedRefund(queued.getValue().getRefundId());
 
         verify(vnpayService).requestRefund(anyString(), eq("02"), eq("ref"), eq(1_000_000L), any(), any(),
                 anyString(), anyString(), anyString());
@@ -196,5 +213,21 @@ class RefundConcurrencyTest {
         assertThat(applied).isTrue();
         assertThat(refund.getStatus()).isEqualTo(RefundStatus.COMPLETED);
         assertThat(payment.getRefundedAmount()).isEqualTo(100_000L);
+    }
+
+    @Test
+    void vnpayResultIsStoredAgainAfterAPayoutVersionConflictWithoutCallingVnpayAgain() {
+        when(vnpayService.requestRefund(anyString(), anyString(), anyString(), anyLong(), any(), any(),
+                anyString(), anyString(), anyString()))
+                .thenReturn(Map.of("vnp_ResponseCode", "00", "vnp_TransactionStatus", "00"));
+        when(paymentRepository.findByBookingIdForUpdate(bookingId)).thenReturn(Optional.of(payment))
+                .thenThrow(new org.springframework.orm.ObjectOptimisticLockingFailureException("Payout", "1"))
+                .thenReturn(Optional.of(payment));
+
+        service.processBookingRefund(bookingId, request(200_000));
+
+        assertThat(payment.getRefundedAmount()).isEqualTo(200_000L);
+        verify(vnpayService).requestRefund(anyString(), anyString(), anyString(), anyLong(), any(), any(),
+                anyString(), anyString(), anyString());
     }
 }

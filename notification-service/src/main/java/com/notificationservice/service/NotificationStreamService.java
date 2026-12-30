@@ -50,6 +50,12 @@ public class NotificationStreamService {
 
         evicted.forEach(oldest -> {
             try {
+                // Tells the client not to reconnect; a plain close would make it evict the next tab in turn.
+                oldest.send(SseEmitter.event().name("evicted").data(Map.of("evicted", true)));
+            } catch (IOException | IllegalStateException ex) {
+                log.debug("Could not send evicted event for user={}", userId);
+            }
+            try {
                 oldest.complete();
             } catch (IllegalStateException ignored) {
                 log.debug("Evicted SSE emitter already completed for user={}", userId);
