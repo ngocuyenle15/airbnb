@@ -12,9 +12,9 @@ import { useEffect, useState } from "react";
 import { useSelector } from "react-redux";
 
 const tabs = [
-  { label: "About me", href: "/users/profile/about" },
-  { label: "Past trips", href: "/users/profile/past-trips" },
-  { label: "Connections", href: "/users/profile/connections" },
+  { label: "Giới thiệu về tôi", href: "/users/profile/about" },
+  { label: "Chuyến đi trước đây", href: "/users/profile/past-trips" },
+  { label: "Kết nối", href: "/users/profile/connections" },
 ];
 
 const PRIVATE_PROFILE_SEGMENTS = new Set([
@@ -99,7 +99,7 @@ export default function ProfileTabsLayout({
     <div className="mx-auto grid w-full max-w-6xl grid-cols-1 gap-8 px-4 pb-14 pt-8 md:px-8 lg:grid-cols-12 lg:px-10">
       <aside className="lg:col-span-3">
         <div className="sticky top-36 rounded-2xl border bg-white p-4">
-          <h2 className="px-3 pb-3 text-xl font-semibold">Profile</h2>
+          <h2 className="px-3 pb-3 text-xl font-semibold">Hồ sơ</h2>
           <div className="space-y-1">
             {tabs.map((tab) => {
               const isActive = pathname.startsWith(tab.href);

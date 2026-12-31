@@ -98,7 +98,7 @@ function AuthInitializer() {
           // Without the gating cookie the proxy would send /admin or /host straight back here,
           // looping forever. Land on the public home page instead.
           toast.error(
-            "Signed in, but the protected area could not be opened. Please try again later.",
+            "Đã đăng nhập nhưng không thể mở khu vực được bảo vệ. Vui lòng thử lại sau.",
           );
           router.replace("/");
           return;

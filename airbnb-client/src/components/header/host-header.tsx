@@ -18,16 +18,16 @@ import UserMenu from "./user-menu";
 
 const navItems = [
   {
-    label: "Listings",
+    label: "Chỗ ở",
     href: "/host/listings",
   },
   // Điểm vào chính cho host quản lý reservation trên toàn bộ listing.
   {
-    label: "Reservations",
+    label: "Đặt phòng",
     href: "/host/reservations",
   },
   {
-    label: "Transactions",
+    label: "Giao dịch",
     href: "/host/transactions",
   },
 ];
@@ -89,13 +89,13 @@ function HostHeader() {
             href="/"
             className="text-sm hidden lg:flex whitespace-nowrap"
           >
-            Switch to travelling
+            Chuyển sang chế độ du lịch
           </Link>
 
           <NotificationBell />
 
           {isAuthenticated && safeAvatarUrl ? (
-            <Link href="/users/profile/about" aria-label="Profile">
+            <Link href="/users/profile/about" aria-label="Hồ sơ">
               <Image
                 src={safeAvatarUrl}
                 alt="avatar"

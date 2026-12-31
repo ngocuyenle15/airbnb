@@ -41,7 +41,7 @@ export default function PastTripsPage() {
           setErrorMessage(
             extractApiErrorMessage(
               err,
-              "Could not load your past trips. Please try again.",
+              "Không thể tải các chuyến đi trước đây. Vui lòng thử lại.",
             ),
           );
         }
@@ -60,18 +60,18 @@ export default function PastTripsPage() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-3xl font-semibold">Past trips</h1>
+        <h1 className="text-3xl font-semibold">Chuyến đi trước đây</h1>
         <Link
           href="/trips"
           className="text-sm font-medium text-neutral-900 underline underline-offset-4 hover:text-neutral-600"
         >
-          View all trips
+          Xem tất cả chuyến đi
         </Link>
       </div>
 
       {authStatus !== "ready" || loading ? (
         <div className="rounded-2xl border bg-white p-6 text-sm text-neutral-500">
-          Loading past trips...
+          Đang tải các chuyến đi trước đây...
         </div>
       ) : errorMessage ? (
         <div className="rounded-2xl border border-red-200 bg-red-50 p-6 text-sm text-red-700">
@@ -79,12 +79,14 @@ export default function PastTripsPage() {
         </div>
       ) : trips.length === 0 ? (
         <div className="rounded-2xl border bg-white p-6">
-          <p className="text-sm text-neutral-500">No completed trips yet.</p>
+          <p className="text-sm text-neutral-500">
+            Chưa có chuyến đi nào hoàn tất.
+          </p>
           <Link
             href="/trips"
             className="mt-4 inline-block rounded-full bg-neutral-900 px-5 py-2.5 text-sm font-medium text-white hover:bg-neutral-800"
           >
-            Go to trips
+            Đến trang chuyến đi
           </Link>
         </div>
       ) : (

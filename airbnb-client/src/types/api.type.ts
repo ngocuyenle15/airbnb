@@ -1,4 +1,5 @@
 import { isAxiosError } from "axios";
+import { backendMessage } from "@/lib/backend-messages";
 
 export interface ApiResponse<T> {
   success: boolean;
@@ -16,10 +17,10 @@ export interface ErrorResponse {
 
 export function extractApiErrorMessage(
   error: unknown,
-  fallback = "Something went wrong. Please try again.",
+  fallback = "Đã xảy ra lỗi. Vui lòng thử lại.",
 ) {
   if (isAxiosError<ErrorResponse>(error)) {
-    return error.response?.data?.message || fallback;
+    return backendMessage(error.response?.data?.message) || fallback;
   }
 
   return fallback;

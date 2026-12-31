@@ -29,7 +29,7 @@ export function useResumePayment(bookingId: string | null | undefined) {
       setError(
         extractApiErrorMessage(
           err,
-          "Payment could not be resumed. Please try again.",
+          "Không thể tiếp tục thanh toán. Vui lòng thử lại.",
         ),
       );
     }

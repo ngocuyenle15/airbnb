@@ -15,6 +15,7 @@ import { NOTIFICATION_CACHE_KEY_PREFIX } from "@/lib/auth-storage";
 import { cn } from "@/lib/utils";
 import type { RootState } from "@/store";
 import { ScrollArea } from "../ui/scroll-area";
+import { backendMessage } from "@/lib/backend-messages";
 
 type CachedBellState = {
   items: NotificationItem[];
@@ -39,11 +40,11 @@ function formatRelativeTime(value?: string) {
     0,
     Math.floor((Date.now() - date.getTime()) / 60000),
   );
-  if (diffMinutes < 1) return "now";
-  if (diffMinutes < 60) return `${diffMinutes}m`;
+  if (diffMinutes < 1) return "vừa xong";
+  if (diffMinutes < 60) return `${diffMinutes} phút trước`;
   const diffHours = Math.floor(diffMinutes / 60);
-  if (diffHours < 24) return `${diffHours}h`;
-  return `${Math.floor(diffHours / 24)}d`;
+  if (diffHours < 24) return `${diffHours} giờ trước`;
+  return `${Math.floor(diffHours / 24)} ngày trước`;
 }
 
 function normalizeStringValue(value: unknown) {
@@ -168,7 +169,7 @@ function resolveNotificationHref(notification: NotificationItem) {
 
 function buildPreviewTitle(notification: NotificationItem) {
   const title = notification.title?.trim() ?? "";
-  return title || "Notification";
+  return backendMessage(title) || "Thông báo";
 }
 
 const waitForReconnect = (delayMs: number, signal: AbortSignal) =>
@@ -578,7 +579,7 @@ export default function NotificationBell() {
                   : "font-medium text-zinc-700",
               )}
             >
-              {notification.message}
+              {backendMessage(notification.message)}
             </p>
           </div>
 
@@ -612,8 +613,8 @@ export default function NotificationBell() {
           <button
             type="button"
             onClick={(event) => void handleDeleteNotification(event, notification)}
-            aria-label="Delete notification"
-            title="Delete notification"
+            aria-label="Xóa thông báo"
+            title="Xóa thông báo"
             className="flex shrink-0 items-center justify-center px-2.5 text-zinc-400 opacity-70 transition hover:bg-zinc-100 hover:text-rose-600 group-hover:opacity-100"
           >
             <span aria-hidden="true" className="text-sm font-semibold leading-none">
@@ -647,7 +648,7 @@ export default function NotificationBell() {
           "relative flex h-9 w-9 items-center justify-center rounded-full border border-zinc-200 bg-white text-zinc-700 transition hover:border-zinc-900 hover:text-zinc-900",
           open ? "border-zinc-900 text-zinc-900" : "",
         )}
-        aria-label="Notifications"
+        aria-label="Thông báo"
       >
         <Bell className="h-4 w-4" />
         {unreadCount > 0 ? (
@@ -663,10 +664,10 @@ export default function NotificationBell() {
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-sm font-semibold text-zinc-900">
-                  Notifications
+                  Thông báo
                 </p>
                 <p className="text-xs text-zinc-500">
-                  {unreadCount > 0 ? `${unreadCount} unread` : "All caught up"}
+                  {unreadCount > 0 ? `${unreadCount} thông báo chưa đọc` : "Bạn đã xem hết thông báo"}
                 </p>
               </div>
 
@@ -675,7 +676,7 @@ export default function NotificationBell() {
                   type="button"
                   onClick={() => void refreshNotifications(pageSize)}
                   className="inline-flex h-8 w-8 items-center justify-center rounded-full text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900"
-                  aria-label="Refresh notifications"
+                  aria-label="Làm mới thông báo"
                 >
                   <RefreshCw
                     className={cn("h-4 w-4", loading ? "animate-spin" : "")}
@@ -690,16 +691,16 @@ export default function NotificationBell() {
                       ? "bg-rose-500 text-white hover:bg-rose-600"
                       : "bg-zinc-100 text-zinc-400",
                   )}
-                  aria-label="Mark all notifications as read"
+                  aria-label="Đánh dấu đã đọc tất cả thông báo"
                 >
                   <CheckCheck className="h-3.5 w-3.5" />
-                  Mark all read
+                  Đánh dấu đã đọc tất cả
                 </button>
                 <button
                   type="button"
                   onClick={() => setOpen(false)}
                   className="inline-flex h-8 w-8 items-center justify-center rounded-full text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900"
-                  aria-label="Close notifications"
+                  aria-label="Đóng thông báo"
                 >
                   <ChevronRight className="h-4 w-4 rotate-90" />
                 </button>
@@ -717,7 +718,7 @@ export default function NotificationBell() {
                 ))
               ) : (
                 <div className="px-4 py-10 text-center text-sm text-zinc-500">
-                  No notifications yet.
+                  Chưa có thông báo nào.
                 </div>
               )}
             </div>
@@ -729,7 +730,7 @@ export default function NotificationBell() {
                   onClick={handleLoadMore}
                   className="w-full rounded-full border border-zinc-200 px-3 py-2 text-xs font-semibold text-zinc-700 transition hover:border-zinc-900 hover:text-zinc-900"
                 >
-                  Load more
+                  Xem thêm
                 </button>
               </div>
             ) : null}

@@ -9,29 +9,29 @@ interface EmptyStateProps {
 const config = {
   upcoming: {
     icon: Plane,
-    title: "No upcoming trips",
+    title: "Chưa có chuyến đi sắp tới",
     description:
-      "Time to start planning your next adventure! Explore thousands of unique stays around the world.",
-    action: "Start exploring",
+      "Đã đến lúc lên kế hoạch cho chuyến phiêu lưu tiếp theo! Khám phá hàng nghìn chỗ ở độc đáo trên khắp thế giới.",
+    action: "Bắt đầu khám phá",
     href: "/",
     color: "text-rose-400",
     bg: "bg-rose-50",
   },
   completed: {
     icon: Plane,
-    title: "No completed trips yet",
+    title: "Chưa có chuyến đi nào hoàn tất",
     description:
-      "Your travel history will appear here once you complete your first trip.",
-    action: "Find a place to stay",
+      "Lịch sử du lịch sẽ xuất hiện tại đây sau khi bạn hoàn tất chuyến đi đầu tiên.",
+    action: "Tìm chỗ ở",
     href: "/",
     color: "text-slate-400",
     bg: "bg-slate-50",
   },
   cancelled: {
     icon: XCircle,
-    title: "No cancelled trips",
+    title: "Không có chuyến đi nào bị hủy",
     description:
-      "You haven't cancelled any trips. Hopefully you never have to!",
+      "Bạn chưa hủy chuyến đi nào. Hy vọng bạn sẽ không bao giờ phải làm vậy!",
     action: null,
     href: "/",
     color: "text-slate-400",
@@ -39,9 +39,9 @@ const config = {
   },
   wishlist: {
     icon: Heart,
-    title: "Your wishlist is empty",
-    description: "Save listings you love to come back to them later.",
-    action: "Explore stays",
+    title: "Danh sách yêu thích của bạn đang trống",
+    description: "Lưu những chỗ ở bạn thích để xem lại sau.",
+    action: "Khám phá chỗ ở",
     href: "/",
     color: "text-rose-400",
     bg: "bg-rose-50",

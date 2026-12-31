@@ -33,7 +33,7 @@ function ratingLabel(value?: number) {
 
 function formatCompactNumber(value?: number) {
   if (typeof value !== "number" || Number.isNaN(value)) return "0";
-  return new Intl.NumberFormat("en-US", {
+  return new Intl.NumberFormat("vi-VN", {
     notation: value >= 1000 ? "compact" : "standard",
     maximumFractionDigits: 1,
   }).format(value);
@@ -111,9 +111,7 @@ export default function ProfileSidebar({
             type="button"
             onClick={() => setOpen((current) => !current)}
             className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[#ebebeb] bg-white text-[#222222] transition hover:border-[#ff385c] hover:text-[#ff385c] ${open ? "" : "shadow-sm"}`}
-            aria-label={
-              open ? "Collapse profile panel" : "Expand profile panel"
-            }
+            aria-label={open ? "Thu gọn bảng hồ sơ" : "Mở rộng bảng hồ sơ"}
           >
             {open ? (
               <ChevronRight className="h-4 w-4" />
@@ -143,7 +141,7 @@ export default function ProfileSidebar({
 
               <div className="min-w-0">
                 <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#ff385c]">
-                  Profile card
+                  Thẻ hồ sơ
                 </p>
                 <h3 className="mt-1 truncate text-xl font-semibold tracking-tight text-[#222222]">
                   {displayName}
@@ -157,7 +155,7 @@ export default function ProfileSidebar({
                 {initials(displayName)}
               </div>
               <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-400 [writing-mode:vertical-rl] rotate-180">
-                Profile
+                Hồ sơ
               </span>
             </div>
           )}
@@ -170,22 +168,24 @@ export default function ProfileSidebar({
                 <ShieldCheck className="h-4 w-4 text-emerald-600" />
                 <span className="text-sm text-[#222222]">
                   {profile.host?.identityVerified === true
-                    ? "Identity verified"
-                    : "Identity not verified"}
+                    ? "Đã xác minh danh tính"
+                    : "Chưa xác minh danh tính"}
                 </span>
               </div>
 
               <div className="flex items-center gap-3 rounded-[16px] bg-[#f7f7f7] px-4 py-3">
                 <BadgeCheck className="h-4 w-4 text-[#ff385c]" />
                 <span className="text-sm text-[#222222]">
-                  {profile.host?.isSuperhost ? "Superhost" : "Airbnb member"}
+                  {profile.host?.isSuperhost
+                    ? "Chủ nhà siêu cấp"
+                    : "Thành viên Airbnb"}
                 </span>
               </div>
 
               <div className="flex items-center gap-3 rounded-[16px] bg-[#f7f7f7] px-4 py-3">
                 <MessageSquare className="h-4 w-4 text-zinc-600" />
                 <span className="text-sm text-[#222222]">
-                  {ratingLabel(rating)} average rating
+                  {ratingLabel(rating)} điểm trung bình
                 </span>
               </div>
             </div>
@@ -193,7 +193,7 @@ export default function ProfileSidebar({
             <div className="mt-6 grid grid-cols-2 gap-3">
               <div className="rounded-[16px] border border-[#ebebeb] bg-[#f7f7f7] p-4">
                 <p className="text-xs font-medium uppercase tracking-[0.16em] text-zinc-500">
-                  Reviews
+                  Đánh giá
                 </p>
                 <p className="mt-2 text-2xl font-semibold text-[#222222]">
                   {formatCompactNumber(reviewsCount)}
@@ -202,7 +202,7 @@ export default function ProfileSidebar({
 
               <div className="rounded-[16px] border border-[#ebebeb] bg-[#f7f7f7] p-4">
                 <p className="text-xs font-medium uppercase tracking-[0.16em] text-zinc-500">
-                  Listings
+                  Chỗ ở
                 </p>
                 <p className="mt-2 text-2xl font-semibold text-[#222222]">
                   {formatCompactNumber(listingsCount)}
@@ -211,8 +211,7 @@ export default function ProfileSidebar({
             </div>
 
             <p className="mt-4 text-center text-xs leading-6 text-zinc-500">
-              This profile stays compact and consistent with the rest of the
-              Airbnb-style UI.
+              Thông tin hồ sơ của bạn được tóm tắt tại đây.
             </p>
           </>
         ) : null}

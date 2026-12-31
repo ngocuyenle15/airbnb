@@ -11,6 +11,7 @@ import {
   isFlakyImageHost,
   resolveListingImageUrl,
 } from "@/lib/safe-image-url";
+import { placeText } from "@/lib/labels";
 
 export interface HomeListingCardProps {
   listingId: string;
@@ -86,7 +87,7 @@ const ListingCard: React.FC<ListingCardProps> = ({
           {listing.isGuestFavorite && (
             <div className="absolute left-3 top-3 rounded-full bg-white/95 px-3 py-1 shadow-sm">
               <span className="text-[12px] font-bold text-neutral-900">
-                Guest favorite
+                Được khách yêu thích
               </span>
             </div>
           )}
@@ -101,14 +102,14 @@ const ListingCard: React.FC<ListingCardProps> = ({
           </div>
 
           <p className="line-clamp-1 text-[14px] text-neutral-500">
-            {listing.city}, {listing.country}
+            {placeText(listing.city, listing.country)}
           </p>
 
           <div className="mt-1 flex gap-1 text-[12px]">
             <span className="font-bold">
               {formatPrice(listing.basePrice, listing.currency)}
             </span>
-            <span className="text-neutral-600"> / night</span>
+            <span className="text-neutral-600"> / đêm</span>
             {listing.rating != null && listing.rating > 0 && (
               <div className="flex items-center gap-1">
                 <Star size={10} className="fill-neutral-900" />
@@ -125,7 +126,7 @@ const ListingCard: React.FC<ListingCardProps> = ({
         type="button"
         disabled={wishlistLoading}
         onClick={onToggleWishlist}
-        aria-label={wished ? "Remove from wishlist" : "Save to wishlist"}
+        aria-label={wished ? "Xóa khỏi danh sách yêu thích" : "Lưu vào danh sách yêu thích"}
         aria-pressed={wished}
         className={`absolute right-3 top-3 z-20 transition hover:scale-110 ${
           wished ? "text-rose-500" : "text-white/90 hover:text-rose-500"

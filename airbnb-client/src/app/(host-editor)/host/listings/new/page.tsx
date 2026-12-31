@@ -48,6 +48,8 @@ import {
 import { settleWithConcurrency } from "@/lib/settle-with-concurrency";
 import type { RootState } from "@/store";
 import { extractApiErrorMessage } from "@/types/api.type";
+import { enumLabel, placeLabel } from "@/lib/labels";
+import { roomOptions } from "@/lib/room-options";
 
 type StepKey =
   | "place"
@@ -70,42 +72,42 @@ const steps: Array<{
 }> = [
   {
     key: "place",
-    eyebrow: "Step 1",
-    title: "Which of these best describes your place?",
-    description: "Guests use this to understand the kind of stay you offer.",
+    eyebrow: "Bước 1",
+    title: "Mô tả nào phù hợp nhất với chỗ ở của bạn?",
+    description: "Thông tin này giúp khách hiểu loại chỗ ở bạn cung cấp.",
   },
   {
     key: "basics",
-    eyebrow: "Step 2",
-    title: "Share some basics about your place",
+    eyebrow: "Bước 2",
+    title: "Chia sẻ thông tin cơ bản về chỗ ở của bạn",
     description:
-      "Add the details guests scan first: room type, guests, beds, and baths.",
+      "Thêm những thông tin khách xem đầu tiên: loại phòng, số khách, giường và phòng tắm.",
   },
   {
     key: "amenities",
-    eyebrow: "Step 3",
-    title: "Add the amenities guests can use",
-    description: "Select the comforts and essentials available at your place.",
+    eyebrow: "Bước 3",
+    title: "Thêm các tiện nghi khách có thể sử dụng",
+    description: "Chọn các tiện nghi và vật dụng thiết yếu có tại chỗ ở của bạn.",
   },
   {
     key: "location",
-    eyebrow: "Step 4",
-    title: "Where's your place located?",
+    eyebrow: "Bước 4",
+    title: "Chỗ ở của bạn nằm ở đâu?",
     description:
-      "Use a clear address and city so guests know the area before booking.",
+      "Nhập địa chỉ và thành phố rõ ràng để khách biết khu vực trước khi đặt.",
   },
   {
     key: "photos",
-    eyebrow: "Step 5",
-    title: "Add a cover photo and a title",
-    description: "A bright, honest first photo helps your place stand out.",
+    eyebrow: "Bước 5",
+    title: "Thêm ảnh bìa và tiêu đề",
+    description: "Một bức ảnh đầu tiên sáng sủa, chân thực sẽ giúp chỗ ở của bạn nổi bật.",
   },
   {
     key: "publish",
-    eyebrow: "Step 6",
-    title: "Set your price and finish up",
+    eyebrow: "Bước 6",
+    title: "Đặt giá và hoàn tất",
     description:
-      "You can update pricing, photos, and rules later from your host dashboard.",
+      "Bạn có thể cập nhật giá, ảnh và nội quy sau trong trang quản lý của chủ nhà.",
   },
 ];
 
@@ -117,67 +119,45 @@ const propertyOptions: Array<{
 }> = [
   {
     value: "APARTMENT",
-    label: "Apartment",
-    description: "A rental unit in a shared building",
+    label: enumLabel("APARTMENT"),
+    description: "Căn hộ cho thuê trong tòa nhà chung",
     icon: Building2,
   },
   {
     value: "HOUSE",
-    label: "House",
-    description: "A standalone home guests can settle into",
+    label: enumLabel("HOUSE"),
+    description: "Ngôi nhà riêng biệt để khách thoải mái nghỉ ngơi",
     icon: House,
   },
   {
     value: "VILLA",
-    label: "Villa",
-    description: "A spacious, private stay with room to breathe",
+    label: enumLabel("VILLA"),
+    description: "Không gian rộng rãi, riêng tư và thoáng đãng",
     icon: Home,
   },
   {
     value: "CONDO",
-    label: "Condo",
-    description: "A polished unit with building amenities",
+    label: enumLabel("CONDO"),
+    description: "Căn hộ hiện đại kèm tiện ích của tòa nhà",
     icon: Hotel,
   },
   {
     value: "TOWNHOUSE",
-    label: "Townhouse",
-    description: "A multi-level home in a neighborhood",
+    label: enumLabel("TOWNHOUSE"),
+    description: "Ngôi nhà nhiều tầng trong khu dân cư",
     icon: Home,
   },
   {
     value: "COTTAGE",
-    label: "Cottage",
-    description: "A cozy stay with a relaxed feel",
+    label: enumLabel("COTTAGE"),
+    description: "Chỗ ở ấm cúng với không khí thư giãn",
     icon: TentTree,
   },
   {
     value: "BUNGALOW",
-    label: "Bungalow",
-    description: "A low-rise home with easy living",
+    label: enumLabel("BUNGALOW"),
+    description: "Nhà thấp tầng, sinh hoạt thuận tiện",
     icon: Sparkles,
-  },
-];
-
-const roomOptions: Array<{
-  value: RoomType;
-  label: string;
-  description: string;
-}> = [
-  {
-    value: "ENTIRE_PLACE",
-    label: "An entire place",
-    description: "Guests have the whole place to themselves.",
-  },
-  {
-    value: "PRIVATE_ROOM",
-    label: "A private room",
-    description: "Guests have a room and may share common spaces.",
-  },
-  {
-    value: "SHARED_ROOM",
-    label: "A shared room",
-    description: "Guests sleep in a shared area.",
   },
 ];
 
@@ -350,8 +330,8 @@ export default function NewListingPage() {
     if (!canContinue()) {
       setError(
         form.checkInEndTime && !hasValidCheckInWindow(form)
-          ? "Check-in start time must be before check-in end time."
-          : "Please complete the required fields on this step.",
+          ? "Giờ bắt đầu nhận phòng phải trước giờ kết thúc nhận phòng."
+          : "Vui lòng điền đầy đủ các trường bắt buộc ở bước này.",
       );
       return;
     }
@@ -382,8 +362,8 @@ export default function NewListingPage() {
     if (incompleteIndex !== -1) {
       setError(
         form.checkInEndTime && !hasValidCheckInWindow(form)
-          ? "Check-in start time must be before check-in end time."
-          : `Please complete "${steps[incompleteIndex].title}" before publishing.`,
+          ? "Giờ bắt đầu nhận phòng phải trước giờ kết thúc nhận phòng."
+          : `Vui lòng hoàn tất bước "${steps[incompleteIndex].title}" trước khi đăng.`,
       );
       if (incompleteIndex !== stepIndex) setStepIndex(incompleteIndex);
       return;
@@ -393,7 +373,7 @@ export default function NewListingPage() {
     try {
       await runPublish(createAndPublish, { keepLockedOnSuccess: true });
     } catch (error: unknown) {
-      setError(extractApiErrorMessage(error, "Unable to create listing."));
+      setError(extractApiErrorMessage(error, "Không thể tạo chỗ ở."));
     }
   };
 
@@ -473,7 +453,7 @@ export default function NewListingPage() {
     );
     const failures: PhotoRejection[] = [...rejected];
     if (selectedFiles.length === 0) {
-      setError(`No photos uploaded. ${describePhotoFailures(failures)}`);
+      setError(`Chưa tải được ảnh nào lên. ${describePhotoFailures(failures)}`);
       return;
     }
     const uploadedBytes = new Array(selectedFiles.length).fill(0);
@@ -483,8 +463,8 @@ export default function NewListingPage() {
     setUploadProgress(1);
     setUploadLabel(
       selectedFiles.length === 1
-        ? `Uploading ${selectedFiles[0].name}`
-        : `Uploading ${selectedFiles.length} photos`,
+        ? `Đang tải lên ${selectedFiles[0].name}`
+        : `Đang tải lên ${selectedFiles.length} ảnh`,
     );
     setError("");
     try {
@@ -526,8 +506,7 @@ export default function NewListingPage() {
           failures.push({
             file: selectedFiles[index],
             reason:
-              (result.reason as { response?: { data?: { message?: string } } })
-                ?.response?.data?.message ?? "upload failed",
+              extractApiErrorMessage(result.reason, "tải lên thất bại"),
           });
       });
 
@@ -542,13 +521,11 @@ export default function NewListingPage() {
       }
       if (failures.length > 0) {
         setError(
-          `${failures.length} photo${failures.length === 1 ? "" : "s"} not uploaded${
-            uploadedUrls.length > 0 ? " (successful uploads were kept)" : ""
-          }. ${describePhotoFailures(failures)}`,
+          `${failures.length} ảnh chưa tải lên được${uploadedUrls.length > 0 ? " (ảnh tải lên thành công vẫn được giữ lại)" : ""}. ${describePhotoFailures(failures)}`,
         );
       }
     } catch (error: unknown) {
-      setError(extractApiErrorMessage(error, "Unable to upload images."));
+      setError(extractApiErrorMessage(error, "Không thể tải ảnh lên."));
     } finally {
       setUploading(false);
       setUploadProgress(0);
@@ -564,7 +541,7 @@ export default function NewListingPage() {
     return (
       <main className="mx-auto max-w-4xl px-6 pb-12">
         <div className="rounded-2xl border border-neutral-200 bg-white p-8">
-          Please log in to create a listing.
+          Vui lòng đăng nhập để tạo chỗ ở.
         </div>
       </main>
     );
@@ -575,17 +552,17 @@ export default function NewListingPage() {
       <main className="mx-auto max-w-4xl px-6 pb-12">
         <div className="rounded-2xl border border-neutral-200 bg-white p-8">
           <p className="text-xl font-semibold text-neutral-950">
-            Only hosts can create listings
+            Chỉ chủ nhà mới có thể tạo chỗ ở
           </p>
           <p className="mt-2 text-neutral-500">
-            Complete host onboarding before adding a new place.
+            Hoàn tất đăng ký chủ nhà trước khi thêm chỗ ở mới.
           </p>
           <button
             type="button"
             onClick={() => router.push("/host/become")}
             className="mt-6 inline-flex h-11 items-center justify-center rounded-full bg-neutral-950 px-5 text-sm font-semibold text-white"
           >
-            Become a host
+            Trở thành chủ nhà
           </button>
         </div>
       </main>
@@ -604,7 +581,7 @@ export default function NewListingPage() {
             className="mb-8 inline-flex items-center gap-2 text-sm font-semibold text-neutral-700 hover:text-neutral-950"
           >
             <ArrowLeft className="size-4" />
-            {stepIndex === 0 ? "Exit" : "Back"}
+            {stepIndex === 0 ? "Thoát" : "Quay lại"}
           </button>
 
           <div className="max-w-3xl">
@@ -691,28 +668,28 @@ export default function NewListingPage() {
 
                 <div className="rounded-2xl border border-neutral-200 px-5">
                   <Stepper
-                    label="Guests"
+                    label="Khách"
                     value={form.maxGuests}
                     min={1}
                     icon={Users}
                     onChange={(value) => update("maxGuests", value)}
                   />
                   <Stepper
-                    label="Bedrooms"
+                    label="Phòng ngủ"
                     value={form.numBedrooms}
                     min={0}
                     icon={Home}
                     onChange={(value) => update("numBedrooms", value)}
                   />
                   <Stepper
-                    label="Beds"
+                    label="Giường"
                     value={form.numBeds}
                     min={1}
                     icon={BedDouble}
                     onChange={(value) => update("numBeds", value)}
                   />
                   <Stepper
-                    label="Bathrooms"
+                    label="Phòng tắm"
                     value={form.numBathrooms}
                     min={0.5}
                     step={0.5}
@@ -742,12 +719,12 @@ export default function NewListingPage() {
 
                 <label className="block">
                   <span className="text-sm font-semibold text-neutral-950">
-                    Street address
+                    Địa chỉ
                   </span>
                   <input
                     value={form.address}
                     onChange={(event) => update("address", event.target.value)}
-                    placeholder="House number, street, ward"
+                    placeholder="Số nhà, đường, phường"
                     className="mt-2 h-14 w-full rounded-xl border border-neutral-300 px-4 text-base outline-none transition focus:border-neutral-950"
                   />
                 </label>
@@ -755,18 +732,18 @@ export default function NewListingPage() {
                 <div className="grid gap-5 md:grid-cols-2">
                   <label className="block">
                     <span className="text-sm font-semibold text-neutral-950">
-                      City
+                      Thành phố
                     </span>
                     <input
                       value={form.city}
                       onChange={(event) => update("city", event.target.value)}
-                      placeholder="Da Nang"
+                      placeholder="Đà Nẵng"
                       className="mt-2 h-14 w-full rounded-xl border border-neutral-300 px-4 text-base outline-none transition focus:border-neutral-950"
                     />
                   </label>
                   <label className="block">
                     <span className="text-sm font-semibold text-neutral-950">
-                      Country
+                      Quốc gia
                     </span>
                     <input
                       value={form.country}
@@ -778,7 +755,7 @@ export default function NewListingPage() {
                   </label>
                   <label className="block">
                     <span className="text-sm font-semibold text-neutral-950">
-                      Latitude
+                      Vĩ độ
                     </span>
                     <input
                       type="number"
@@ -792,7 +769,7 @@ export default function NewListingPage() {
                   </label>
                   <label className="block">
                     <span className="text-sm font-semibold text-neutral-950">
-                      Longitude
+                      Kinh độ
                     </span>
                     <input
                       type="number"
@@ -812,7 +789,7 @@ export default function NewListingPage() {
               <div>
                 <div className="mb-5 flex items-center justify-between gap-4">
                   <p className="text-sm font-semibold text-neutral-500">
-                    {selectedAmenityNames.length} selected
+                    Đã chọn {selectedAmenityNames.length}
                   </p>
                 </div>
                 <AmenityPicker
@@ -827,12 +804,12 @@ export default function NewListingPage() {
               <div className="space-y-6">
                 <label className="block">
                   <span className="text-sm font-semibold text-neutral-950">
-                    Listing title
+                    Tên chỗ ở
                   </span>
                   <input
                     value={form.title}
                     onChange={(event) => update("title", event.target.value)}
-                    placeholder="Peaceful ocean-view apartment"
+                    placeholder="Căn hộ yên tĩnh hướng biển"
                     maxLength={255}
                     className="mt-2 h-14 w-full rounded-xl border border-neutral-300 px-4 text-base outline-none transition focus:border-neutral-950"
                   />
@@ -840,14 +817,14 @@ export default function NewListingPage() {
 
                 <label className="block">
                   <span className="text-sm font-semibold text-neutral-950">
-                    Description
+                    Mô tả
                   </span>
                   <textarea
                     value={form.description}
                     onChange={(event) =>
                       update("description", event.target.value)
                     }
-                    placeholder="Tell guests what makes your place comfortable, memorable, and easy to enjoy."
+                    placeholder="Hãy cho khách biết điều gì khiến chỗ ở của bạn thoải mái, đáng nhớ và dễ tận hưởng."
                     rows={5}
                     className="mt-2 w-full rounded-xl border border-neutral-300 px-4 py-3 text-base outline-none transition focus:border-neutral-950"
                   />
@@ -857,11 +834,10 @@ export default function NewListingPage() {
                   <div className="flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
                     <div>
                       <p className="text-base font-semibold text-neutral-950">
-                        Upload listing photos
+                        Tải ảnh chỗ ở lên
                       </p>
                       <p className="mt-1 text-sm text-neutral-500">
-                        Select multiple images. The first one becomes the cover
-                        photo.
+                        Chọn nhiều ảnh. Ảnh đầu tiên sẽ là ảnh bìa.
                       </p>
                     </div>
                     <label
@@ -876,7 +852,7 @@ export default function NewListingPage() {
                       ) : (
                         <Upload className="size-4" />
                       )}
-                      {uploading ? "Uploading" : "Choose photos"}
+                      {uploading ? "Đang tải lên" : "Chọn ảnh"}
                       <input
                         type="file"
                         accept={PHOTO_ACCEPT}
@@ -895,7 +871,7 @@ export default function NewListingPage() {
                   {uploading ? (
                     <div className="mt-5 rounded-2xl border border-neutral-200 bg-neutral-50 p-4">
                       <div className="flex items-center justify-between gap-4 text-sm font-semibold text-neutral-950">
-                        <span>{uploadLabel || "Uploading photos"}</span>
+                        <span>{uploadLabel || "Đang tải ảnh lên"}</span>
                         <span>{uploadProgress}%</span>
                       </div>
                       <div className="mt-3 h-2 overflow-hidden rounded-full bg-neutral-200">
@@ -920,8 +896,8 @@ export default function NewListingPage() {
                                 src={photo.url}
                                 alt={
                                   index === 0
-                                    ? "Cover preview"
-                                    : `Listing photo ${index + 1}`
+                                    ? "Xem trước ảnh bìa"
+                                    : `Ảnh chỗ ở ${index + 1}`
                                 }
                                 width={1100}
                                 height={720}
@@ -934,14 +910,14 @@ export default function NewListingPage() {
                               />
                               {index === 0 ? (
                                 <span className="absolute left-4 top-4 rounded-full bg-white px-3 py-1 text-xs font-bold text-neutral-950 shadow-sm">
-                                  Cover
+                                  Ảnh bìa
                                 </span>
                               ) : null}
                               <button
                                 type="button"
                                 onClick={() => handleRemovePhoto(photo.id)}
                                 className="absolute right-4 top-4 flex size-9 items-center justify-center rounded-full bg-white text-neutral-950 shadow-sm"
-                                aria-label="Remove photo"
+                                aria-label="Xóa ảnh"
                               >
                                 x
                               </button>
@@ -953,7 +929,7 @@ export default function NewListingPage() {
                   ) : (
                     <div className="mt-5 flex aspect-[16/10] items-center justify-center rounded-2xl bg-neutral-100 text-neutral-500">
                       <Camera className="mr-2 size-5" />
-                      No photos uploaded yet
+                      Chưa có ảnh nào được tải lên
                     </div>
                   )}
                 </div>
@@ -964,7 +940,7 @@ export default function NewListingPage() {
               <div className="space-y-6">
                 <div className="rounded-2xl border border-neutral-200 p-6">
                   <p className="text-base font-semibold text-neutral-950">
-                    Nightly price
+                    Giá mỗi đêm
                   </p>
                   <div className="mt-5 flex items-center gap-3">
                     <span className="text-5xl font-semibold text-neutral-950">
@@ -982,23 +958,22 @@ export default function NewListingPage() {
                     />
                   </div>
                   <p className="mt-4 text-sm text-neutral-500">
-                    Cleaning fee starts at 0; the guest service fee is set by
-                    the platform. You can change the cleaning fee after
-                    publishing.
+                    Phí dọn dẹp ban đầu là 0; phí dịch vụ thu của khách do nền
+                    tảng quy định. Bạn có thể thay đổi phí dọn dẹp sau khi đăng.
                   </p>
                 </div>
 
                 <div className="rounded-2xl border border-neutral-200 p-6">
                   <p className="text-base font-semibold text-neutral-950">
-                    Check-in and check-out
+                    Nhận phòng và trả phòng
                   </p>
                   <p className="mt-1 text-sm text-neutral-500">
-                    Set the arrival window guests will see before booking.
+                    Đặt khung giờ đến mà khách sẽ thấy trước khi đặt phòng.
                   </p>
                   <div className="mt-5 grid gap-4 md:grid-cols-3">
                     <label className="block">
                       <span className="text-sm font-semibold text-neutral-950">
-                        Check-in starts
+                        Nhận phòng từ
                       </span>
                       <input
                         type="time"
@@ -1011,7 +986,7 @@ export default function NewListingPage() {
                     </label>
                     <label className="block">
                       <span className="text-sm font-semibold text-neutral-950">
-                        Check-in ends
+                        Nhận phòng đến
                       </span>
                       <input
                         type="time"
@@ -1024,7 +999,7 @@ export default function NewListingPage() {
                     </label>
                     <label className="block">
                       <span className="text-sm font-semibold text-neutral-950">
-                        Check-out
+                        Trả phòng
                       </span>
                       <input
                         type="time"
@@ -1041,11 +1016,11 @@ export default function NewListingPage() {
                 <div className="flex w-full items-center justify-between rounded-2xl border border-neutral-950 bg-neutral-50 p-5 text-left">
                   <span>
                     <span className="block text-lg font-semibold text-neutral-950">
-                      Instant book (always on)
+                      Đặt ngay (luôn bật)
                     </span>
                     <span className="mt-1 block text-sm text-neutral-500">
-                      All listings on this platform use Instant Book so guests
-                      confirm immediately upon payment.
+                      Mọi chỗ ở trên nền tảng đều dùng tính năng Đặt ngay, khách
+                      được xác nhận ngay khi thanh toán.
                     </span>
                   </span>
                   <Check className="size-5 text-neutral-950" />
@@ -1053,10 +1028,11 @@ export default function NewListingPage() {
 
                 <div className="rounded-2xl border border-neutral-200 p-6">
                   <p className="text-base font-semibold text-neutral-950">
-                    Cancellation policy
+                    Chính sách hủy
                   </p>
                   <p className="mt-1 text-sm text-neutral-500">
-                    Choose the refund rule guests see before booking.
+                    Chọn quy định hoàn tiền mà khách sẽ thấy trước khi đặt
+                    phòng.
                   </p>
                   <div className="mt-5 grid gap-3">
                     {cancellationPolicyOptions.map((option) => {
@@ -1100,12 +1076,12 @@ export default function NewListingPage() {
 
                 <div className="rounded-2xl bg-neutral-50 p-5">
                   <p className="text-sm font-semibold text-neutral-950">
-                    Ready to publish?
+                    Sẵn sàng đăng?
                   </p>
                   <p className="mt-1 text-sm leading-6 text-neutral-500">
-                    Your listing will be published with pricing, photos, and
-                    safe default house rules. You can customize rules and
-                    availability from the edit page.
+                    Chỗ ở sẽ được đăng kèm giá, ảnh và nội quy nhà mặc định an
+                    toàn. Bạn có thể tùy chỉnh nội quy và lịch trống ở trang
+                    chỉnh sửa.
                   </p>
                 </div>
               </div>
@@ -1123,14 +1099,14 @@ export default function NewListingPage() {
               <div className="relative aspect-[4/3] bg-neutral-100">
                 <Image
                   src={photoUrls[0]?.url || fallbackPreview}
-                  alt="Listing preview"
+                  alt="Xem trước chỗ ở"
                   fill
                   className="object-cover"
                   unoptimized
                   sizes="390px"
                 />
                 <div className="absolute left-4 top-4 rounded-full bg-white px-3 py-1 text-xs font-bold text-neutral-950 shadow-sm">
-                  Preview
+                  Xem trước
                 </div>
               </div>
               <div className="p-5">
@@ -1138,10 +1114,10 @@ export default function NewListingPage() {
                   <div>
                     <h2 className="line-clamp-2 text-lg font-semibold text-neutral-950">
                       {form.title ||
-                        `${selectedProperty.label} in ${form.city || "your city"}`}
+                        `${selectedProperty.label} tại ${placeLabel(form.city) || "thành phố của bạn"}`}
                     </h2>
                     <p className="mt-1 text-sm text-neutral-500">
-                      {form.city || "City"}, {form.country || "Country"}
+                      {placeLabel(form.city) || "Thành phố"}, {placeLabel(form.country) || "Quốc gia"}
                     </p>
                   </div>
                   <p className="shrink-0 text-sm font-semibold text-neutral-950">
@@ -1152,19 +1128,19 @@ export default function NewListingPage() {
                 <div className="mt-5 grid grid-cols-2 gap-3 text-sm text-neutral-600">
                   <div className="rounded-2xl bg-neutral-50 p-3">
                     <Users className="mb-2 size-4 text-neutral-950" />
-                    {form.maxGuests} guests
+                    {form.maxGuests} khách
                   </div>
                   <div className="rounded-2xl bg-neutral-50 p-3">
                     <BedDouble className="mb-2 size-4 text-neutral-950" />
-                    {form.numBeds} beds
+                    {form.numBeds} giường
                   </div>
                   <div className="rounded-2xl bg-neutral-50 p-3">
                     <Bath className="mb-2 size-4 text-neutral-950" />
-                    {form.numBathrooms} baths
+                    {form.numBathrooms} phòng tắm
                   </div>
                   <div className="rounded-2xl bg-neutral-50 p-3">
                     <MapPin className="mb-2 size-4 text-neutral-950" />
-                    {form.roomType.replace("_", " ").toLowerCase()}
+                    {enumLabel(form.roomType)}
                   </div>
                 </div>
               </div>
@@ -1188,7 +1164,7 @@ export default function NewListingPage() {
             className="inline-flex h-11 items-center gap-2 rounded-full px-4 text-sm font-semibold text-neutral-800 underline-offset-4 hover:underline disabled:opacity-0"
           >
             <ChevronLeft className="size-4" />
-            Back
+            Quay lại
           </button>
 
           {currentStep.key === "publish" ? (
@@ -1200,7 +1176,7 @@ export default function NewListingPage() {
               className="inline-flex h-12 items-center gap-2 rounded-full bg-rose-500 px-7 text-sm font-semibold text-white transition hover:bg-rose-600 disabled:opacity-60"
             >
               {saving ? <Loader2 className="size-4 animate-spin" /> : null}
-              Publish listing
+              Đăng chỗ ở
             </button>
           ) : (
             <button
@@ -1209,7 +1185,7 @@ export default function NewListingPage() {
               disabled={!canContinue() || uploading}
               className="inline-flex h-12 items-center gap-2 rounded-full bg-neutral-950 px-7 text-sm font-semibold text-white transition hover:bg-neutral-800 disabled:opacity-40"
             >
-              Next
+              Tiếp
               <ChevronRight className="size-4" />
             </button>
           )}

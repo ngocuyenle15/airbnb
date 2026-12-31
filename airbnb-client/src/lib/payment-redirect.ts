@@ -23,7 +23,7 @@ export function isAllowedPaymentUrl(rawUrl: string | null | undefined) {
 /** Throws instead of navigating when the URL is not a VNPAY page. */
 export function redirectToPayment(rawUrl: string | null | undefined) {
   if (!isAllowedPaymentUrl(rawUrl)) {
-    throw new Error("VNPAY payment URL is missing or invalid.");
+    throw new Error("Thiếu URL thanh toán VNPAY hoặc URL không hợp lệ.");
   }
   window.location.assign(rawUrl as string);
 }

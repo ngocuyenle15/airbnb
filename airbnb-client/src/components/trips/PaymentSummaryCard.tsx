@@ -3,6 +3,7 @@ import { formatCurrency, getNights } from "@/lib/utils";
 import type { BookingPaymentSummary } from "@/types/booking.type";
 import { getPaymentHeadline, getRefundAmount } from "@/lib/trip-payment";
 import { BookingStatusBadge, type PaymentStatus } from "./BookingStatusBadge";
+import { backendMessage } from "@/lib/backend-messages";
 
 interface PaymentSummaryCardProps {
   payment: BookingPaymentSummary | null;
@@ -13,15 +14,15 @@ interface PaymentSummaryCardProps {
 }
 
 const PAYMENT_META: Record<PaymentStatus, string> = {
-  paid: "Charged at booking",
-  pending: "Charge pending",
-  failed: "Payment needs a new attempt",
-  cancelled: "Payment was cancelled",
-  refund_pending: "Refund is being processed",
-  refunded: "Refunded to original payment method",
-  partially_refunded: "Partly refunded to original payment method",
-  refund_failed: "Refund could not be completed, support will handle it",
-  not_refunded: "No refund under the cancellation policy",
+  paid: "Đã thu khi đặt phòng",
+  pending: "Đang chờ thu tiền",
+  failed: "Cần thanh toán lại",
+  cancelled: "Thanh toán đã bị hủy",
+  refund_pending: "Đang xử lý hoàn tiền",
+  refunded: "Đã hoàn về phương thức thanh toán ban đầu",
+  partially_refunded: "Đã hoàn một phần về phương thức thanh toán ban đầu",
+  refund_failed: "Không thể hoàn tiền, bộ phận hỗ trợ sẽ xử lý",
+  not_refunded: "Không được hoàn tiền theo chính sách hủy",
 };
 
 export function PaymentSummaryCard({
@@ -44,21 +45,22 @@ export function PaymentSummaryCard({
     <div className="rounded-2xl border border-slate-100 bg-white p-6 shadow-sm">
       <div className="mb-5 flex items-center justify-between">
         <h3 className="font-display font-semibold text-slate-900">
-          Payment summary
+          Tóm tắt thanh toán
         </h3>
         <BookingStatusBadge status={paymentStatus} size="sm" />
       </div>
 
       {paymentStatus === "pending" ? (
         <div className="mb-4 rounded-xl border border-amber-100 bg-amber-50/70 p-3 text-xs text-amber-700">
-          Payment is pending. Complete payment to confirm this reservation.
+          Đang chờ thanh toán. Hãy hoàn tất thanh toán để xác nhận lượt đặt
+          phòng này.
         </div>
       ) : null}
 
       <div className="mb-5 space-y-3">
         <div className="flex justify-between text-sm">
           <span className="text-slate-600">
-            {formatCurrency(nightlyRate, payment.currency)} x {nights} nights
+            {formatCurrency(nightlyRate, payment.currency)} x {nights} đêm
           </span>
           <span className="font-medium text-slate-900">
             {formatCurrency(
@@ -68,25 +70,25 @@ export function PaymentSummaryCard({
           </span>
         </div>
         <div className="flex justify-between text-sm">
-          <span className="text-slate-600">Cleaning fee</span>
+          <span className="text-slate-600">Phí dọn dẹp</span>
           <span className="font-medium text-slate-900">
             {formatCurrency(Number(payment.cleaningFee ?? 0), payment.currency)}
           </span>
         </div>
         <div className="flex justify-between text-sm">
-          <span className="text-slate-600">Service fee</span>
+          <span className="text-slate-600">Phí dịch vụ</span>
           <span className="font-medium text-slate-900">
             {formatCurrency(Number(payment.serviceFee ?? 0), payment.currency)}
           </span>
         </div>
         <div className="flex justify-between text-sm">
-          <span className="text-slate-600">Taxes</span>
+          <span className="text-slate-600">Thuế</span>
           <span className="font-medium text-slate-900">
             {formatCurrency(Number(payment.taxes ?? 0), payment.currency)}
           </span>
         </div>
         <div className="flex justify-between border-t border-slate-100 pt-3">
-          <span className="font-semibold text-slate-900">Total</span>
+          <span className="font-semibold text-slate-900">Tổng cộng</span>
           <span className="text-lg font-bold text-slate-900">
             {formatCurrency(Number(payment.totalAmount ?? 0), payment.currency)}
           </span>
@@ -108,7 +110,7 @@ export function PaymentSummaryCard({
           <CreditCard className="h-4 w-4 text-slate-700" />
         </div>
         <div>
-          <p className="text-sm font-medium text-slate-900">VNPAY payment</p>
+          <p className="text-sm font-medium text-slate-900">Thanh toán VNPAY</p>
           <p className="text-xs text-slate-500">{paymentMeta}</p>
         </div>
       </div>
@@ -117,7 +119,7 @@ export function PaymentSummaryCard({
         <div className="mb-4 flex items-start gap-3 rounded-xl border border-slate-100 p-3">
           <ReceiptText className="mt-0.5 h-4 w-4 flex-shrink-0 text-slate-500" />
           <p className="text-xs leading-relaxed text-slate-600">
-            {payment.refundPolicy}
+            {backendMessage(payment.refundPolicy)}
           </p>
         </div>
       ) : null}
@@ -129,7 +131,7 @@ export function PaymentSummaryCard({
           className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 py-2.5 text-sm font-medium text-slate-700 transition-all duration-200 hover:border-slate-300 hover:bg-slate-50"
         >
           <Download className="h-4 w-4" />
-          Download receipt
+          Tải biên nhận
         </button>
       ) : null}
     </div>

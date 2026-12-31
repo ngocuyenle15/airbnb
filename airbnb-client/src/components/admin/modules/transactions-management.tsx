@@ -49,13 +49,15 @@ import {
 } from "@/components/ui/table";
 import { fetchPagesUntilCovered } from "@/lib/host-income";
 import { cn, formatCurrency } from "@/lib/utils";
+import { enumLabel } from "@/lib/labels";
+import { backendMessage } from "@/lib/backend-messages";
 
 type TransactionTab = "PAYMENTS" | "PAYOUTS" | "REFUNDS";
 
 const tabs: Array<{ label: string; value: TransactionTab }> = [
-  { label: "Payments", value: "PAYMENTS" },
-  { label: "Payouts", value: "PAYOUTS" },
-  { label: "Refunds", value: "REFUNDS" },
+  { label: "Thanh toán", value: "PAYMENTS" },
+  { label: "Chi trả", value: "PAYOUTS" },
+  { label: "Hoàn tiền", value: "REFUNDS" },
 ];
 const PAGE_SIZE = 10;
 const noRows: AdminTransactionRecord[] = [];
@@ -228,7 +230,7 @@ export function TransactionsManagementModule() {
       .catch((err) => {
         if (!active) return;
         setServerPage(null);
-        setError(getAdminErrorMessage(err, "Unable to load transactions."));
+        setError(getAdminErrorMessage(err, "Không thể tải giao dịch."));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -260,8 +262,8 @@ export function TransactionsManagementModule() {
             currency: item.currency,
             // S4: never render the full account number by default (screenshots, screen sharing).
             paymentMethod:
-              `${item.bankCode ?? "BANK"} ${item.accountNumberMasked || maskAccountNumber(item.accountNumber)}`.trim(),
-            description: `${item.accountHolderName ?? "Host"} · ${item.bankName ?? "Bank transfer"}`,
+              `${item.bankCode ?? "Ngân hàng"} ${item.accountNumberMasked || maskAccountNumber(item.accountNumber)}`.trim(),
+            description: `${item.accountHolderName ?? "Chủ nhà"} · ${item.bankName ?? "Chuyển khoản ngân hàng"}`,
             providerId: item.bankTransactionReference,
             createdAt: item.settledAt ?? item.eligibleAt,
           })),
@@ -279,7 +281,12 @@ export function TransactionsManagementModule() {
       .catch((err) => {
         if (!active) return;
         setPayouts([]);
-        setError(getAdminErrorMessage(err, "Unable to load host payouts."));
+        setError(
+          getAdminErrorMessage(
+            err,
+            "Không thể tải các khoản chi trả cho chủ nhà.",
+          ),
+        );
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -319,14 +326,17 @@ export function TransactionsManagementModule() {
             : item,
         ),
       );
-      setSettleFeedback("Payout marked as settled.");
+      setSettleFeedback("Đã đánh dấu khoản chi trả là đã quyết toán.");
       setSettlingPayout(null);
       setBankReference("");
       setSettlementNote("");
       setSettleError(null);
     } catch (err) {
       setSettleError(
-        getAdminErrorMessage(err, "Unable to mark payout as settled."),
+        getAdminErrorMessage(
+          err,
+          "Không thể đánh dấu khoản chi trả là đã quyết toán.",
+        ),
       );
     } finally {
       setSettling(false);
@@ -352,13 +362,13 @@ export function TransactionsManagementModule() {
             : item,
         ),
       );
-      setSettleFeedback("Payout adjustment resolved.");
+      setSettleFeedback("Đã xử lý điều chỉnh khoản chi trả.");
       setResolvingAdjustment(null);
       setAdjustmentNote("");
       setSettleError(null);
     } catch (err) {
       setSettleError(
-        getAdminErrorMessage(err, "Unable to resolve payout adjustment."),
+        getAdminErrorMessage(err, "Không thể xử lý điều chỉnh khoản chi trả."),
       );
     } finally {
       setSettling(false);
@@ -459,9 +469,9 @@ export function TransactionsManagementModule() {
   return (
     <>
       <AdminPageHeader
-        eyebrow="Payment operations"
-        title="Transactions"
-        description="Review payments, host payouts, and refunds from payment-service."
+        eyebrow="Vận hành thanh toán"
+        title="Giao dịch"
+        description="Xem các khoản thanh toán, chi trả cho chủ nhà và hoàn tiền."
       />
       <main className="min-h-screen bg-white text-[#1a2b49]">
         <div className="mx-auto max-w-[1520px] px-5 py-6 sm:px-8">
@@ -476,8 +486,8 @@ export function TransactionsManagementModule() {
                 }}
                 placeholder={
                   isPayoutTab
-                    ? "Search booking, host, account holder or reference"
-                    : "Search booking ID, transaction ID or provider reference"
+                    ? "Tìm đặt phòng, chủ nhà, chủ tài khoản hoặc mã tham chiếu"
+                    : "Tìm mã đặt phòng, mã giao dịch hoặc mã tham chiếu cổng thanh toán"
                 }
                 className="h-11 rounded-[8px] border-0 bg-[#f3f6fb] pl-11 text-[#1a2b49] shadow-none focus-visible:ring-[#635bff]"
               />
@@ -519,13 +529,12 @@ export function TransactionsManagementModule() {
 
             <div className="rounded-[8px] bg-[#f4f7fb] px-5 py-4 text-sm text-[#314766]">
               <p>
-                Payment operations are grouped by payment, payout, and refund
-                activity.{" "}
+                Giao dịch được nhóm theo thanh toán, chi trả và hoàn tiền.{" "}
                 <Link
                   href="/admin/refunds"
                   className="font-semibold text-[#635bff] underline-offset-2 hover:underline"
                 >
-                  Retry or complete failed refunds
+                  Thử lại hoặc hoàn tất hoàn tiền thất bại
                 </Link>
               </p>
             </div>
@@ -559,8 +568,8 @@ export function TransactionsManagementModule() {
             <div className="border-b border-[#d9e2ef] pb-3">
               <div className="text-sm text-[#526680]">
                 {!loading && visibleRows.length
-                  ? `Showing ${(page - 1) * PAGE_SIZE + 1}-${(page - 1) * PAGE_SIZE + visibleRows.length} of ${totalRows} records`
-                  : "No records to display"}
+                  ? `Hiển thị ${(page - 1) * PAGE_SIZE + 1}-${(page - 1) * PAGE_SIZE + visibleRows.length} trên ${totalRows} bản ghi`
+                  : "Không có bản ghi nào để hiển thị"}
               </div>
             </div>
 
@@ -574,20 +583,22 @@ export function TransactionsManagementModule() {
                   <Table className="min-w-[1040px]">
                     <TableHeader>
                       <TableRow className="border-[#e6edf5] bg-white hover:bg-white">
-                        <TableHead className="text-[#172033]">Amount</TableHead>
                         <TableHead className="text-[#172033]">
-                          Payment method
+                          Số tiền
                         </TableHead>
                         <TableHead className="text-[#172033]">
-                          Description
+                          Phương thức thanh toán
                         </TableHead>
+                        <TableHead className="text-[#172033]">Mô tả</TableHead>
                         <TableHead className="text-[#172033]">
-                          Customer
+                          Khách hàng
                         </TableHead>
-                        <TableHead className="text-[#172033]">Date</TableHead>
-                        <TableHead className="text-[#172033]">Status</TableHead>
+                        <TableHead className="text-[#172033]">Ngày</TableHead>
+                        <TableHead className="text-[#172033]">
+                          Trạng thái
+                        </TableHead>
                         <TableHead className="text-right text-[#172033]">
-                          Action
+                          Thao tác
                         </TableHead>
                       </TableRow>
                     </TableHeader>
@@ -622,8 +633,8 @@ export function TransactionsManagementModule() {
                               <div className="flex items-center gap-2">
                                 <span className="rounded-[4px] bg-[#1a32c8] px-1.5 py-1 text-[10px] font-bold uppercase text-white">
                                   {isPayout
-                                    ? "BANK"
-                                    : item.paymentMethod || "VNPAY"}
+                                    ? "NGÂN HÀNG"
+                                    : enumLabel(item.paymentMethod) || "VNPAY"}
                                 </span>
                                 <span className="text-[#526680]">
                                   {isPayout
@@ -631,7 +642,8 @@ export function TransactionsManagementModule() {
                                       payoutAccountNumbers[item.id]
                                       ? payoutAccountNumbers[item.id]
                                       : item.paymentMethod
-                                    : item.paymentMethod || "Gateway"}
+                                    : enumLabel(item.paymentMethod) ||
+                                      "Cổng thanh toán"}
                                 </span>
                                 {isPayout && payoutAccountNumbers[item.id] ? (
                                   <button
@@ -640,23 +652,24 @@ export function TransactionsManagementModule() {
                                     className="text-xs font-semibold text-[#1a32c8] underline-offset-2 hover:underline"
                                     aria-label={
                                       revealedPayoutIds.has(item.id)
-                                        ? "Hide account number"
-                                        : "Show full account number"
+                                        ? "Ẩn số tài khoản"
+                                        : "Hiện đầy đủ số tài khoản"
                                     }
                                   >
                                     {revealedPayoutIds.has(item.id)
-                                      ? "Hide"
-                                      : "Show"}
+                                      ? "Ẩn"
+                                      : "Hiện"}
                                   </button>
                                 ) : null}
                               </div>
                             </TableCell>
                             <TableCell>
                               <p className="max-w-[360px] truncate text-[#314766]">
-                                {item.description ||
+                                {(isPayout &&
+                                  backendMessage(item.description)) ||
                                   (item.bookingId
-                                    ? `Booking #${item.bookingId}`
-                                    : `${item.type.replaceAll("_", " ")} #${item.id}`)}
+                                    ? `${item.type.toUpperCase() === "REFUND" ? "Hoàn tiền đặt phòng" : "Đặt phòng"} #${item.bookingId}`
+                                    : `${enumLabel(item.type)} #${item.id}`)}
                               </p>
                             </TableCell>
                             <TableCell className="text-[#314766]">
@@ -666,11 +679,11 @@ export function TransactionsManagementModule() {
                                   : undefined;
                                 if (isPayout) {
                                   return (
-                                    reservation?.hostName?.trim() || "Host"
+                                    reservation?.hostName?.trim() || "Chủ nhà"
                                   );
                                 }
                                 return (
-                                  reservation?.guestName?.trim() || "Guest"
+                                  reservation?.guestName?.trim() || "Khách"
                                 );
                               })()}
                             </TableCell>
@@ -682,7 +695,7 @@ export function TransactionsManagementModule() {
                             </TableCell>
                             <TableCell>
                               <TextStatusPill tone={statusTone(item.status)}>
-                                {item.status}
+                                {enumLabel(item.status)}
                               </TextStatusPill>
                             </TableCell>
                             <TableCell className="text-right">
@@ -700,7 +713,7 @@ export function TransactionsManagementModule() {
                                     setSettleError(null);
                                   }}
                                 >
-                                  Mark settled
+                                  Đánh dấu đã quyết toán
                                 </Button>
                               ) : canResolveAdjustment ? (
                                 <Button
@@ -715,7 +728,7 @@ export function TransactionsManagementModule() {
                                     setSettleError(null);
                                   }}
                                 >
-                                  Resolve adjustment
+                                  Xử lý điều chỉnh
                                 </Button>
                               ) : null}
                             </TableCell>
@@ -727,8 +740,8 @@ export function TransactionsManagementModule() {
                 ) : (
                   <div className="p-8">
                     <AdminEmptyState
-                      title={`No ${tabs.find((tab) => tab.value === activeTab)?.label.toLowerCase()}`}
-                      description="No matching transaction records were returned by payment-service."
+                      title={`Không có giao dịch ${tabs.find((tab) => tab.value === activeTab)?.label.toLowerCase()}`}
+                      description="Không có giao dịch nào phù hợp."
                     />
                   </div>
                 )}
@@ -736,7 +749,7 @@ export function TransactionsManagementModule() {
               {!loading && visibleRows.length ? (
                 <div className="flex items-center justify-between border-t border-[#e6edf5] px-5 py-4">
                   <p className="text-sm text-[#526680]">
-                    Page {page} of {totalPages}
+                    Trang {page} trên {totalPages}
                   </p>
                   <div className="flex items-center gap-2">
                     <Button
@@ -749,7 +762,7 @@ export function TransactionsManagementModule() {
                       }
                       disabled={page === 1}
                     >
-                      Previous
+                      Trước
                     </Button>
                     <Button
                       type="button"
@@ -761,7 +774,7 @@ export function TransactionsManagementModule() {
                       }
                       disabled={page === totalPages}
                     >
-                      Next
+                      Tiếp
                     </Button>
                   </div>
                 </div>
@@ -782,10 +795,10 @@ export function TransactionsManagementModule() {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Mark payout as settled</DialogTitle>
+            <DialogTitle>Đánh dấu khoản chi trả đã quyết toán</DialogTitle>
             <DialogDescription>
               {settlingPayout
-                ? `Confirm bank transfer of ${formatCurrency(settlingPayout.amount, settlingPayout.currency)} (${settlingPayout.description ?? settlingPayout.id}).`
+                ? `Xác nhận chuyển khoản ${formatCurrency(settlingPayout.amount, settlingPayout.currency)} (${backendMessage(settlingPayout.description) ?? settlingPayout.id}).`
                 : ""}
             </DialogDescription>
           </DialogHeader>
@@ -795,7 +808,7 @@ export function TransactionsManagementModule() {
                 htmlFor="bank-transaction-reference"
                 className="block text-sm font-medium text-[#172033]"
               >
-                Bank transaction reference *
+                Mã giao dịch ngân hàng *
               </label>
               <Input
                 id="bank-transaction-reference"
@@ -805,7 +818,7 @@ export function TransactionsManagementModule() {
                   setBankReference(event.target.value);
                   if (settleError) setSettleError(null);
                 }}
-                placeholder="e.g. FT24123456789"
+                placeholder="VD: FT24123456789"
                 disabled={settling}
               />
             </div>
@@ -814,13 +827,13 @@ export function TransactionsManagementModule() {
                 htmlFor="bank-settlement-note"
                 className="block text-sm font-medium text-[#172033]"
               >
-                Settlement note (optional)
+                Ghi chú quyết toán (không bắt buộc)
               </label>
               <Input
                 id="bank-settlement-note"
                 value={settlementNote}
                 onChange={(event) => setSettlementNote(event.target.value)}
-                placeholder="Optional internal note"
+                placeholder="Ghi chú nội bộ không bắt buộc"
                 disabled={settling}
               />
             </div>
@@ -845,14 +858,14 @@ export function TransactionsManagementModule() {
                 setSettleError(null);
               }}
             >
-              Cancel
+              Hủy
             </Button>
             <Button
               type="button"
               disabled={!bankReference.trim() || settling}
               onClick={() => void handleConfirmSettle()}
             >
-              {settling ? "Saving..." : "Confirm settled"}
+              {settling ? "Đang lưu..." : "Xác nhận đã quyết toán"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -869,10 +882,10 @@ export function TransactionsManagementModule() {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Resolve payout adjustment</DialogTitle>
+            <DialogTitle>Xử lý điều chỉnh khoản chi trả</DialogTitle>
             <DialogDescription>
-              Record how the post-settlement refund adjustment was reconciled
-              with the host.
+              Ghi lại cách đối soát với chủ nhà về khoản hoàn tiền phát sinh sau
+              quyết toán.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2 py-2">
@@ -880,7 +893,7 @@ export function TransactionsManagementModule() {
               htmlFor="payout-adjustment-note"
               className="block text-sm font-medium text-[#172033]"
             >
-              Resolution note *
+              Ghi chú xử lý *
             </label>
             <Input
               id="payout-adjustment-note"
@@ -890,7 +903,7 @@ export function TransactionsManagementModule() {
                 setAdjustmentNote(event.target.value);
                 if (settleError) setSettleError(null);
               }}
-              placeholder="e.g. Clawback confirmed via bank transfer #..."
+              placeholder="VD: Đã thu hồi qua chuyển khoản #..."
               disabled={settling}
             />
             {settleError ? (
@@ -913,14 +926,14 @@ export function TransactionsManagementModule() {
                 setSettleError(null);
               }}
             >
-              Cancel
+              Hủy
             </Button>
             <Button
               type="button"
               disabled={!adjustmentNote.trim() || settling}
               onClick={() => void handleResolveAdjustment()}
             >
-              {settling ? "Saving..." : "Confirm resolved"}
+              {settling ? "Đang lưu..." : "Xác nhận đã xử lý"}
             </Button>
           </DialogFooter>
         </DialogContent>

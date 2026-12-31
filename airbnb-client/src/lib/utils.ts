@@ -15,7 +15,7 @@ export function parseDateValue(value: string): Date {
 }
 
 export function formatDate(date: string): string {
-  return parseDateValue(date).toLocaleDateString("en-US", {
+  return parseDateValue(date).toLocaleDateString("vi-VN", {
     month: "short",
     day: "numeric",
     year: "numeric",
@@ -25,11 +25,11 @@ export function formatDate(date: string): string {
 export function formatDateRange(checkIn: string, checkOut: string): string {
   const inDate = parseDateValue(checkIn);
   const outDate = parseDateValue(checkOut);
-  const inMonth = inDate.toLocaleDateString("en-US", {
+  const inMonth = inDate.toLocaleDateString("vi-VN", {
     month: "short",
     day: "numeric",
   });
-  const outMonth = outDate.toLocaleDateString("en-US", {
+  const outMonth = outDate.toLocaleDateString("vi-VN", {
     month: "short",
     day: "numeric",
     year: "numeric",
@@ -47,12 +47,12 @@ export function getNights(checkIn: string, checkOut: string): number {
 export function formatCurrency(amount: number, currency = "USD"): string {
   const normalizedCurrency = currency?.trim() || "USD";
   try {
-    return new Intl.NumberFormat("en-US", {
+    return new Intl.NumberFormat("vi-VN", {
       style: "currency",
       currency: normalizedCurrency,
     }).format(amount);
   } catch {
-    return new Intl.NumberFormat("en-US", {
+    return new Intl.NumberFormat("vi-VN", {
       style: "currency",
       currency: "USD",
     }).format(amount);

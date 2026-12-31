@@ -32,7 +32,7 @@ function LoginModal() {
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Log in"
+      aria-label="Đăng nhập"
       onClick={(event) => {
         if (event.target === event.currentTarget) {
           loginModal.onClose();
@@ -46,14 +46,14 @@ function LoginModal() {
       className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 px-4"
     >
       <AuthCard
-        title="Log in"
+        title="Đăng nhập"
         className="relative z-[101] max-h-[calc(100dvh-2rem)] max-w-[400px]"
         headerAction={
           <button
             type="button"
             onClick={loginModal.onClose}
             className="cursor-pointer rounded-full p-2 transition hover:bg-gray-100"
-            aria-label="Close login modal"
+            aria-label="Đóng cửa sổ đăng nhập"
           >
             <X size={16} />
           </button>

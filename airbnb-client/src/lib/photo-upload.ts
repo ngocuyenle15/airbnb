@@ -14,11 +14,11 @@ export function splitValidPhotos(files: File[]): {
   const rejected: PhotoRejection[] = [];
   for (const file of files) {
     if (!ALLOWED_PHOTO_TYPES.includes(file.type)) {
-      rejected.push({ file, reason: "only JPEG, PNG or WebP images" });
+      rejected.push({ file, reason: "chỉ chấp nhận ảnh JPEG, PNG hoặc WebP" });
     } else if (file.size > MAX_PHOTO_BYTES) {
       rejected.push({
         file,
-        reason: `larger than 5 MB (${(file.size / 1024 / 1024).toFixed(1)} MB)`,
+        reason: `lớn hơn 5 MB (${(file.size / 1024 / 1024).toFixed(1)} MB)`,
       });
     } else {
       valid.push(file);

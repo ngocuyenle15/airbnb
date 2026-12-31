@@ -18,6 +18,7 @@ import {
 import { parseBackendInstant, serverNow } from "@/lib/server-clock";
 import type { RootState } from "@/store";
 import { extractApiErrorMessage } from "@/types/api.type";
+import { backendMessage } from "@/lib/backend-messages";
 
 // VNPAY (and therefore payment-service) only settles VND. Starting a checkout for any other
 // currency creates a calendar hold that the backend immediately has to release.
@@ -117,8 +118,8 @@ export default function PaymentForm({
           ) {
             forgetCheckoutIdempotencyKey(keyParts);
             throw new Error(
-              response.message ||
-                "Payment session is no longer payable. Please try again.",
+              backendMessage(response.message) ||
+                "Phiên thanh toán không còn hiệu lực. Vui lòng thử lại.",
             );
           }
           redirectToPayment(response.paymentUrl);
@@ -135,7 +136,7 @@ export default function PaymentForm({
       setError(
         extractApiErrorMessage(
           err,
-          "Payment could not be started. Please try again.",
+          "Không thể bắt đầu thanh toán. Vui lòng thử lại.",
         ),
       );
     }

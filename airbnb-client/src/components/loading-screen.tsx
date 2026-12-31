@@ -6,8 +6,8 @@ type LoadingScreenProps = {
 };
 
 export function LoadingScreen({
-  title = "Loading",
-  subtitle = "Preparing your experience.",
+  title = "Đang tải",
+  subtitle = "Đang chuẩn bị trải nghiệm cho bạn.",
 }: LoadingScreenProps) {
   return (
     <output

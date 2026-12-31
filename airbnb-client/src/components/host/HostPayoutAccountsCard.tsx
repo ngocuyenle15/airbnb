@@ -13,6 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { extractApiErrorMessage } from "@/types/api.type";
+import { enumLabel } from "@/lib/labels";
 
 const BANK_CODE_PATTERN = /^[A-Za-z0-9_-]{2,20}$/;
 const ACCOUNT_NUMBER_PATTERN = /^\d{6,20}$/;
@@ -57,15 +58,15 @@ export function HostPayoutAccountsCard({ token }: { token: string | null }) {
     const accountHolderName = form.accountHolderName.trim();
 
     if (!BANK_CODE_PATTERN.test(bankCode)) {
-      setError("Bank code must be 2–20 letters/digits.");
+      setError("Mã ngân hàng phải gồm 2–20 chữ cái hoặc chữ số.");
       return;
     }
     if (!ACCOUNT_NUMBER_PATTERN.test(accountNumber)) {
-      setError("Account number must be 6–20 digits.");
+      setError("Số tài khoản phải gồm 6–20 chữ số.");
       return;
     }
     if (!bankName || !accountHolderName) {
-      setError("Please fill in bank name and account holder name.");
+      setError("Vui lòng nhập tên ngân hàng và tên chủ tài khoản.");
       return;
     }
 
@@ -88,11 +89,11 @@ export function HostPayoutAccountsCard({ token }: { token: string | null }) {
       });
       setShowAddForm(false);
       setFeedback(
-        "New bank account submitted for admin verification. Once verified, you can set it as default.",
+        "Đã gửi tài khoản ngân hàng mới để quản trị viên xác minh. Sau khi xác minh, bạn có thể đặt làm mặc định.",
       );
       await loadAccounts();
     } catch (err) {
-      setError(extractApiErrorMessage(err, "Unable to add bank account."));
+      setError(extractApiErrorMessage(err, "Không thể thêm tài khoản ngân hàng."));
     } finally {
       setSubmitting(false);
     }
@@ -104,11 +105,11 @@ export function HostPayoutAccountsCard({ token }: { token: string | null }) {
     setFeedback(null);
     try {
       await setDefaultHostPayoutAccount(token, accountId);
-      setFeedback("Default payout account updated.");
+      setFeedback("Đã cập nhật tài khoản nhận tiền mặc định.");
       await loadAccounts();
     } catch (err) {
       setError(
-        extractApiErrorMessage(err, "Unable to change default payout account."),
+        extractApiErrorMessage(err, "Không thể đổi tài khoản nhận tiền mặc định."),
       );
     } finally {
       setBusyId(null);
@@ -121,11 +122,11 @@ export function HostPayoutAccountsCard({ token }: { token: string | null }) {
     setFeedback(null);
     try {
       await deactivateHostPayoutAccount(token, accountId);
-      setFeedback("Payout account deactivated.");
+      setFeedback("Đã ngừng sử dụng tài khoản nhận tiền.");
       await loadAccounts();
     } catch (err) {
       setError(
-        extractApiErrorMessage(err, "Unable to deactivate payout account."),
+        extractApiErrorMessage(err, "Không thể ngừng sử dụng tài khoản nhận tiền."),
       );
     } finally {
       setBusyId(null);
@@ -141,11 +142,11 @@ export function HostPayoutAccountsCard({ token }: { token: string | null }) {
           <Landmark className="size-5 text-[#ff385c]" />
           <div>
             <h2 className="text-base font-semibold text-[#222222]">
-              Payout bank accounts
+              Tài khoản ngân hàng nhận tiền
             </h2>
             <p className="text-xs text-[#6a6a6a]">
-              Add a new bank account, switch your default payout destination, or
-              deactivate old accounts.
+              Thêm tài khoản ngân hàng mới, đổi tài khoản nhận tiền mặc định
+              hoặc ngừng sử dụng tài khoản cũ.
             </p>
           </div>
         </div>
@@ -160,7 +161,7 @@ export function HostPayoutAccountsCard({ token }: { token: string | null }) {
           }}
         >
           <Plus className="mr-1 size-4" />
-          {showAddForm ? "Close form" : "Add bank account"}
+          {showAddForm ? "Đóng biểu mẫu" : "Thêm tài khoản ngân hàng"}
         </Button>
       </div>
 
@@ -184,19 +185,19 @@ export function HostPayoutAccountsCard({ token }: { token: string | null }) {
           className="mt-4 grid gap-3 rounded-[12px] border border-[#ebebeb] bg-[#fafafa] p-4 sm:grid-cols-2"
         >
           <Input
-            placeholder="Bank code (e.g. VCB, TCB)"
+            placeholder="Mã ngân hàng (VD: VCB, TCB)"
             value={form.bankCode}
             onChange={(e) => setForm((f) => ({ ...f, bankCode: e.target.value }))}
             required
           />
           <Input
-            placeholder="Bank name (e.g. Vietcombank)"
+            placeholder="Tên ngân hàng (VD: Vietcombank)"
             value={form.bankName}
             onChange={(e) => setForm((f) => ({ ...f, bankName: e.target.value }))}
             required
           />
           <Input
-            placeholder="Account number (6–20 digits)"
+            placeholder="Số tài khoản (6–20 chữ số)"
             value={form.accountNumber}
             onChange={(e) =>
               setForm((f) => ({ ...f, accountNumber: e.target.value }))
@@ -204,7 +205,7 @@ export function HostPayoutAccountsCard({ token }: { token: string | null }) {
             required
           />
           <Input
-            placeholder="Account holder name"
+            placeholder="Tên chủ tài khoản"
             value={form.accountHolderName}
             onChange={(e) =>
               setForm((f) => ({ ...f, accountHolderName: e.target.value }))
@@ -219,10 +220,10 @@ export function HostPayoutAccountsCard({ token }: { token: string | null }) {
               onClick={() => setShowAddForm(false)}
               disabled={submitting}
             >
-              Cancel
+              Hủy
             </Button>
             <Button type="submit" size="sm" disabled={submitting}>
-              {submitting ? "Submitting..." : "Submit for verification"}
+              {submitting ? "Đang gửi..." : "Gửi xác minh"}
             </Button>
           </div>
         </form>
@@ -230,9 +231,9 @@ export function HostPayoutAccountsCard({ token }: { token: string | null }) {
 
       <div className="mt-4 space-y-2.5">
         {loading && accounts.length === 0 ? (
-          <p className="text-xs text-[#6a6a6a]">Loading bank accounts...</p>
+          <p className="text-xs text-[#6a6a6a]">Đang tải tài khoản ngân hàng...</p>
         ) : activeAccounts.length === 0 ? (
-          <p className="text-xs text-[#6a6a6a]">No active payout accounts.</p>
+          <p className="text-xs text-[#6a6a6a]">Chưa có tài khoản nhận tiền nào đang hoạt động.</p>
         ) : (
           activeAccounts.map((account) => {
             const busy = busyId === account.id;
@@ -250,18 +251,18 @@ export function HostPayoutAccountsCard({ token }: { token: string | null }) {
                     </p>
                     {account.isDefault ? (
                       <Badge className="rounded-full bg-emerald-50 text-emerald-700">
-                        Default
+                        Mặc định
                       </Badge>
                     ) : null}
                     <Badge
                       variant="secondary"
                       className="rounded-full bg-neutral-100 text-xs text-[#222222]"
                     >
-                      {account.status.replaceAll("_", " ")}
+                      {enumLabel(account.status)}
                     </Badge>
                   </div>
                   <p className="mt-0.5 text-xs text-[#6a6a6a]">
-                    Holder: {account.accountHolderName}
+                    Chủ tài khoản: {account.accountHolderName}
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
@@ -275,7 +276,7 @@ export function HostPayoutAccountsCard({ token }: { token: string | null }) {
                       onClick={() => void handleSetDefault(account.id)}
                     >
                       <Star className="mr-1 size-3.5" />
-                      Set default
+                      Đặt làm mặc định
                     </Button>
                   ) : null}
                   {account.status !== "REJECTED" ? (
@@ -288,7 +289,7 @@ export function HostPayoutAccountsCard({ token }: { token: string | null }) {
                       onClick={() => void handleDeactivate(account.id)}
                     >
                       <Trash2 className="mr-1 size-3.5" />
-                      Deactivate
+                      Ngừng sử dụng
                     </Button>
                   ) : null}
                 </div>

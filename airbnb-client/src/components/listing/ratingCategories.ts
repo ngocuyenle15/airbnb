@@ -23,10 +23,10 @@ export interface RatingCategoryConfig {
 }
 
 export const ratingCategoryConfig: RatingCategoryConfig[] = [
-  { key: "cleanliness", label: "Cleanliness", icon: Sparkles },
-  { key: "accuracy", label: "Accuracy", icon: ShieldCheck },
-  { key: "checkIn", label: "Check-in", icon: Clock3 },
-  { key: "communication", label: "Communication", icon: MessagesSquare },
-  { key: "location", label: "Location", icon: MapPin },
-  { key: "value", label: "Value", icon: BadgeDollarSign },
+  { key: "cleanliness", label: "Mức độ sạch sẽ", icon: Sparkles },
+  { key: "accuracy", label: "Độ chính xác", icon: ShieldCheck },
+  { key: "checkIn", label: "Nhận phòng", icon: Clock3 },
+  { key: "communication", label: "Giao tiếp", icon: MessagesSquare },
+  { key: "location", label: "Vị trí", icon: MapPin },
+  { key: "value", label: "Giá trị", icon: BadgeDollarSign },
 ];

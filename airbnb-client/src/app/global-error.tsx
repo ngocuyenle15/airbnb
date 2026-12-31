@@ -23,11 +23,11 @@ export default function GlobalError({
               Airstay
             </p>
             <h1 className="mt-3 text-2xl font-semibold tracking-tight text-[#222222]">
-              Something went wrong
+              Đã xảy ra lỗi
             </h1>
             <p className="mt-2 text-sm leading-6 text-zinc-500">
-              An unexpected error interrupted the application. Try reloading the
-              page or return to the homepage.
+              Ứng dụng bị gián đoạn do lỗi ngoài ý muốn. Hãy tải lại trang hoặc
+              quay về trang chủ.
             </p>
             <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
               <button
@@ -35,13 +35,13 @@ export default function GlobalError({
                 onClick={reset}
                 className="inline-flex items-center justify-center rounded-full bg-[#ff385c] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#e61e4d]"
               >
-                Try again
+                Thử lại
               </button>
               <a
                 href="/"
                 className="inline-flex items-center justify-center rounded-full border border-[#dddddd] px-5 py-2.5 text-sm font-semibold text-[#222222] transition hover:border-[#222222]"
               >
-                Back to home
+                Về trang chủ
               </a>
             </div>
           </div>

@@ -21,11 +21,11 @@ export default function ErrorPage({
           Airstay
         </p>
         <h1 className="mt-3 text-2xl font-semibold tracking-tight text-[#222222]">
-          Something went wrong
+          Đã xảy ra lỗi
         </h1>
         <p className="mt-2 text-sm leading-6 text-zinc-500">
-          We ran into an unexpected problem while loading this page. Please try
-          again or return to the homepage.
+          Đã xảy ra sự cố ngoài ý muốn khi tải trang này. Vui lòng thử lại hoặc
+          quay về trang chủ.
         </p>
         <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
           <button
@@ -33,13 +33,13 @@ export default function ErrorPage({
             onClick={reset}
             className="inline-flex items-center justify-center rounded-full bg-[#ff385c] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#e61e4d]"
           >
-            Try again
+            Thử lại
           </button>
           <Link
             href="/"
             className="inline-flex items-center justify-center rounded-full border border-[#dddddd] px-5 py-2.5 text-sm font-semibold text-[#222222] transition hover:border-[#222222]"
           >
-            Back to home
+            Về trang chủ
           </Link>
         </div>
       </div>

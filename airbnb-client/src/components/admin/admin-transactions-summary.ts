@@ -26,11 +26,11 @@ export function buildServerSummaryCards(
   const currency = overview?.currency || result.items[0]?.currency || "VND";
   const money = searching
     ? {
-        label: "Matching amount",
+        label: "Số tiền khớp tìm kiếm",
         value: formatCurrency(result.totalAmount ?? 0, currency),
       }
     : {
-        label: tab === "PAYMENTS" ? "Captured" : "Refunded or in progress",
+        label: tab === "PAYMENTS" ? "Đã thu" : "Đã hoàn hoặc đang xử lý",
         value: overview
           ? formatCurrency(
               tab === "PAYMENTS"
@@ -43,25 +43,25 @@ export function buildServerSummaryCards(
 
   if (tab === "REFUNDS") {
     return [
-      { label: "All", value: result.totalElements },
+      { label: "Tất cả", value: result.totalElements },
       money,
       {
-        label: "Pending",
+        label: "Đang chờ",
         value: countStatuses(counts, ["PENDING", "PROCESSING"]),
       },
-      { label: "Failed", value: countStatuses(counts, ["FAILED"]) },
+      { label: "Thất bại", value: countStatuses(counts, ["FAILED"]) },
     ];
   }
 
   return [
-    { label: "All", value: result.totalElements },
+    { label: "Tất cả", value: result.totalElements },
     money,
     {
-      label: "Refunded",
+      label: "Đã hoàn tiền",
       value: countStatuses(counts, ["REFUNDED", "PARTIALLY_REFUNDED"]),
     },
     {
-      label: "Failed",
+      label: "Thất bại",
       value: countStatuses(counts, [
         "PAYMENT_FAILED",
         "FAILED",
@@ -80,9 +80,9 @@ export function buildPayoutSummaryCards(
     rows.filter((item) => statuses.includes(item.status.toUpperCase()));
 
   return [
-    { label: "All", value: rows.length },
+    { label: "Tất cả", value: rows.length },
     {
-      label: "Completed",
+      label: "Hoàn tất",
       value: formatCurrency(
         withStatus(["COMPLETED", "SETTLED_EXTERNALLY"]).reduce(
           (sum, item) => sum + (item.amount ?? 0),
@@ -92,7 +92,7 @@ export function buildPayoutSummaryCards(
       ),
     },
     {
-      label: "Pending / Ready",
+      label: "Đang chờ / Sẵn sàng",
       value: withStatus([
         "PENDING_CHECKIN",
         "SCHEDULED",
@@ -103,7 +103,7 @@ export function buildPayoutSummaryCards(
       ]).length,
     },
     {
-      label: "Failed / Adjust",
+      label: "Thất bại / Cần điều chỉnh",
       value: withStatus(["FAILED", "ADJUSTMENT_REQUIRED", "REVERSED"]).length,
     },
   ];

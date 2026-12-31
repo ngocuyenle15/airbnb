@@ -60,10 +60,10 @@ export function getRefundAmount(
 }
 
 const REFUND_AMOUNT_LABELS: Partial<Record<PaymentStatus, string>> = {
-  refund_pending: "Refund pending",
-  refunded: "Total refunded",
-  partially_refunded: "Partially refunded",
-  refund_failed: "Refund not completed",
+  refund_pending: "Đang chờ hoàn tiền",
+  refunded: "Tổng đã hoàn",
+  partially_refunded: "Đã hoàn tiền một phần",
+  refund_failed: "Hoàn tiền chưa hoàn tất",
 };
 
 /**
@@ -80,11 +80,11 @@ export function getPaymentHeadline(
     return { amount: refundAmount, label: refundLabel };
   }
   const amount = knownAmount(payment?.totalAmount) ?? 0;
-  if (status === "pending") return { amount, label: "Total due" };
+  if (status === "pending") return { amount, label: "Tổng cần thanh toán" };
   if (status === "failed" || status === "cancelled") {
-    return { amount, label: "Total" };
+    return { amount, label: "Tổng cộng" };
   }
-  return { amount, label: "Total paid" };
+  return { amount, label: "Tổng đã thanh toán" };
 }
 
 /** Payment summary right after the guest confirmed a cancellation quote, before any refetch. */

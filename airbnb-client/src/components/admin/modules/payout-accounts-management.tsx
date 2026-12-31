@@ -29,15 +29,13 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { enumLabel } from "@/lib/labels";
 
-const STATUS_TABS: Array<{
-  value: HostPayoutAccountStatus;
-  label: string;
-}> = [
-  { value: "PENDING_VERIFICATION", label: "Pending review" },
-  { value: "VERIFIED", label: "Verified" },
-  { value: "REJECTED", label: "Rejected" },
-  { value: "INACTIVE", label: "Inactive" },
+const STATUS_TABS: HostPayoutAccountStatus[] = [
+  "PENDING_VERIFICATION",
+  "VERIFIED",
+  "REJECTED",
+  "INACTIVE",
 ];
 
 function statusTone(status: HostPayoutAccountStatus) {
@@ -68,7 +66,10 @@ export function PayoutAccountsManagementModule() {
     } catch (err) {
       setItems([]);
       setError(
-        getAdminErrorMessage(err, "Unable to load host payout accounts."),
+        getAdminErrorMessage(
+          err,
+          "Không thể tải tài khoản nhận tiền của chủ nhà.",
+        ),
       );
     } finally {
       setLoading(false);
@@ -90,12 +91,12 @@ export function PayoutAccountsManagementModule() {
       if (action === "verify") {
         await verifyAdminHostPayoutAccount(token, account.id);
         setFeedback(
-          `Verified payout account for ${account.accountHolderName} (${account.bankCode}) and granted HOST role if needed.`,
+          `Đã xác minh tài khoản nhận tiền của ${account.accountHolderName} (${account.bankCode}) và cấp vai trò HOST nếu cần.`,
         );
       } else {
         await rejectAdminHostPayoutAccount(token, account.id);
         setFeedback(
-          `Rejected payout account for ${account.accountHolderName} (${account.bankCode}).`,
+          `Đã từ chối tài khoản nhận tiền của ${account.accountHolderName} (${account.bankCode}).`,
         );
       }
       await loadAccounts();
@@ -104,8 +105,8 @@ export function PayoutAccountsManagementModule() {
         getAdminErrorMessage(
           err,
           action === "verify"
-            ? "Unable to verify payout account."
-            : "Unable to reject payout account.",
+            ? "Không thể xác minh tài khoản nhận tiền."
+            : "Không thể từ chối tài khoản nhận tiền.",
         ),
       );
     } finally {
@@ -116,37 +117,37 @@ export function PayoutAccountsManagementModule() {
   return (
     <>
       <AdminPageHeader
-        eyebrow="Host onboarding"
-        title="Host payout accounts"
-        description="Verify bank accounts submitted via Become a Host. Approving a host's first account grants the HOST role in Keycloak."
+        eyebrow="Đăng ký chủ nhà"
+        title="Tài khoản nhận tiền của chủ nhà"
+        description="Xác minh tài khoản ngân hàng được gửi khi đăng ký chủ nhà. Duyệt tài khoản đầu tiên sẽ cấp vai trò HOST trong Keycloak."
       />
       <div className="mx-auto max-w-[1280px] space-y-6 p-5 sm:p-8">
         <div className="flex flex-wrap gap-2">
           {STATUS_TABS.map((tab) => {
-            const active = statusFilter === tab.value;
+            const active = statusFilter === tab;
             return (
               <Button
-                key={tab.value}
+                key={tab}
                 type="button"
                 variant={active ? "default" : "outline"}
                 size="sm"
                 className="rounded-full"
                 onClick={() => {
-                  setStatusFilter(tab.value);
+                  setStatusFilter(tab);
                   setFeedback(null);
                   setActionError(null);
                 }}
               >
-                {tab.value === "PENDING_VERIFICATION" ? (
+                {tab === "PENDING_VERIFICATION" ? (
                   <Clock3 className="mr-1.5 size-3.5" />
-                ) : tab.value === "VERIFIED" ? (
+                ) : tab === "VERIFIED" ? (
                   <CheckCircle2 className="mr-1.5 size-3.5" />
-                ) : tab.value === "REJECTED" ? (
+                ) : tab === "REJECTED" ? (
                   <XCircle className="mr-1.5 size-3.5" />
                 ) : (
                   <Landmark className="mr-1.5 size-3.5" />
                 )}
-                {tab.label}
+                {enumLabel(tab)}
               </Button>
             );
           })}
@@ -168,28 +169,28 @@ export function PayoutAccountsManagementModule() {
 
         <AdminCard className="p-0">
           <AdminSectionHeader
-            title={`${STATUS_TABS.find((t) => t.value === statusFilter)?.label ?? ""} (${items.length})`}
-            description="Account numbers are masked in the review queue."
+            title={`${enumLabel(statusFilter)} (${items.length})`}
+            description="Số tài khoản được che trong hàng đợi xét duyệt."
           />
           <div className="p-5">
             {loading ? <AdminLoadingRows /> : null}
             {!loading && error ? <AdminErrorState description={error} /> : null}
             {!loading && !error && items.length === 0 ? (
               <AdminEmptyState
-                title="No payout accounts"
-                description={`No host payout accounts found with status ${statusFilter.replaceAll("_", " ")}.`}
+                title="Không có tài khoản nhận tiền"
+                description={`Không tìm thấy tài khoản nhận tiền nào có trạng thái "${enumLabel(statusFilter)}".`}
               />
             ) : null}
             {!loading && !error && items.length > 0 ? (
               <Table className="min-w-[820px]">
                 <TableHeader>
                   <TableRow className="hover:bg-transparent">
-                    <TableHead>Account holder</TableHead>
-                    <TableHead>Bank</TableHead>
-                    <TableHead>Account number</TableHead>
-                    <TableHead>Host ID</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead className="text-right">Action</TableHead>
+                    <TableHead>Chủ tài khoản</TableHead>
+                    <TableHead>Ngân hàng</TableHead>
+                    <TableHead>Số tài khoản</TableHead>
+                    <TableHead>Mã chủ nhà</TableHead>
+                    <TableHead>Trạng thái</TableHead>
+                    <TableHead className="text-right">Thao tác</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -204,7 +205,7 @@ export function PayoutAccountsManagementModule() {
                           </p>
                           {account.isDefault ? (
                             <span className="text-xs font-medium text-emerald-700">
-                              Default account
+                              Tài khoản mặc định
                             </span>
                           ) : null}
                         </TableCell>
@@ -224,7 +225,7 @@ export function PayoutAccountsManagementModule() {
                         </TableCell>
                         <TableCell>
                           <TextStatusPill tone={statusTone(account.status)}>
-                            {account.status.replaceAll("_", " ")}
+                            {enumLabel(account.status)}
                           </TextStatusPill>
                         </TableCell>
                         <TableCell className="text-right">
@@ -239,7 +240,7 @@ export function PayoutAccountsManagementModule() {
                                   void handleAction(account, "verify")
                                 }
                               >
-                                {busy ? "Processing..." : "Verify & approve"}
+                                {busy ? "Đang xử lý..." : "Xác minh & duyệt"}
                               </Button>
                               <Button
                                 type="button"
@@ -251,7 +252,7 @@ export function PayoutAccountsManagementModule() {
                                   void handleAction(account, "reject")
                                 }
                               >
-                                Reject
+                                Từ chối
                               </Button>
                             </div>
                           ) : (

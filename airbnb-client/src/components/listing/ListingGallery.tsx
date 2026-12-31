@@ -38,7 +38,7 @@ function SafeImage({
   return (
     <img
       src={displaySrc}
-      alt={alt ?? "photo"}
+      alt={alt ?? "Ảnh"}
       loading={priority ? "eager" : "lazy"}
       className={`${className ?? ""} h-full w-full object-cover`}
       onError={() => {
@@ -53,7 +53,7 @@ function SafeImage({
 
 export function ListingGallery({
   photos = [],
-  title = "House photos",
+  title = "Ảnh ngôi nhà",
 }: {
   photos?: ListingPhoto[];
   title?: string;
@@ -75,7 +75,7 @@ export function ListingGallery({
       <div className="grid aspect-[16/10] place-items-center rounded-[20px] border border-dashed border-[#dddddd] bg-[#f7f7f7] text-zinc-500">
         <div className="text-center">
           <Images className="mx-auto h-6 w-6 text-zinc-400" />
-          <p className="mt-2 text-sm font-medium">No photos available yet</p>
+          <p className="mt-2 text-sm font-medium">Chưa có ảnh nào</p>
         </div>
       </div>
     );
@@ -87,7 +87,7 @@ export function ListingGallery({
         <button
           type="button"
           className="group relative w-full overflow-hidden rounded-[20px] border border-[#dddddd] bg-white"
-          aria-label="Show all photos"
+          aria-label="Hiển thị tất cả ảnh"
         >
           {isSinglePhoto ? (
             <div className="relative aspect-[16/10] w-full overflow-hidden sm:aspect-[21/10]">
@@ -105,18 +105,16 @@ export function ListingGallery({
               <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-4 bg-[linear-gradient(180deg,transparent,rgba(15,23,42,0.78))] p-5 text-white sm:p-6">
                 <div>
                   <p className="text-xs uppercase tracking-[0.2em] text-white/70">
-                    Photos
+                    Ảnh
                   </p>
                   <h3 className="mt-1 text-lg font-semibold sm:text-2xl">
-                    Open all photos
+                    Mở tất cả ảnh
                   </h3>
                 </div>
 
                 <span className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1.5 text-sm font-medium backdrop-blur">
                   <Camera className="h-4 w-4" />
-                  {normalizedPhotos.length === 1
-                    ? "1 photo"
-                    : `${normalizedPhotos.length} photos`}
+                  {normalizedPhotos.length} ảnh
                 </span>
               </div>
             </div>
@@ -139,7 +137,7 @@ export function ListingGallery({
                 >
                   <SafeImage
                     src={photo.photoUrl!}
-                    alt={`${title} photo ${index + 2}`}
+                    alt={`${title} - ảnh ${index + 2}`}
                     sizes="(max-width: 1024px) 25vw, 14vw"
                     className="object-cover transition duration-300 group-hover:scale-[1.02]"
                     unoptimized
@@ -150,16 +148,16 @@ export function ListingGallery({
               <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-4 bg-[linear-gradient(180deg,transparent,rgba(15,23,42,0.68))] p-5 text-white">
                 <div>
                   <p className="text-xs uppercase tracking-[0.2em] text-white/80">
-                    Photos
+                    Ảnh
                   </p>
                   <h3 className="mt-1 text-lg font-semibold">
-                    Browse {normalizedPhotos.length} photos
+                    Xem {normalizedPhotos.length} ảnh
                   </h3>
                 </div>
 
                 <span className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1.5 text-sm font-medium backdrop-blur">
                   <Camera className="h-4 w-4" />
-                  Open gallery
+                  Mở thư viện ảnh
                 </span>
               </div>
             </div>
@@ -172,7 +170,7 @@ export function ListingGallery({
           <div>
             <DialogTitle className="text-lg font-semibold">{title}</DialogTitle>
             <p className="text-sm text-white/60">
-              {normalizedPhotos.length} media items
+              {normalizedPhotos.length} mục
             </p>
           </div>
         </div>
@@ -186,7 +184,7 @@ export function ListingGallery({
               >
                 <SafeImage
                   src={photo.photoUrl!}
-                  alt={photo.caption ?? `${title} media ${index + 1}`}
+                  alt={photo.caption ?? `${title} - ảnh ${index + 1}`}
                   className="object-cover transition duration-300 group-hover:scale-105"
                 />
                 <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,transparent,rgba(15,23,42,0.2))]" />

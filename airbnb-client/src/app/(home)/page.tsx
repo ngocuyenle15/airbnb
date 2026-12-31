@@ -17,6 +17,8 @@ import { useSelector } from "react-redux";
 import { selectIsAuthenticated } from "@/features/auth/authSelectors";
 import { LoadingScreen } from "@/components/loading-screen";
 import type { RootState } from "@/store";
+import { placeLabel } from "@/lib/labels";
+import { backendMessage } from "@/lib/backend-messages";
 
 function SectionViewAllCard({ href }: { href: string }) {
   return (
@@ -27,12 +29,22 @@ function SectionViewAllCard({ href }: { href: string }) {
             <ChevronRight size={18} className="translate-x-px" />
           </div>
           <span className="text-sm font-semibold text-neutral-900">
-            View All
+            Xem tất cả
           </span>
         </div>
       </div>
     </Link>
   );
+}
+
+/** The backend sends English section titles. */
+function sectionTitle(section: HomeSectionResponse) {
+  if (section.sectionKey === "recommendations-for-you") return "Đề xuất cho bạn";
+  if (section.sectionKey === "recently-viewed") return "Đã xem gần đây";
+  const place = section.city || section.country;
+  return section.sectionKey.startsWith("browse-") && place
+    ? `Chỗ ở tại ${placeLabel(place)}`
+    : section.title;
 }
 
 export default function Home() {
@@ -85,13 +97,13 @@ export default function Home() {
           setErrorMessage("");
         } else {
           setErrorMessage(
-            response.data.message ?? "Unable to load listings.",
+            backendMessage(response.data.message) ?? "Không thể tải danh sách chỗ ở.",
           );
         }
       } catch {
         if (cancelled) return;
         setErrorMessage(
-          "Unable to connect to the server. Please try again later.",
+          "Không thể kết nối tới máy chủ. Vui lòng thử lại sau.",
         );
       } finally {
         if (!cancelled) {
@@ -147,16 +159,16 @@ export default function Home() {
     return (
       <div className="mx-auto flex max-w-md flex-col items-center justify-center px-4 py-20 text-center">
         <p className="text-lg font-semibold text-neutral-900">
-          No stays available right now
+          Hiện chưa có chỗ ở nào
         </p>
         <p className="mt-2 text-sm text-neutral-500">
-          Explore all listings or check back soon for newly published places.
+          Khám phá tất cả chỗ ở hoặc quay lại sau để xem những nơi mới đăng.
         </p>
         <Link
           href="/search"
           className="mt-5 inline-flex items-center justify-center rounded-full bg-neutral-900 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-neutral-800"
         >
-          Browse all stays
+          Xem tất cả chỗ ở
         </Link>
       </div>
     );
@@ -177,20 +189,20 @@ export default function Home() {
                   className="group/title inline-flex items-center gap-1"
                 >
                   <h2 className="text-xl font-bold tracking-tight text-neutral-900 group-hover/title:underline md:text-2xl">
-                    {section.title}
+                    {sectionTitle(section)}
                   </h2>
                   <ChevronRight size={24} className="mt-0.5" />
                 </Link>
               ) : (
                 <h2 className="text-xl font-bold tracking-tight text-neutral-900 md:text-2xl">
-                  {section.title}
+                  {sectionTitle(section)}
                 </h2>
               )}
 
               <div className="hidden items-center gap-3 md:flex">
                 <button
                   type="button"
-                  aria-label={`Scroll ${section.title} left`}
+                  aria-label={`Cuộn ${sectionTitle(section)} sang trái`}
                   onClick={() => scroll(section.sectionKey, "left")}
                   className="flex h-8 w-8 items-center justify-center rounded-full border border-neutral-300 bg-white shadow-sm transition hover:bg-neutral-50"
                 >
@@ -198,7 +210,7 @@ export default function Home() {
                 </button>
                 <button
                   type="button"
-                  aria-label={`Scroll ${section.title} right`}
+                  aria-label={`Cuộn ${sectionTitle(section)} sang phải`}
                   onClick={() => scroll(section.sectionKey, "right")}
                   className="flex h-8 w-8 items-center justify-center rounded-full border border-neutral-300 bg-white shadow-sm transition hover:bg-neutral-50"
                 >

@@ -54,7 +54,7 @@ export function RoomWishlistButton({ listingId }: RoomWishlistButtonProps) {
         aria-hidden="true"
         className={`h-4 w-4 ${wished ? "fill-rose-500 text-rose-500" : ""}`}
       />
-      {wished ? "Saved" : "Save"}
+      {wished ? "Đã lưu" : "Lưu"}
     </button>
   );
 }

@@ -413,7 +413,7 @@ export const listingAPI = {
       const firstRejection = settled.find((r) => r.status === "rejected");
       throw firstRejection?.status === "rejected"
         ? firstRejection.reason
-        : new Error("Failed to load listings batch");
+        : new Error("Không thể tải danh sách chỗ ở");
     }
     return {
       ...firstSuccess,

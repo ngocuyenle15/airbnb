@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import type { ElementType } from "react";
 import type { AmenityResponse } from "@/api/endpoints/listing";
+import { amenityLabel } from "@/lib/labels";
 
 interface AmenityPickerProps {
   amenities?: AmenityResponse[];
@@ -26,10 +27,10 @@ interface AmenityPickerProps {
 }
 
 const categoryLabels: Record<string, string> = {
-  BASIC: "What about guest favorites?",
-  ENTERTAINMENT: "Do you have any standout amenities?",
-  FACILITIES: "Do you have any standout amenities?",
-  SAFETY: "Do you have any safety amenities?",
+  BASIC: "Còn những tiện nghi được khách yêu thích thì sao?",
+  ENTERTAINMENT: "Bạn có tiện nghi nào nổi bật không?",
+  FACILITIES: "Bạn có tiện nghi nào nổi bật không?",
+  SAFETY: "Bạn có tiện nghi an toàn nào không?",
 };
 
 const categoryOrder = ["BASIC", "FACILITIES", "ENTERTAINMENT", "SAFETY"];
@@ -198,7 +199,7 @@ export default function AmenityPicker({
       {entries.map(([category, items]) => (
         <section key={category}>
           <h4 className="text-base font-semibold text-neutral-950">
-            {categoryLabels[category] ?? "Other amenities"}
+            {categoryLabels[category] ?? "Tiện nghi khác"}
           </h4>
           <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
             {items.map((amenity) => {
@@ -226,7 +227,7 @@ export default function AmenityPicker({
                 >
                   <Icon className="size-6 text-neutral-950" strokeWidth={1.8} />
                   <span className="text-sm font-semibold leading-tight text-neutral-950">
-                    {amenity.name}
+                    {amenityLabel(amenity.name)}
                   </span>
                 </button>
               );

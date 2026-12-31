@@ -52,12 +52,14 @@ export function HostRouteGuard({
 
     return (
       <div className="mx-auto max-w-xl px-6 py-20 text-center">
-        <h1 className="text-2xl font-semibold">Host sign-in required</h1>
+        <h1 className="text-2xl font-semibold">
+          Cần đăng nhập tài khoản chủ nhà
+        </h1>
         <Link
           className="mt-6 inline-flex rounded-full bg-neutral-950 px-6 py-3 text-white"
           href={loginHref}
         >
-          Sign in
+          Đăng nhập
         </Link>
       </div>
     );
@@ -72,15 +74,15 @@ export function HostRouteGuard({
   if (!hasRealmRole(token, "HOST")) {
     return (
       <div className="mx-auto max-w-xl px-6 py-20 text-center">
-        <h1 className="text-2xl font-semibold">Host role required</h1>
+        <h1 className="text-2xl font-semibold">Cần quyền chủ nhà</h1>
         <p className="mt-3 text-neutral-600">
-          Complete host onboarding before managing listings or reservations.
+          Hoàn tất đăng ký chủ nhà trước khi quản lý chỗ ở hoặc đặt phòng.
         </p>
         <Link
           className="mt-6 inline-flex rounded-full bg-neutral-950 px-6 py-3 text-white"
           href="/host/become"
         >
-          Become a host
+          Trở thành chủ nhà
         </Link>
       </div>
     );

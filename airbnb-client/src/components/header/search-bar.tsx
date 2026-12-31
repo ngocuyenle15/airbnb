@@ -11,6 +11,7 @@ import {
   buildSearchBarQuery,
   type NearbyCoordinates,
 } from "@/lib/search-destination";
+import { placeLabel } from "@/lib/labels";
 import { cn } from "@/lib/utils";
 
 interface SearchBarProps {
@@ -213,7 +214,7 @@ const moreDestinations: Destination[] = [
   },
 ];
 
-const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const weekdays = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
 
 function toDateKey(date: Date) {
   const year = date.getFullYear();
@@ -254,7 +255,7 @@ function getMonthCells(monthDate: Date) {
 }
 
 function formatMonthTitle(date: Date) {
-  return date.toLocaleDateString("en-US", {
+  return date.toLocaleDateString("vi-VN", {
     month: "long",
     year: "numeric",
   });
@@ -263,11 +264,11 @@ function formatMonthTitle(date: Date) {
 function formatDateRange(checkIn: string, checkOut: string) {
   const start = parseDateKey(checkIn);
   const end = parseDateKey(checkOut);
-  const startText = start.toLocaleDateString("en-US", {
+  const startText = start.toLocaleDateString("vi-VN", {
     month: "short",
     day: "numeric",
   });
-  const endText = end.toLocaleDateString("en-US", {
+  const endText = end.toLocaleDateString("vi-VN", {
     month: "short",
     day: "numeric",
   });
@@ -284,18 +285,18 @@ function formatGuestLabel(guests: GuestCounts) {
   const stayGuests = countStayGuests(guests);
 
   if (stayGuests > 0) {
-    parts.push(`${stayGuests} guest${stayGuests > 1 ? "s" : ""}`);
+    parts.push(`${stayGuests} khách`);
   }
 
   if (guests.infants > 0) {
-    parts.push(`${guests.infants} infant${guests.infants > 1 ? "s" : ""}`);
+    parts.push(`${guests.infants} em bé`);
   }
 
   if (guests.pets > 0) {
-    parts.push(`${guests.pets} pet${guests.pets > 1 ? "s" : ""}`);
+    parts.push(`${guests.pets} thú cưng`);
   }
 
-  return parts.length > 0 ? parts.join(", ") : "Add guests";
+  return parts.length > 0 ? parts.join(", ") : "Thêm khách";
 }
 
 export default function SearchBar({ className, onSearch }: SearchBarProps) {
@@ -357,7 +358,7 @@ export default function SearchBar({ className, onSearch }: SearchBarProps) {
             ? Math.max(1, guestsParam - children)
             : 1;
 
-      setWhere(q || (lat && lng ? "Nearby" : ""));
+      setWhere(q || (lat && lng ? "Lân cận" : ""));
       setNearby(
         !q && lat && lng
           ? {
@@ -433,7 +434,7 @@ export default function SearchBar({ className, onSearch }: SearchBarProps) {
 
     if (!navigator.geolocation) {
       setLocationStatus("error");
-      setLocationError("Your browser does not support location access.");
+      setLocationError("Trình duyệt của bạn không hỗ trợ truy cập vị trí.");
       return;
     }
 
@@ -448,7 +449,7 @@ export default function SearchBar({ className, onSearch }: SearchBarProps) {
         };
         const nextKeyword = "Vị trí hiện tại, Việt Nam";
         const query = buildSearchBarQuery({
-          where: "Nearby",
+          where: "Lân cận",
           locationKeyword: nextKeyword,
           nearby: nextNearby,
           checkIn,
@@ -456,7 +457,7 @@ export default function SearchBar({ className, onSearch }: SearchBarProps) {
           guests,
         });
 
-        setWhere("Nearby");
+        setWhere("Lân cận");
         setNearby(nextNearby);
         setLocationKeyword(nextKeyword);
         setLocationStatus("idle");
@@ -466,7 +467,7 @@ export default function SearchBar({ className, onSearch }: SearchBarProps) {
       },
       () => {
         setLocationStatus("error");
-        setLocationError("Allow location access to search nearby places.");
+        setLocationError("Hãy cho phép truy cập vị trí để tìm chỗ ở gần bạn.");
       },
       {
         enableHighAccuracy: true,
@@ -512,11 +513,11 @@ export default function SearchBar({ className, onSearch }: SearchBarProps) {
               activeTab === "where" ? "text-black" : "text-gray-500",
             )}
           >
-            <p className="text-[10px] font-bold text-black uppercase">Where</p>
+            <p className="text-[10px] font-bold text-black uppercase">Địa điểm</p>
             <input
-              aria-label="Destination"
-              placeholder="Search destinations"
-              value={where}
+              aria-label="Điểm đến"
+              placeholder="Tìm kiếm điểm đến"
+              value={activeTab === "where" ? where : placeLabel(where)}
               onFocus={() => setActiveTab("where")}
               onChange={(event) => {
                 setWhere(event.target.value);
@@ -534,7 +535,7 @@ export default function SearchBar({ className, onSearch }: SearchBarProps) {
           <button
             type="button"
             onClick={() => setActiveTab("when")}
-            aria-label="Choose dates"
+            aria-label="Chọn ngày"
             className={cn(
               "relative flex-1 px-8 flex flex-col justify-center cursor-pointer z-20 h-full rounded-full transition-colors duration-200",
               !activeTab && "hover:bg-gray-100",
@@ -543,11 +544,11 @@ export default function SearchBar({ className, onSearch }: SearchBarProps) {
                 "before:absolute before:left-0 before:h-8 before:w-[1px] before:bg-gray-200",
             )}
           >
-            <p className="text-[10px] font-bold text-black uppercase">When</p>
+            <p className="text-[10px] font-bold text-black uppercase">Thời gian</p>
             <p className="text-sm truncate">
               {checkIn && checkOut
                 ? formatDateRange(checkIn, checkOut)
-                : "Add dates"}
+                : "Thêm ngày"}
             </p>
           </button>
 
@@ -563,12 +564,12 @@ export default function SearchBar({ className, onSearch }: SearchBarProps) {
           >
             <button
               type="button"
-              aria-label="Choose guests"
+              aria-label="Chọn khách"
               onClick={() => setActiveTab("who")}
               className="flex h-full min-w-0 flex-1 cursor-pointer flex-col justify-center pl-5 text-left"
             >
               <span className="text-[10px] font-bold text-black uppercase">
-                Who
+                Khách
               </span>
               <span className="truncate text-sm">
                 {formatGuestLabel(guests)}
@@ -588,7 +589,7 @@ export default function SearchBar({ className, onSearch }: SearchBarProps) {
             >
               <Search className="h-5 w-5 text-white" strokeWidth={3} />
               {activeTab && (
-                <span className="text-white font-bold">Search</span>
+                <span className="text-white font-bold">Tìm kiếm</span>
               )}
             </Button>
           </div>
@@ -598,7 +599,7 @@ export default function SearchBar({ className, onSearch }: SearchBarProps) {
         <div className="absolute top-[80px] left-0 right-0 z-30">
           {activeTab === "where" && (
             <div className="absolute left-0 max-h-[min(78vh,720px)] w-[460px] max-w-[calc(100vw-2rem)] overflow-y-auto bg-white rounded-3xl shadow-2xl border p-8 animate-in fade-in slide-in-from-top-2 duration-300">
-              <p className="font-bold mb-4">Search by region</p>
+              <p className="font-bold mb-4">Tìm kiếm theo khu vực</p>
               <button
                 type="button"
                 onClick={handleNearbySearch}
@@ -610,15 +611,15 @@ export default function SearchBar({ className, onSearch }: SearchBarProps) {
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-semibold text-gray-950">
-                    Nearby
+                    Lân cận
                   </span>
                   <span className="block text-xs text-gray-500">
-                    Use your current location
+                    Sử dụng vị trí hiện tại của bạn
                   </span>
                 </span>
                 {locationStatus === "loading" ? (
                   <span className="text-xs font-semibold text-gray-500">
-                    Locating...
+                    Đang định vị...
                   </span>
                 ) : (
                   <MapPin className="size-4 text-gray-500" />
@@ -655,8 +656,8 @@ export default function SearchBar({ className, onSearch }: SearchBarProps) {
                 className="mt-6 w-full rounded-xl border border-gray-200 px-4 py-3 text-sm font-semibold text-gray-900 transition hover:border-gray-900 hover:bg-gray-50"
               >
                 {showMoreDestinations
-                  ? "Show fewer destinations"
-                  : "Show more destinations in Vietnam"}
+                  ? "Ẩn bớt điểm đến"
+                  : "Xem thêm điểm đến tại Việt Nam"}
               </button>
               {showMoreDestinations ? (
                 <div className="mt-4 grid grid-cols-2 gap-2">
@@ -685,16 +686,16 @@ export default function SearchBar({ className, onSearch }: SearchBarProps) {
                     setCalendarMonth((value) => addMonths(value, -1))
                   }
                   className="flex size-9 items-center justify-center rounded-full hover:bg-gray-100"
-                  aria-label="Previous month"
+                  aria-label="Tháng trước"
                 >
                   ‹
                 </button>
                 <div className="text-center">
                   <p className="text-sm font-semibold text-gray-950">
-                    Select your stay dates
+                    Chọn ngày lưu trú
                   </p>
                   <p className="text-xs text-gray-500">
-                    Results will only show available places
+                    Kết quả chỉ hiển thị những chỗ còn trống
                   </p>
                 </div>
                 <button
@@ -703,7 +704,7 @@ export default function SearchBar({ className, onSearch }: SearchBarProps) {
                     setCalendarMonth((value) => addMonths(value, 1))
                   }
                   className="flex size-9 items-center justify-center rounded-full hover:bg-gray-100"
-                  aria-label="Next month"
+                  aria-label="Tháng sau"
                 >
                   ›
                 </button>
@@ -763,13 +764,13 @@ export default function SearchBar({ className, onSearch }: SearchBarProps) {
                   }}
                   className="text-sm font-semibold underline"
                 >
-                  Clear dates
+                  Xóa ngày
                 </button>
                 <div className="flex items-center gap-3">
                   <span className="text-sm font-medium text-gray-600">
                     {checkIn && checkOut
                       ? formatDateRange(checkIn, checkOut)
-                      : "Choose check-in and check-out"}
+                      : "Chọn ngày nhận phòng và trả phòng"}
                   </span>
                   <Button
                     type="button"
@@ -777,7 +778,7 @@ export default function SearchBar({ className, onSearch }: SearchBarProps) {
                     onClick={() => setActiveTab("who")}
                     className="rounded-full bg-gray-950 px-5 text-white hover:bg-black disabled:opacity-40"
                   >
-                    Apply
+                    Áp dụng
                   </Button>
                 </div>
               </div>

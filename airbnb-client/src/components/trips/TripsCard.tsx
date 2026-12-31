@@ -24,6 +24,7 @@ import { PaymentCountdownTimer } from "./PaymentCountdownTimer";
 import { usePaymentCountdown } from "./usePaymentCountdown";
 import type { BookingStatus, BookingTripsResponse } from "@/types/booking.type";
 import { useResumePayment } from "@/hooks/useResumePayment";
+import { placeText } from "@/lib/labels";
 
 interface TripsCardProps {
   trip: BookingTripsResponse;
@@ -123,7 +124,7 @@ export function TripsCard({ trip }: TripsCardProps) {
           {showUpcomingBadge && (
             <div className="absolute bottom-3 left-3">
               <span className="bg-white/95 backdrop-blur-sm text-slate-800 text-xs font-semibold px-3 py-1.5 rounded-full shadow-sm">
-                {daysUntil === 1 ? "Tomorrow!" : `In ${daysUntil} days`}
+                {daysUntil === 1 ? "Ngày mai!" : `Còn ${daysUntil} ngày`}
               </span>
             </div>
           )}
@@ -142,7 +143,7 @@ export function TripsCard({ trip }: TripsCardProps) {
           <MapPin className="w-3.5 h-3.5 text-rose-400 flex-shrink-0" />
 
           <span className="line-clamp-1">
-            {trip.city}, {trip.country}
+            {placeText(trip.city, trip.country)}
           </span>
         </div>
 
@@ -155,7 +156,7 @@ export function TripsCard({ trip }: TripsCardProps) {
             <span className="text-slate-300">·</span>
 
             <span className="text-slate-400">
-              {nights} {nights === 1 ? "night" : "nights"}
+              {nights} đêm
             </span>
           </div>
 
@@ -163,9 +164,9 @@ export function TripsCard({ trip }: TripsCardProps) {
             <Users className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
 
             <span>
-              {totalGuests} {totalGuests === 1 ? "guest" : "guests"}
+              {totalGuests} khách
               {numPets > 0
-                ? `, ${numPets} ${numPets === 1 ? "pet" : "pets"}`
+                ? `, ${numPets} thú cưng`
                 : ""}
             </span>
           </div>
@@ -177,14 +178,14 @@ export function TripsCard({ trip }: TripsCardProps) {
               {formatCurrency(trip.totalAmount, trip.currency)}
             </span>
 
-            <span className="text-slate-400 text-sm ml-1">total</span>
+            <span className="text-slate-400 text-sm ml-1">tổng cộng</span>
           </div>
 
           <Link
             href={`/trips/${trip.bookingId}`}
             className="inline-flex items-center gap-1 text-rose-500 text-sm font-medium opacity-0 group-hover:opacity-100 transition-opacity"
           >
-            View details
+            Xem chi tiết
             <ArrowRight className="w-3.5 h-3.5" />
           </Link>
         </div>
@@ -198,7 +199,7 @@ export function TripsCard({ trip }: TripsCardProps) {
               aria-busy={payNowPending}
               className="mt-4 w-full inline-flex items-center justify-center gap-2 rounded-xl border border-amber-200 bg-white text-amber-700 text-sm font-medium py-2.5 hover:bg-amber-50 transition-colors disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {payNowPending ? "Redirecting to VNPAY..." : "Pay now"}
+              {payNowPending ? "Đang chuyển đến VNPAY..." : "Thanh toán ngay"}
             </button>
             {payNowError && (
               <p role="alert" className="mt-2 text-sm text-red-600">

@@ -81,26 +81,26 @@ export function LoginForm({
     <div className="mx-auto w-full">
       <div className="mb-8 text-center">
         <h2 className="text-3xl font-semibold tracking-normal text-[#222222]">
-          Welcome to AIRSTAY
+          Chào mừng bạn đến với AIRSTAY
         </h2>
         <p className="mt-2 text-sm leading-6 text-[#6a6a6a]">
-          Log in to continue planning your next stay.
+          Đăng nhập để tiếp tục lên kế hoạch cho kỳ nghỉ tiếp theo.
         </p>
       </div>
 
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
         <div>
           <label htmlFor="login-username" className="sr-only">
-            Username
+            Tên đăng nhập
           </label>
           <input
             id="login-username"
             type="text"
             autoComplete="username"
             aria-invalid={errors.username ? true : undefined}
-            placeholder="Username"
+            placeholder="Tên đăng nhập"
             {...register("username", {
-              required: "Username is required",
+              required: "Vui lòng nhập tên đăng nhập",
             })}
             className="h-14 w-full rounded-xl border border-[#b0b0b0] px-4 text-[15px] text-[#222222] transition placeholder:text-[#717171] focus:border-[#222222] focus:outline-none focus:ring-1 focus:ring-[#222222]"
           />
@@ -114,19 +114,19 @@ export function LoginForm({
         <div>
           <div className="relative">
             <label htmlFor="login-password" className="sr-only">
-              Password
+              Mật khẩu
             </label>
             <input
               id="login-password"
               type={showPassword ? "text" : "password"}
               autoComplete="current-password"
               aria-invalid={errors.password ? true : undefined}
-              placeholder="Password"
+              placeholder="Mật khẩu"
               {...register("password", {
-                required: "Password is required",
+                required: "Vui lòng nhập mật khẩu",
                 minLength: {
                   value: 6,
-                  message: "Minimum 6 characters",
+                  message: "Tối thiểu 6 ký tự",
                 },
               })}
               className="h-14 w-full rounded-xl border border-[#b0b0b0] px-4 pr-12 text-[15px] text-[#222222] transition placeholder:text-[#717171] focus:border-[#222222] focus:outline-none focus:ring-1 focus:ring-[#222222]"
@@ -135,7 +135,7 @@ export function LoginForm({
               type="button"
               onClick={() => setShowPassword((current) => !current)}
               className="absolute right-3 top-4 cursor-pointer text-[#717171] transition-colors hover:text-[#222222]"
-              aria-label={showPassword ? "Hide password" : "Show password"}
+              aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
             >
               {showPassword ? <Eye size={20} /> : <EyeClosed size={20} />}
             </button>
@@ -153,12 +153,12 @@ export function LoginForm({
               onClick={() => setShowForgotNote((prev) => !prev)}
               className="text-sm font-semibold text-[#222222] underline underline-offset-2 hover:text-black"
             >
-              Forgot password?
+              Quên mật khẩu?
             </button>
             {showForgotNote ? (
               <p className="text-xs text-[#717171]">
-                Self-service password reset is not available yet. Please contact
-                support.
+                Tính năng tự đặt lại mật khẩu chưa khả dụng. Vui lòng liên hệ bộ
+                phận hỗ trợ.
               </p>
             ) : null}
           </div>
@@ -173,32 +173,32 @@ export function LoginForm({
           disabled={isBusy}
           className="h-14 w-full cursor-pointer rounded-xl bg-[#ff385c] font-semibold text-white transition hover:bg-[#e31c5f] disabled:cursor-not-allowed disabled:bg-[#dddddd] disabled:text-[#717171]"
         >
-          {isBusy ? "Logging in..." : "Login"}
+          {isBusy ? "Đang đăng nhập..." : "Đăng nhập"}
         </button>
       </form>
 
       <div className="my-7 flex items-center">
         <div className="flex-1 border-t border-[#dddddd]" />
-        <span className="px-4 text-sm text-[#717171]">or</span>
+        <span className="px-4 text-sm text-[#717171]">hoặc</span>
         <div className="flex-1 border-t border-[#dddddd]" />
       </div>
 
       <p className="text-center text-sm text-[#717171]">
-        Don't have an account?{" "}
+        Chưa có tài khoản?{" "}
         {mode === "modal" ? (
           <button
             type="button"
             className="cursor-pointer font-semibold text-[#222222] hover:underline"
             onClick={onSwitchToRegister}
           >
-            Sign up
+            Đăng ký
           </button>
         ) : (
           <Link
             href={registerHref}
             className="font-semibold text-[#222222] hover:underline"
           >
-            Sign up
+            Đăng ký
           </Link>
         )}
       </p>

@@ -37,7 +37,7 @@ function RegisterModal() {
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Sign up"
+      aria-label="Đăng ký"
       onClick={(event) => {
         if (event.target === event.currentTarget) {
           registerModal.onClose();
@@ -51,14 +51,14 @@ function RegisterModal() {
       className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 px-4"
     >
       <AuthCard
-        title="Sign up"
+        title="Đăng ký"
         className="relative z-[101] max-h-[calc(100dvh-2rem)] max-w-[500px]"
         headerAction={
           <button
             type="button"
             onClick={registerModal.onClose}
             className="cursor-pointer rounded-full p-2 transition hover:bg-gray-100"
-            aria-label="Close register modal"
+            aria-label="Đóng cửa sổ đăng ký"
           >
             <X size={16} />
           </button>

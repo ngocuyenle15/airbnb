@@ -71,10 +71,10 @@ describe("overview metrics", () => {
     expect(
       buildTransactionTypes(summary).map(({ name, count }) => [name, count]),
     ).toEqual([
-      ["Payments", 250],
-      ["Refunds completed", 500],
-      ["Refunds to process", 1],
-      ["Pending payouts", 4],
+      ["Thanh toán", 250],
+      ["Hoàn tiền đã xong", 500],
+      ["Hoàn tiền cần xử lý", 1],
+      ["Chi trả đang chờ", 4],
     ]);
   });
 
@@ -119,17 +119,17 @@ describe("transaction cards", () => {
 
   it("shows server totals, not the rows on the page", () => {
     expect(valuesOf(false)).toEqual({
-      All: 250,
-      Captured: formatCurrency(9_000_000, "VND"),
-      Refunded: 25,
-      Failed: 7,
+      "Tất cả": 250,
+      "Đã thu": formatCurrency(9_000_000, "VND"),
+      "Đã hoàn tiền": 25,
+      "Thất bại": 7,
     });
   });
 
   it("does not mix the all-time captured total into search results", () => {
     expect(valuesOf(true)).toMatchObject({
-      "Matching amount": formatCurrency(123, "VND"),
+      "Số tiền khớp tìm kiếm": formatCurrency(123, "VND"),
     });
-    expect(valuesOf(true)).not.toHaveProperty("Captured");
+    expect(valuesOf(true)).not.toHaveProperty("Đã thu");
   });
 });

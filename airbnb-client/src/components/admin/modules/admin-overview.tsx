@@ -68,6 +68,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { cn, formatCurrency } from "@/lib/utils";
+import { enumLabel, placeText } from "@/lib/labels";
 
 const emptyPayment: AdminPaymentOverview = {
   summary: {
@@ -86,16 +87,16 @@ const emptyPayment: AdminPaymentOverview = {
 };
 
 const revenueConfig = {
-  captured: { label: "Captured", color: "#050507" },
-  refunded: { label: "Refunded", color: "#a6a7ad" },
+  captured: { label: "Đã thu", color: "#050507" },
+  refunded: { label: "Đã hoàn tiền", color: "#a6a7ad" },
 } satisfies ChartConfig;
 
 const visitsConfig = {
-  value: { label: "Transactions", color: "#ff385c" },
+  value: { label: "Giao dịch", color: "#ff385c" },
 } satisfies ChartConfig;
 
 const reservationStatusConfig = {
-  count: { label: "Reservations", color: "#050507" },
+  count: { label: "Đặt phòng", color: "#050507" },
 } satisfies ChartConfig;
 
 const pieColors = ["#050507", "#5b5d68", "#a6a7ad", "#d7d8de"];
@@ -109,7 +110,7 @@ function formatDay(value: string) {
     : new Date(trimmed);
   if (Number.isNaN(date.getTime())) return value;
 
-  return date.toLocaleDateString("en-US", {
+  return date.toLocaleDateString("vi-VN", {
     month: "short",
     day: "numeric",
   });
@@ -138,12 +139,8 @@ function statusTone(status: string) {
 }
 
 function shortId(value?: string | null, length = 8) {
-  if (!value) return "Unknown";
+  if (!value) return "Không rõ";
   return value.replaceAll("-", "").slice(0, length).toUpperCase();
-}
-
-function displayStatus(status: string) {
-  return status.replaceAll("_", " ");
 }
 
 function displayReservationCode(item: AdminReservationSummary) {
@@ -151,7 +148,7 @@ function displayReservationCode(item: AdminReservationSummary) {
 }
 
 function displayGuest(item: AdminReservationSummary) {
-  return item.guestName?.trim() || "Guest name unavailable";
+  return item.guestName?.trim() || "Chưa có tên khách";
 }
 
 function displayListingWithFallback(
@@ -161,7 +158,7 @@ function displayListingWithFallback(
   return (
     item.listingTitle?.trim() ||
     listingMap.get(item.listingId)?.title?.trim() ||
-    "Listing title unavailable"
+    "Chưa có tên chỗ ở"
   );
 }
 
@@ -171,7 +168,7 @@ function getDateRange() {
   start.setDate(end.getDate() - 27);
 
   const format = (date: Date) =>
-    date.toLocaleDateString("en-US", {
+    date.toLocaleDateString("vi-VN", {
       day: "2-digit",
       month: "short",
       year: "numeric",
@@ -188,7 +185,7 @@ function buildReservationStatusRows(reservations: AdminReservationSummary[]) {
 
   return Array.from(counts.entries())
     .map(([status, count]) => ({
-      status: status.replaceAll("_", " "),
+      status: enumLabel(status),
       count,
     }))
     .sort((a, b) => b.count - a.count);
@@ -231,7 +228,7 @@ export function AdminOverviewModule() {
           ...current,
           payment: getAdminErrorMessage(
             err,
-            "Payment overview API is not available.",
+            "Không tải được dữ liệu tổng quan thanh toán.",
           ),
         }));
       });
@@ -250,7 +247,7 @@ export function AdminOverviewModule() {
           ...current,
           reservations: getAdminErrorMessage(
             err,
-            "Reservation admin API is not available.",
+            "Không tải được dữ liệu đặt phòng.",
           ),
         }));
       });
@@ -267,7 +264,7 @@ export function AdminOverviewModule() {
           ...current,
           listings: getAdminErrorMessage(
             err,
-            "Compact listing admin API is not available.",
+            "Không tải được dữ liệu chỗ ở.",
           ),
         }));
       });
@@ -317,37 +314,37 @@ export function AdminOverviewModule() {
 
   const stats = [
     {
-      label: "Captured revenue",
+      label: "Doanh thu đã thu",
       value: paymentReady
         ? formatCurrency(payment.summary.capturedAmount, currency)
         : "...",
       note: paymentReady
-        ? `${payment.summary.paymentCount} paid transactions`
-        : "Loading",
+        ? `${payment.summary.paymentCount} giao dịch đã thanh toán`
+        : "Đang tải",
       href: "/admin/transactions",
       icon: CreditCard,
       tone: "bg-emerald-50 text-emerald-700",
     },
     {
-      label: "Refund queue",
+      label: "Hàng đợi hoàn tiền",
       value: paymentReady
-        ? (payment.summary.refundQueueCount?.toLocaleString("en-US") ?? "N/A")
+        ? (payment.summary.refundQueueCount?.toLocaleString("vi-VN") ?? "N/A")
         : "...",
       note: paymentReady
-        ? `${(payment.summary.refundFailedCount ?? 0).toLocaleString("en-US")} failed, waiting for an admin`
-        : "Loading",
+        ? `${(payment.summary.refundFailedCount ?? 0).toLocaleString("vi-VN")} khoản thất bại, đang chờ quản trị viên`
+        : "Đang tải",
       href: "/admin/refunds",
       icon: BadgeDollarSign,
       tone: "bg-rose-50 text-[#ff385c]",
     },
     {
-      label: "Open reservations",
+      label: "Đặt phòng đang mở",
       value: reservationsReady
-        ? openReservations.toLocaleString("en-US")
+        ? openReservations.toLocaleString("vi-VN")
         : "...",
       note: reservationsReady
-        ? `of recent ${reservations.length} reservations (max 40)`
-        : "Loading",
+        ? `trong ${reservations.length} lượt đặt phòng gần nhất (tối đa 40)`
+        : "Đang tải",
       href: "/admin/reservations",
       icon: CalendarCheck,
       tone: "bg-blue-50 text-blue-700",
@@ -357,15 +354,15 @@ export function AdminOverviewModule() {
   return (
     <>
       <AdminPageHeader
-        eyebrow="Admin overview"
-        title="Operations Dashboard"
+        eyebrow="Tổng quan quản trị"
+        title="Bảng điều khiển vận hành"
         description={getDateRange()}
       />
 
       <main className="mx-auto max-w-[1440px] space-y-4 p-5 sm:p-8">
         {errorMessages.length ? (
           <AdminErrorState
-            title="Some admin data could not be loaded"
+            title="Không thể tải một số dữ liệu quản trị"
             description={errorMessages.join(" ")}
           />
         ) : null}
@@ -400,7 +397,7 @@ export function AdminOverviewModule() {
                   >
                     <Link href={item.href}>
                       <Icon className="size-4" />
-                      <span className="sr-only">Open {item.label}</span>
+                      <span className="sr-only">Mở {item.label}</span>
                     </Link>
                   </Button>
                 </CardContent>
@@ -414,17 +411,18 @@ export function AdminOverviewModule() {
             <CardHeader>
               <div>
                 <CardTitle className="text-base text-[#222222]">
-                  Total Revenue
+                  Tổng doanh thu
                 </CardTitle>
-                <CardDescription>Income in the last 7 days</CardDescription>
+                <CardDescription>Thu nhập trong 7 ngày qua</CardDescription>
               </div>
               <CardAction className="flex items-center gap-3">
                 <span className="text-sm text-[#6a6a6a]">
-                  All time: captured{" "}
-                  {payment.summary.paymentCount.toLocaleString("en-US")}
+                  Tổng số khoản đã thu:{" "}
+                  {payment.summary.paymentCount.toLocaleString("vi-VN")}
                 </span>
                 <span className="text-sm text-[#6a6a6a]">
-                  Refunds {payment.summary.refundCount.toLocaleString("en-US")}
+                  Số khoản hoàn tiền:{" "}
+                  {payment.summary.refundCount.toLocaleString("vi-VN")}
                 </span>
               </CardAction>
             </CardHeader>
@@ -432,7 +430,7 @@ export function AdminOverviewModule() {
               {paymentStatus === "loading" ? (
                 <AdminLoadingRows rows={4} />
               ) : paymentStatus === "error" ? (
-                <AdminErrorState description="Payment overview API is not available." />
+                <AdminErrorState description="Không tải được dữ liệu tổng quan thanh toán." />
               ) : revenueFlow.length ? (
                 <ChartContainer config={revenueConfig} className="h-[350px]">
                   <AreaChart data={revenueFlow}>
@@ -458,8 +456,8 @@ export function AdminOverviewModule() {
                 </ChartContainer>
               ) : (
                 <AdminEmptyState
-                  title="No revenue chart data"
-                  description="Daily payment aggregates will appear here when the payment overview endpoint returns them."
+                  title="Chưa có dữ liệu biểu đồ doanh thu"
+                  description="Tổng thanh toán theo ngày sẽ hiển thị tại đây khi có dữ liệu."
                 />
               )}
             </CardContent>
@@ -468,11 +466,11 @@ export function AdminOverviewModule() {
           <Card className="rounded-[14px] border-[#dddddd] bg-white shadow-none">
             <CardHeader>
               <CardTitle className="text-base text-[#222222]">
-                Reservation Health
+                Tình hình đặt phòng
               </CardTitle>
               <CardAction>
                 <Button asChild variant="outline" className="h-9 rounded-[8px]">
-                  <Link href="/admin/reservations">View</Link>
+                  <Link href="/admin/reservations">Xem</Link>
                 </Button>
               </CardAction>
             </CardHeader>
@@ -480,7 +478,7 @@ export function AdminOverviewModule() {
               {reservationsStatus === "loading" ? (
                 <AdminLoadingRows rows={3} />
               ) : reservationsStatus === "error" ? (
-                <AdminErrorState description="Reservation admin API is not available." />
+                <AdminErrorState description="Không tải được dữ liệu đặt phòng." />
               ) : (
                 <>
                   <div>
@@ -489,13 +487,13 @@ export function AdminOverviewModule() {
                     </p>
                     <p className="mt-2 inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-700">
                       <TrendingUp className="size-3" />
-                      completed stays
+                      lượt lưu trú hoàn tất
                     </p>
                   </div>
                   <div className="rounded-[14px] border border-[#ebebeb] bg-[#f7f7f7] p-5">
                     <div className="flex items-center justify-between">
                       <span className="text-sm text-[#6a6a6a]">
-                        Completion rate
+                        Tỷ lệ hoàn tất
                       </span>
                       <span className="text-sm font-semibold text-[#222222]">
                         {returningRate}%
@@ -505,13 +503,13 @@ export function AdminOverviewModule() {
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="rounded-[14px] border border-[#ebebeb] p-4">
-                      <p className="text-sm text-[#6a6a6a]">Open</p>
+                      <p className="text-sm text-[#6a6a6a]">Đang mở</p>
                       <p className="mt-1 text-xl font-semibold text-[#222222]">
                         {openReservations}
                       </p>
                     </div>
                     <div className="rounded-[14px] border border-[#ebebeb] p-4">
-                      <p className="text-sm text-[#6a6a6a]">Completed</p>
+                      <p className="text-sm text-[#6a6a6a]">Hoàn tất</p>
                       <p className="mt-1 text-xl font-semibold text-[#222222]">
                         {completedReservations}
                       </p>
@@ -527,17 +525,17 @@ export function AdminOverviewModule() {
           <Card className="rounded-[14px] border-[#dddddd] bg-white shadow-none">
             <CardHeader>
               <CardTitle className="text-base text-[#222222]">
-                Reservation Status
+                Trạng thái đặt phòng
               </CardTitle>
               <CardDescription>
-                Booking lifecycle distribution (recent 40 reservations)
+                Phân bố theo vòng đời đặt phòng (40 lượt gần nhất)
               </CardDescription>
             </CardHeader>
             <CardContent>
               {reservationsStatus === "loading" ? (
                 <AdminLoadingRows rows={4} />
               ) : reservationsStatus === "error" ? (
-                <AdminErrorState description="Reservation admin API is not available." />
+                <AdminErrorState description="Không tải được dữ liệu đặt phòng." />
               ) : reservationStatusRows.length ? (
                 <>
                   <ChartContainer
@@ -578,8 +576,8 @@ export function AdminOverviewModule() {
                 </>
               ) : (
                 <AdminEmptyState
-                  title="No reservation status data"
-                  description="Reservation lifecycle rows will appear here after booking-service returns admin reservations."
+                  title="Chưa có dữ liệu trạng thái đặt phòng"
+                  description="Các trạng thái đặt phòng sẽ hiển thị tại đây khi có dữ liệu."
                 />
               )}
             </CardContent>
@@ -588,17 +586,17 @@ export function AdminOverviewModule() {
           <Card className="rounded-[14px] border-[#dddddd] bg-white shadow-none">
             <CardHeader>
               <CardTitle className="text-base text-[#222222]">
-                Transaction Types
+                Loại giao dịch
               </CardTitle>
               <CardDescription>
-                All-time payments, refunds and pending payouts
+                Thanh toán, hoàn tiền và chi trả đang chờ từ trước đến nay
               </CardDescription>
             </CardHeader>
             <CardContent>
               {paymentStatus === "loading" ? (
                 <AdminLoadingRows rows={3} />
               ) : paymentStatus === "error" ? (
-                <AdminErrorState description="Payment overview API is not available." />
+                <AdminErrorState description="Không tải được dữ liệu tổng quan thanh toán." />
               ) : transactionTypes.length ? (
                 <>
                   <ChartContainer config={visitsConfig} className="h-[220px]">
@@ -641,8 +639,8 @@ export function AdminOverviewModule() {
                 </>
               ) : (
                 <AdminEmptyState
-                  title="No transaction type data"
-                  description="Payment, refund and payout activity will populate this chart."
+                  title="Chưa có dữ liệu loại giao dịch"
+                  description="Biểu đồ sẽ hiển thị khi có hoạt động thanh toán, hoàn tiền và chi trả."
                 />
               )}
             </CardContent>
@@ -653,24 +651,24 @@ export function AdminOverviewModule() {
           <Card className="rounded-[14px] border-[#dddddd] bg-white shadow-none">
             <CardHeader>
               <CardTitle className="text-base text-[#222222]">
-                Recent Transactions
+                Giao dịch gần đây
               </CardTitle>
             </CardHeader>
             <CardContent className="overflow-x-auto">
               {reservationsStatus === "loading" ? (
                 <AdminLoadingRows rows={5} />
               ) : reservationsStatus === "error" ? (
-                <AdminErrorState description="Reservation admin API is not available." />
+                <AdminErrorState description="Không tải được dữ liệu đặt phòng." />
               ) : (
                 <>
                   <Table className="min-w-[760px]">
                     <TableHeader>
                       <TableRow className="hover:bg-transparent">
-                        <TableHead>Reservation</TableHead>
-                        <TableHead>User</TableHead>
-                        <TableHead>Type</TableHead>
-                        <TableHead>Amount</TableHead>
-                        <TableHead>Status</TableHead>
+                        <TableHead>Đặt phòng</TableHead>
+                        <TableHead>Người dùng</TableHead>
+                        <TableHead>Loại</TableHead>
+                        <TableHead>Số tiền</TableHead>
+                        <TableHead>Trạng thái</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -683,7 +681,7 @@ export function AdminOverviewModule() {
                           <TableCell>
                             <div className="min-w-0">
                               <p className="font-medium text-[#222222]">
-                                Booking
+                                Đặt phòng
                               </p>
                               <p className="max-w-[280px] truncate text-xs text-[#6a6a6a]">
                                 {displayListingWithFallback(item, listingMap)}
@@ -695,7 +693,7 @@ export function AdminOverviewModule() {
                           </TableCell>
                           <TableCell>
                             <TextStatusPill tone={statusTone(item.status)}>
-                              {displayStatus(item.status)}
+                              {enumLabel(item.status)}
                             </TextStatusPill>
                           </TableCell>
                         </TableRow>
@@ -703,15 +701,15 @@ export function AdminOverviewModule() {
                       {!reservations.length ? (
                         <TableRow>
                           <TableCell colSpan={5} className="h-24 text-center">
-                            No reservations returned.
+                            Không có lượt đặt phòng nào.
                           </TableCell>
                         </TableRow>
                       ) : null}
                     </TableBody>
                   </Table>
                   <p className="mt-4 text-sm text-[#6a6a6a]">
-                    Showing 1 to {Math.min(reservations.length, 8)} of{" "}
-                    {reservations.length} entries
+                    Hiển thị 1 đến {Math.min(reservations.length, 8)} trên{" "}
+                    {reservations.length} mục
                   </p>
                 </>
               )}
@@ -721,18 +719,18 @@ export function AdminOverviewModule() {
           <Card className="rounded-[14px] border-[#dddddd] bg-white shadow-none">
             <CardHeader>
               <CardTitle className="text-base text-[#222222]">
-                Top Booked Listings
+                Chỗ ở được đặt nhiều nhất
               </CardTitle>
               <CardDescription>
-                Paid bookings among the recent 40 reservations (up to 20
-                listings metadata)
+                Các lượt đã thanh toán trong 40 lượt đặt phòng gần nhất (tối đa
+                20 chỗ ở)
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-2">
               {reservationsStatus === "loading" ? (
                 <AdminLoadingRows rows={5} />
               ) : reservationsStatus === "error" ? (
-                <AdminErrorState description="Reservation admin API is not available." />
+                <AdminErrorState description="Không tải được dữ liệu đặt phòng." />
               ) : topBookedListings.length ? (
                 topBookedListings.map((item) => (
                   <div
@@ -754,14 +752,12 @@ export function AdminOverviewModule() {
                           {item.title}
                         </p>
                         <p className="truncate text-xs text-[#6a6a6a]">
-                          {[item.city, item.country]
-                            .filter(Boolean)
-                            .join(", ") || "No location"}
+                          {placeText(item.city, item.country) || "Chưa có vị trí"}
                         </p>
                       </div>
                     </div>
                     <p className="whitespace-nowrap text-right text-sm font-medium text-[#222222]">
-                      {item.bookingCount} bookings
+                      {item.bookingCount} lượt đặt
                     </p>
                     <p className="whitespace-nowrap text-right text-sm text-[#6a6a6a]">
                       {formatCurrency(item.revenue, item.currency)}
@@ -770,8 +766,8 @@ export function AdminOverviewModule() {
                 ))
               ) : (
                 <AdminEmptyState
-                  title="No booked listings"
-                  description="Listings will rank here after reservations are returned."
+                  title="Chưa có chỗ ở nào được đặt"
+                  description="Chỗ ở sẽ được xếp hạng tại đây khi có dữ liệu đặt phòng."
                 />
               )}
             </CardContent>

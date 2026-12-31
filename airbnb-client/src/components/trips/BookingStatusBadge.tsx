@@ -22,39 +22,39 @@ const statusConfig: Record<
   { label: string; className: string }
 > = {
   paid: {
-    label: "Paid",
+    label: "Đã thanh toán",
     className: "bg-emerald-50 text-emerald-700 border border-emerald-200",
   },
   pending: {
-    label: "Pending",
+    label: "Đang chờ",
     className: "bg-amber-50 text-amber-700 border border-amber-200",
   },
   failed: {
-    label: "Failed",
+    label: "Thất bại",
     className: "bg-rose-50 text-rose-700 border border-rose-200",
   },
   cancelled: {
-    label: "Cancelled",
+    label: "Đã hủy",
     className: "bg-slate-100 text-slate-600 border border-slate-200",
   },
   refund_pending: {
-    label: "Refund pending",
+    label: "Đang chờ hoàn tiền",
     className: "bg-sky-50 text-sky-700 border border-sky-200",
   },
   refunded: {
-    label: "Refunded",
+    label: "Đã hoàn tiền",
     className: "bg-blue-50 text-blue-700 border border-blue-200",
   },
   partially_refunded: {
-    label: "Partially refunded",
+    label: "Đã hoàn tiền một phần",
     className: "bg-blue-50 text-blue-700 border border-blue-200",
   },
   refund_failed: {
-    label: "Refund failed",
+    label: "Hoàn tiền thất bại",
     className: "bg-rose-50 text-rose-700 border border-rose-200",
   },
   not_refunded: {
-    label: "No refund",
+    label: "Không hoàn tiền",
     className: "bg-slate-100 text-slate-600 border border-slate-200",
   },
 };

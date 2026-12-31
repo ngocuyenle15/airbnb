@@ -9,6 +9,7 @@ import {
   findCancellationPolicyDetail,
   UNCONFIRMED_CANCELLATION_POLICY_TEXT,
 } from "@/lib/cancellation-policy";
+import { enumLabel } from "@/lib/labels";
 
 interface ListingData {
   propertyType?: string | null;
@@ -25,12 +26,12 @@ interface ListingData {
 const formatRoomTypePrefix = (roomType?: string | null) => {
   switch (roomType) {
     case "PRIVATE_ROOM":
-      return "Private room in";
+      return "Phòng riêng tại";
     case "SHARED_ROOM":
-      return "Shared room in";
+      return "Phòng chung tại";
     case "ENTIRE_PLACE":
     default:
-      return "Entire";
+      return "Toàn bộ";
   }
 };
 
@@ -43,9 +44,8 @@ export function ListingInfo({
 }) {
   const rawPropertyType = (data.propertyType ?? "").trim();
   const displayPropertyType = rawPropertyType
-    ? rawPropertyType.charAt(0).toUpperCase() +
-      rawPropertyType.slice(1).toLowerCase()
-    : "stay";
+    ? enumLabel(rawPropertyType).toLowerCase()
+    : "chỗ ở";
   const roomTypePrefix = formatRoomTypePrefix(data.roomType);
   const cancellationPolicy = findCancellationPolicyDetail(
     data.cancellationPolicyCode,
@@ -56,18 +56,18 @@ export function ListingInfo({
     <div className="space-y-8">
       <div className="space-y-3">
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#ff385c]">
-          About this stay
+          Giới thiệu về chỗ ở này
         </p>
         <h2 className="text-[22px] font-semibold tracking-tight text-[#222222] sm:text-[26px]">
           {hasHostName
-            ? `${roomTypePrefix} ${displayPropertyType} hosted by ${hostName?.trim()}`
+            ? `${roomTypePrefix} ${displayPropertyType}. Chủ nhà: ${hostName?.trim()}`
             : `${roomTypePrefix} ${displayPropertyType}`}
         </h2>
         <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm text-zinc-600">
-          <span>{data.maxGuests} guests</span>
-          <span>{data.numBedrooms} bedrooms</span>
-          <span>{data.numBeds} beds</span>
-          <span>{data.numBathrooms} baths</span>
+          <span>{data.maxGuests} khách</span>
+          <span>{data.numBedrooms} phòng ngủ</span>
+          <span>{data.numBeds} giường</span>
+          <span>{data.numBathrooms} phòng tắm</span>
         </div>
       </div>
       <hr className="border-[#ebebeb]" />
@@ -82,10 +82,10 @@ export function ListingInfo({
             <Zap className="h-6 w-6 text-[#222222]" />
             <div>
               <h4 className="mt-3 text-sm font-semibold text-[#222222]">
-                Instant Book
+                Đặt ngay
               </h4>
               <p className="mt-1 text-sm leading-6 text-zinc-500">
-                Book immediately without waiting for host approval.
+                Đặt phòng ngay mà không cần chờ chủ nhà phê duyệt.
               </p>
             </div>
           </div>
@@ -98,8 +98,9 @@ export function ListingInfo({
               AirCover
             </h4>
             <p className="mt-1 text-sm leading-6 text-zinc-500">
-              Every booking includes free protection from Host cancellations,
-              listing inaccuracies, and other issues like trouble checking in.
+              Mọi lượt đặt phòng đều được bảo vệ miễn phí trong trường hợp chủ
+              nhà hủy, thông tin chỗ ở không chính xác và những vấn đề khác như
+              trục trặc khi nhận phòng.
             </p>
           </div>
         </div>
@@ -109,8 +110,8 @@ export function ListingInfo({
           <div>
             <h4 className="mt-3 text-sm font-semibold text-[#222222]">
               {cancellationPolicy
-                ? `${cancellationPolicy.label} cancellation`
-                : "Cancellation policy"}
+                ? `Chính sách hủy: ${cancellationPolicy.label}`
+                : "Chính sách hủy"}
             </h4>
             <p className="mt-1 text-sm leading-6 text-zinc-500">
               {/* S8: never guess a (generous) policy when the listing has none. */}
@@ -135,19 +136,19 @@ export function ListingInfo({
         <div className="flex items-center gap-2">
           <Sparkles className="h-4 w-4 text-[#ff385c]" />
           <h3 className="text-sm font-semibold uppercase tracking-[0.16em] text-zinc-500">
-            Description
+            Mô tả
           </h3>
         </div>
         <p className="whitespace-pre-line text-[15px] leading-7 text-zinc-700">
           {data.description ||
-            "Welcome to our beautiful property. Experience a wonderful stay with all modern amenities included."}
+            "Chào mừng bạn đến với chỗ ở xinh đẹp của chúng tôi. Hãy tận hưởng kỳ nghỉ tuyệt vời với đầy đủ tiện nghi hiện đại."}
         </p>
       </div>
 
       <div className="flex items-center gap-2 text-sm text-zinc-500">
         <MapPin className="h-4 w-4 text-[#ff385c]" />
         <span>
-          Guests love this location for the balance of access and privacy.
+          Khách yêu thích vị trí này vì vừa thuận tiện đi lại vừa riêng tư.
         </span>
       </div>
     </div>

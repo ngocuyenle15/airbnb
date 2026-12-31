@@ -77,6 +77,7 @@ import type {
   HostReservationResponse,
   HostReservationStats,
 } from "@/types/booking.type";
+import { placeLabel } from "@/lib/labels";
 
 type StatusFilterKey =
   | "ALL"
@@ -185,18 +186,18 @@ const statusViews: Array<{
   label: string;
   statuses?: BookingStatus[];
 }> = [
-  { key: "ALL", label: "All" },
+  { key: "ALL", label: "Tất cả" },
   {
     key: "NEEDS_ATTENTION",
-    label: "Needs attention",
+    label: "Cần xử lý",
     statuses: ["PENDING_PAYMENT"],
   },
-  { key: "UPCOMING", label: "Upcoming", statuses: ["CONFIRMED"] },
-  { key: "IN_STAY", label: "In stay", statuses: ["CHECKED_IN"] },
-  { key: "PAST_STAY", label: "Past stays", statuses: ["COMPLETED"] },
+  { key: "UPCOMING", label: "Sắp tới", statuses: ["CONFIRMED"] },
+  { key: "IN_STAY", label: "Đang lưu trú", statuses: ["CHECKED_IN"] },
+  { key: "PAST_STAY", label: "Đã lưu trú", statuses: ["COMPLETED"] },
   {
     key: "CANCELLED",
-    label: "Cancelled",
+    label: "Đã hủy",
     statuses: [
       "CANCELLED_BY_GUEST",
       "CANCELLED_BY_HOST",
@@ -262,7 +263,7 @@ function normalizeListings(payload: unknown): ListingOption[] {
         listing.photos?.[0]?.photoUrl,
       city: listing.city,
       country: listing.country,
-      shortFeatures: `${listing.numBeds ?? 0} beds - ${listing.maxGuests ?? 0} guests`,
+      shortFeatures: `${listing.numBeds ?? 0} giường - ${listing.maxGuests ?? 0} khách`,
     }));
   }
 
@@ -337,14 +338,14 @@ async function loadAllHostListingOptions(
 }
 
 function formatShortDate(value: string) {
-  return new Date(`${value}T00:00:00`).toLocaleDateString("en-US", {
+  return new Date(`${value}T00:00:00`).toLocaleDateString("vi-VN", {
     month: "short",
     day: "numeric",
   });
 }
 
 function formatDateRange(checkIn: string, checkOut: string) {
-  const end = new Date(`${checkOut}T00:00:00`).toLocaleDateString("en-US", {
+  const end = new Date(`${checkOut}T00:00:00`).toLocaleDateString("vi-VN", {
     month: "short",
     day: "numeric",
     year: "numeric",
@@ -368,9 +369,9 @@ function toFilterDateValue(date: Date) {
 function formatFilterDate(value: string) {
   const date = toFilterDate(value);
 
-  if (!date) return "Pick a date";
+  if (!date) return "Chọn ngày";
 
-  return date.toLocaleDateString("en-US", {
+  return date.toLocaleDateString("vi-VN", {
     month: "short",
     day: "numeric",
     year: "numeric",
@@ -378,7 +379,7 @@ function formatFilterDate(value: string) {
 }
 
 function formatGuestName(reservation: HostReservationResponse) {
-  return reservation.guest?.fullName || "Guest";
+  return reservation.guest?.fullName || "Khách";
 }
 
 function guestInitial(reservation: HostReservationResponse) {
@@ -401,13 +402,13 @@ function reservationImage(reservation: HostReservationResponse) {
 }
 
 function listingLocation(listing?: ListingOption) {
-  return [listing?.city, listing?.country].filter(Boolean).join(", ");
+  return [listing?.city, placeLabel(listing?.country)].filter(Boolean).join(", ");
 }
 
 function paymentStatusMeta(reservation: HostReservationResponse) {
   if (reservation.status === "PENDING_PAYMENT") {
     return {
-      label: "Awaiting payment",
+      label: "Chờ thanh toán",
       className: "border-[#c13515]/20 bg-[#fff8f6] text-[#c13515]",
     };
   }
@@ -418,7 +419,7 @@ function paymentStatusMeta(reservation: HostReservationResponse) {
     )
   ) {
     return {
-      label: "Paid",
+      label: "Đã thanh toán",
       className: "border-[#dddddd] bg-white text-[#222222]",
     };
   }
@@ -429,13 +430,13 @@ function paymentStatusMeta(reservation: HostReservationResponse) {
     reservation.status === "CANCELLED_BY_ADMIN"
   ) {
     return {
-      label: reservation.paidAt ? "Refund review" : "Not charged",
+      label: reservation.paidAt ? "Đang xét hoàn tiền" : "Chưa thu tiền",
       className: "border-[#dddddd] bg-[#f7f7f7] text-[#6a6a6a]",
     };
   }
 
   return {
-    label: "Expired",
+    label: "Đã hết hạn",
     className: "border-[#dddddd] bg-[#f7f7f7] text-[#6a6a6a]",
   };
 }
@@ -467,14 +468,14 @@ function scheduledCheckOutAt(reservation: HostReservationResponse) {
 function reservationPhaseMeta(reservation: HostReservationResponse) {
   if (reservation.status === "PENDING_PAYMENT") {
     return {
-      label: "Pending payment",
+      label: "Chờ thanh toán",
       className: "border-[#c13515]/20 bg-[#fff8f6] text-[#c13515]",
     };
   }
 
   if (reservation.status === "EXPIRED") {
     return {
-      label: "Expired",
+      label: "Đã hết hạn",
       className: "border-[#dddddd] bg-[#f7f7f7] text-[#6a6a6a]",
     };
   }
@@ -485,7 +486,7 @@ function reservationPhaseMeta(reservation: HostReservationResponse) {
     reservation.status === "CANCELLED_BY_ADMIN"
   ) {
     return {
-      label: "Cancelled",
+      label: "Đã hủy",
       className: "border-[#c13515]/20 bg-[#fff8f6] text-[#c13515]",
     };
   }
@@ -496,20 +497,20 @@ function reservationPhaseMeta(reservation: HostReservationResponse) {
 
   if (now < checkInAt) {
     return {
-      label: "Upcoming",
+      label: "Sắp tới",
       className: "border-[#dddddd] bg-white text-[#222222]",
     };
   }
 
   if (now < checkOutAt) {
     return {
-      label: "In stay",
+      label: "Đang lưu trú",
       className: "border-[#0f766e]/20 bg-[#f0fdfa] text-[#0f766e]",
     };
   }
 
   return {
-    label: "Past stay",
+    label: "Đã lưu trú",
     className: "border-[#dddddd] bg-[#f7f7f7] text-[#3f3f3f]",
   };
 }
@@ -644,7 +645,7 @@ function ListingCard({
         {listing.title}
       </p>
       <p className="mt-0.5 line-clamp-1 text-sm leading-[1.43] text-[#6a6a6a]">
-        {listingLocation(listing) || listing.shortFeatures || "Listing"}
+        {listingLocation(listing) || listing.shortFeatures || "Chỗ ở"}
       </p>
     </button>
   );
@@ -678,7 +679,7 @@ function DateFilterButton({
         <Button
           type="button"
           variant="outline"
-          aria-label={`Select ${label.toLowerCase()} date`}
+          aria-label={`Chọn ${label.toLowerCase()}`}
           className="h-12 w-full justify-start rounded-2xl border-[#dddddd] bg-white px-4 text-left hover:bg-[#f7f7f7]"
         >
           <CalendarDays className="size-4 text-[#6a6a6a]" />
@@ -712,7 +713,7 @@ function DateFilterButton({
               setOpen(false);
             }}
           >
-            Clear {label.toLowerCase()}
+            Xóa {label.toLowerCase()}
           </Button>
         ) : null}
       </PopoverContent>
@@ -741,7 +742,7 @@ function ReservationCard({
       >
         <Image
           src={imageSrc}
-          alt={reservation.listingTitle || "Reservation"}
+          alt={reservation.listingTitle || "Đặt phòng"}
           fill
           unoptimized={imageSrc !== fallbackImage && isFlakyImageHost(imageSrc)}
           className="object-cover transition duration-300 group-hover:scale-105"
@@ -783,7 +784,7 @@ function ReservationCard({
         <div className="mt-4 grid gap-3 sm:grid-cols-3">
           <div>
             <p className="text-xs font-bold leading-[1.33] text-[#222222]">
-              Dates
+              Ngày
             </p>
             <p className="mt-1 text-sm leading-[1.43] text-[#3f3f3f]">
               {formatDateRange(
@@ -794,16 +795,16 @@ function ReservationCard({
           </div>
           <div>
             <p className="text-xs font-bold leading-[1.33] text-[#222222]">
-              Guests
+              Khách
             </p>
             <p className="mt-1 text-sm leading-[1.43] text-[#3f3f3f]">
-              {guestCount(reservation)} guests
-              {reservation.numPets ? `, ${reservation.numPets} pets` : ""}
+              {guestCount(reservation)} khách
+              {reservation.numPets ? `, ${reservation.numPets} thú cưng` : ""}
             </p>
           </div>
           <div>
             <p className="text-xs font-bold leading-[1.33] text-[#222222]">
-              Total
+              Tổng cộng
             </p>
             <p className="mt-1 text-sm font-semibold leading-[1.43] text-[#222222]">
               {formatCurrency(reservation.totalAmount, reservation.currency)}
@@ -813,8 +814,8 @@ function ReservationCard({
 
         <div className="mt-4 border-t border-[#ebebeb] pt-4">
           <p className="line-clamp-1 text-sm leading-[1.43] text-[#6a6a6a]">
-            {reservation.listingTitle ?? "Listing"}
-            {reservation.listingCity ? ` in ${reservation.listingCity}` : ""}
+            {reservation.listingTitle ?? "Chỗ ở"}
+            {reservation.listingCity ? ` tại ${reservation.listingCity}` : ""}
           </p>
 
           <div className="mt-4 flex justify-end">
@@ -822,7 +823,7 @@ function ReservationCard({
               href={`/host/reservations/${reservation.reservationId}`}
               className="inline-flex items-center justify-center gap-2 text-sm font-medium text-[#222222]"
             >
-              Details
+              Chi tiết
               <ArrowRight className="size-4 transition group-hover:translate-x-1" />
             </Link>
           </div>
@@ -1048,7 +1049,7 @@ function HostReservationsContent() {
             status: "error",
             items: current.items,
           }));
-          setError("Unable to load listings.");
+          setError("Không thể tải danh sách chỗ ở.");
         }
       }
     }
@@ -1140,7 +1141,7 @@ function HostReservationsContent() {
       } catch (error) {
         if (isRequestCanceled(error)) return;
         if (reservationRequestId.current !== requestId) return;
-        setError("Unable to load reservations.");
+        setError("Không thể tải danh sách đặt phòng.");
         setReservations([]);
         setReservationTotal(0);
         setReservationPageCount(1);
@@ -1269,7 +1270,7 @@ function HostReservationsContent() {
 
   const applyFilters = () => {
     if (dateFrom && dateTo && dateFrom > dateTo) {
-      setError("Start date must be on or before end date.");
+      setError("Ngày bắt đầu không được sau ngày kết thúc.");
       return;
     }
 
@@ -1328,7 +1329,7 @@ function HostReservationsContent() {
     return (
       <main className="min-h-[calc(100vh-96px)] bg-white px-6 py-12">
         <div className="mx-auto max-w-3xl rounded-[14px] border border-[#dddddd] bg-white p-8 text-[#3f3f3f]">
-          Please log in to manage reservations.
+          Vui lòng đăng nhập để quản lý đặt phòng.
         </div>
       </main>
     );
@@ -1339,16 +1340,17 @@ function HostReservationsContent() {
       <main className="min-h-[calc(100vh-96px)] bg-white px-6 py-12">
         <div className="mx-auto max-w-3xl rounded-[14px] border border-[#dddddd] bg-white p-8">
           <p className="text-[22px] font-medium leading-[1.18] tracking-[-0.44px] text-[#222222]">
-            Only hosts can manage reservations
+            Chỉ chủ nhà mới có thể quản lý đặt phòng
           </p>
           <p className="mt-2 text-base leading-[1.5] text-[#3f3f3f]">
-            Finish host onboarding to review guest stays and reservation phases.
+            Hoàn tất đăng ký chủ nhà để xem lượt lưu trú và các giai đoạn đặt
+            phòng.
           </p>
           <Link
             href="/host/become"
             className="mt-6 inline-flex h-12 items-center justify-center rounded-lg bg-[#ff385c] px-6 text-base font-medium text-white transition active:bg-[#e00b41]"
           >
-            Become a host
+            Trở thành chủ nhà
           </Link>
         </div>
       </main>
@@ -1363,14 +1365,14 @@ function HostReservationsContent() {
           <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
             <div>
               <p className="text-sm font-medium leading-[1.29] text-[#6a6a6a]">
-                Hosting
+                Đón tiếp khách
               </p>
               <h1 className="mt-2 text-[28px] font-bold leading-[1.43] text-[#222222]">
-                Reservations
+                Đặt phòng
               </h1>
               <p className="mt-2 max-w-2xl text-base leading-[1.5] text-[#3f3f3f]">
-                Review guest stays, payment state, dates, and stay phases across
-                your listings.
+                Xem lượt lưu trú, tình trạng thanh toán, ngày và giai đoạn lưu
+                trú trên tất cả chỗ ở của bạn.
               </p>
             </div>
 
@@ -1387,13 +1389,13 @@ function HostReservationsContent() {
                     loadingReservations ? "animate-pulse" : "",
                   )}
                 />
-                Refresh
+                Làm mới
               </button>
               <Link
                 href="/host/listings"
                 className="inline-flex h-12 items-center justify-center rounded-lg bg-[#ff385c] px-6 text-base font-medium text-white transition active:bg-[#e00b41]"
               >
-                Manage listings
+                Quản lý chỗ ở
               </Link>
             </div>
           </div>
@@ -1405,27 +1407,27 @@ function HostReservationsContent() {
               <>
                 <Metric
                   icon={<CalendarDays className="size-4" />}
-                  label="Reservations"
+                  label="Đặt phòng"
                   value={stats.total}
                 />
                 <Metric
                   icon={<AlertCircle className="size-4" />}
-                  label="Pending payment"
+                  label="Chờ thanh toán"
                   value={stats.pending}
                 />
                 <Metric
                   icon={<Users className="size-4" />}
-                  label="Arrivals today"
+                  label="Khách đến hôm nay"
                   value={stats.arrivalsToday}
                 />
                 <Metric
                   icon={<Home className="size-4" />}
-                  label="In-house"
+                  label="Đang ở"
                   value={stats.inHouse}
                 />
                 <Metric
                   icon={<CircleDollarSign className="size-4" />}
-                  label="Booked value"
+                  label="Giá trị đã đặt"
                   value={formatCurrency(stats.revenue, stats.currency)}
                 />
               </>
@@ -1444,10 +1446,10 @@ function HostReservationsContent() {
             <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <p className="text-sm font-semibold leading-[1.43] text-[#222222]">
-                  Search and filters
+                  Tìm kiếm và bộ lọc
                 </p>
                 <p className="text-sm leading-[1.43] text-[#6a6a6a]">
-                  Set filters first, then press Search to update results.
+                  Chọn bộ lọc trước, sau đó nhấn Tìm kiếm để cập nhật kết quả.
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -1456,7 +1458,7 @@ function HostReservationsContent() {
                     variant="outline"
                     className="border-[#ff385c]/20 bg-[#fff8f6] text-[#c13515]"
                   >
-                    Unsaved changes
+                    Thay đổi chưa áp dụng
                   </Badge>
                 ) : null}
                 {activeFilterCount > 0 ? (
@@ -1464,7 +1466,7 @@ function HostReservationsContent() {
                     variant="outline"
                     className="border-[#dddddd] bg-[#f7f7f7] text-[#3f3f3f]"
                   >
-                    {activeFilterCount} active
+                    {activeFilterCount} bộ lọc đang áp dụng
                   </Badge>
                 ) : null}
               </div>
@@ -1476,7 +1478,7 @@ function HostReservationsContent() {
                   htmlFor="host-reservation-search"
                   className="mb-2 block text-xs font-bold leading-[1.33] text-[#222222]"
                 >
-                  Search
+                  Tìm kiếm
                 </label>
                 <span className="relative block">
                   <Search className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-[#6a6a6a]" />
@@ -1491,7 +1493,7 @@ function HostReservationsContent() {
                         applyFilters();
                       }
                     }}
-                    placeholder="Guest, code, city"
+                    placeholder="Khách, mã, thành phố"
                     className="h-12 rounded-2xl border-[#dddddd] bg-white pl-10 text-sm text-[#222222] placeholder:text-[#6a6a6a]"
                   />
                 </span>
@@ -1499,7 +1501,7 @@ function HostReservationsContent() {
 
               <div className="block">
                 <span className="mb-2 block text-xs font-bold leading-[1.33] text-[#222222]">
-                  Listing
+                  Chỗ ở
                 </span>
                 <Select
                   value={selectedListingId}
@@ -1507,11 +1509,11 @@ function HostReservationsContent() {
                   disabled={showListingSkeleton}
                 >
                   <SelectTrigger className="h-12 w-full rounded-2xl border-[#dddddd] bg-white px-4">
-                    <SelectValue placeholder="All listings" />
+                    <SelectValue placeholder="Tất cả chỗ ở" />
                   </SelectTrigger>
                   <SelectContent position="popper" align="start">
                     <SelectItem value={ALL_LISTINGS_ID}>
-                      All listings
+                      Tất cả chỗ ở
                     </SelectItem>
                     {listings.map((listing) => (
                       <SelectItem key={listing.id} value={listing.id}>
@@ -1524,10 +1526,10 @@ function HostReservationsContent() {
 
               <div>
                 <span className="mb-2 block text-xs font-bold leading-[1.33] text-[#222222]">
-                  From
+                  Từ ngày
                 </span>
                 <DateFilterButton
-                  label="From"
+                  label="Ngày bắt đầu"
                   value={dateFrom}
                   onChange={(value) => {
                     setDateFrom(value);
@@ -1537,10 +1539,10 @@ function HostReservationsContent() {
 
               <div>
                 <span className="mb-2 block text-xs font-bold leading-[1.33] text-[#222222]">
-                  To
+                  Đến ngày
                 </span>
                 <DateFilterButton
-                  label="To"
+                  label="Ngày kết thúc"
                   value={dateTo}
                   onChange={(value) => {
                     setDateTo(value);
@@ -1556,7 +1558,7 @@ function HostReservationsContent() {
                   className="h-12 w-full rounded-2xl bg-[#ff385c] text-white hover:bg-[#e00b41]"
                 >
                   <Search className="size-4" />
-                  Search
+                  Tìm kiếm
                 </Button>
               </div>
 
@@ -1569,7 +1571,7 @@ function HostReservationsContent() {
                   className="h-12 w-full rounded-2xl border-[#dddddd] bg-white text-[#222222] hover:bg-[#f7f7f7]"
                 >
                   <SlidersHorizontal className="size-4" />
-                  Reset
+                  Đặt lại
                 </Button>
               </div>
             </div>
@@ -1620,19 +1622,16 @@ function HostReservationsContent() {
               <div>
                 <h2 className="text-[22px] font-medium leading-[1.18] tracking-[-0.44px] text-[#222222]">
                   {appliedListingId === ALL_LISTINGS_ID
-                    ? "All listings"
-                    : (selectedListing?.title ?? "Selected listing")}
+                    ? "Tất cả chỗ ở"
+                    : (selectedListing?.title ?? "Chỗ ở đã chọn")}
                 </h2>
                 {showReservationSkeleton ? (
                   <Shimmer className="mt-3 h-4 w-48" rounded="rounded-lg" />
                 ) : (
                   <p className="mt-2 text-sm leading-[1.43] text-[#6a6a6a]">
-                    {reservationTotal} reservations
+                    {reservationTotal} lượt đặt phòng
                     {lastSyncedAt
-                      ? ` - synced ${lastSyncedAt.toLocaleTimeString("en-US", {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}`
+                      ? ` - đồng bộ lúc ${lastSyncedAt.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}`
                       : ""}
                   </p>
                 )}
@@ -1668,10 +1667,10 @@ function HostReservationsContent() {
               <div className="rounded-[14px] border border-dashed border-[#dddddd] bg-white p-10 text-center">
                 <Inbox className="mx-auto mb-4 size-10 text-[#929292]" />
                 <h3 className="text-[22px] font-medium leading-[1.18] tracking-[-0.44px] text-[#222222]">
-                  No reservations found
+                  Không tìm thấy lượt đặt phòng nào
                 </h3>
                 <p className="mx-auto mt-2 max-w-md text-sm leading-[1.43] text-[#6a6a6a]">
-                  Try another listing, status, date range, or search term.
+                  Hãy thử chỗ ở, trạng thái, khoảng ngày hoặc từ khóa khác.
                 </p>
               </div>
             ) : (
@@ -1736,10 +1735,10 @@ function HostReservationsContent() {
           <aside className="space-y-6 lg:sticky lg:top-24 lg:self-start">
             <section className="rounded-[14px] border border-[#dddddd] bg-white p-6 shadow-[rgba(0,0,0,0.02)_0_0_0_1px,rgba(0,0,0,0.04)_0_2px_6px_0,rgba(0,0,0,0.1)_0_4px_8px_0]">
               <h3 className="text-base font-semibold leading-[1.25] text-[#222222]">
-                Booking calendar
+                Lịch đặt phòng
               </h3>
               <p className="mt-1 text-sm leading-[1.43] text-[#6a6a6a]">
-                Occupied nights in the current view
+                Các đêm đã có khách trong danh sách hiện tại
               </p>
               {showReservationSkeleton ? (
                 <CalendarSkeleton />
@@ -1754,7 +1753,7 @@ function HostReservationsContent() {
 
             <section className="rounded-[14px] border border-[#dddddd] bg-white p-6">
               <h3 className="text-base font-semibold leading-[1.25] text-[#222222]">
-                Next stays
+                Lượt lưu trú sắp tới
               </h3>
               <div className="mt-4 space-y-4">
                 {showReservationSkeleton ? (
@@ -1763,7 +1762,7 @@ function HostReservationsContent() {
                   ))
                 ) : nextReservations.length === 0 ? (
                   <p className="text-sm leading-[1.43] text-[#6a6a6a]">
-                    No upcoming stays in this view.
+                    Không có lượt lưu trú sắp tới nào trong danh sách này.
                   </p>
                 ) : (
                   nextReservations.map((reservation) => (
@@ -1793,15 +1792,15 @@ function HostReservationsContent() {
 
             <section className="rounded-[14px] border border-[#dddddd] bg-[#f7f7f7] p-6">
               <h3 className="text-base font-semibold leading-[1.25] text-[#222222]">
-                Listing scope
+                Phạm vi chỗ ở
               </h3>
               {showListingSkeleton ? (
                 <Shimmer className="mt-2 h-4 w-44" rounded="rounded-lg" />
               ) : (
                 <p className="mt-1 text-sm leading-[1.43] text-[#6a6a6a]">
                   {appliedListingId === ALL_LISTINGS_ID
-                    ? `${listings.length} listings in portfolio`
-                    : listingLocation(selectedListing) || "Single listing"}
+                    ? `${listings.length} chỗ ở trong danh mục`
+                    : listingLocation(selectedListing) || "Một chỗ ở"}
                 </p>
               )}
               {appliedListingId !== ALL_LISTINGS_ID ? (
@@ -1810,7 +1809,7 @@ function HostReservationsContent() {
                   onClick={() => handleSelectListing(ALL_LISTINGS_ID)}
                   className="mt-4 text-sm font-medium leading-[1.43] text-[#222222] underline underline-offset-4"
                 >
-                  View all listings
+                  Xem tất cả chỗ ở
                 </button>
               ) : null}
             </section>

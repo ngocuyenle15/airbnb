@@ -25,6 +25,8 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import type { BookingStatus } from "@/types/booking.type";
+import { backendMessage } from "@/lib/backend-messages";
+import { enumLabel } from "@/lib/labels";
 
 export const adminBrand = {
   rausch: "#ff385c",
@@ -39,18 +41,6 @@ export const adminBrand = {
   strong: "#f2f2f2",
   shadow:
     "shadow-[0_0_0_1px_rgba(0,0,0,0.02),0_2px_6px_rgba(0,0,0,0.04),0_4px_8px_rgba(0,0,0,0.10)]",
-};
-
-const bookingStatusLabels: Record<BookingStatus, string> = {
-  PENDING_PAYMENT: "Pending payment",
-  EXPIRED: "Expired",
-  CONFIRMED: "Confirmed",
-  CHECKED_IN: "Checked in",
-  CHECKED_OUT: "Checked out",
-  COMPLETED: "Completed",
-  CANCELLED_BY_GUEST: "Cancelled by guest",
-  CANCELLED_BY_HOST: "Cancelled by host",
-  CANCELLED_BY_ADMIN: "Cancelled by admin",
 };
 
 const bookingStatusClasses: Record<BookingStatus, string> = {
@@ -204,7 +194,7 @@ export function BookingStatusPill({ status }: { status: BookingStatus }) {
         bookingStatusClasses[status],
       )}
     >
-      {bookingStatusLabels[status]}
+      {enumLabel(status)}
     </Badge>
   );
 }
@@ -302,7 +292,7 @@ export function AdminEmptyState({
 }
 
 export function AdminErrorState({
-  title = "Module is waiting for backend support",
+  title = "Mục này đang chờ hệ thống hỗ trợ",
   description,
 }: {
   title?: string;
@@ -363,7 +353,7 @@ export function AdminSectionHeader({
 }
 
 export function formatAdminDate(value?: string | null) {
-  if (!value) return "Not set";
+  if (!value) return "Chưa đặt";
   const trimmed = value.trim();
   const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
   if (dateOnly) {
@@ -371,17 +361,17 @@ export function formatAdminDate(value?: string | null) {
     const month = Number(dateOnly[2]);
     const day = Number(dateOnly[3]);
     const localDate = new Date(year, month - 1, day);
-    if (Number.isNaN(localDate.getTime())) return "Not set";
-    return localDate.toLocaleDateString("en-US", {
+    if (Number.isNaN(localDate.getTime())) return "Chưa đặt";
+    return localDate.toLocaleDateString("vi-VN", {
       month: "short",
       day: "numeric",
       year: "numeric",
     });
   }
   const date = new Date(trimmed);
-  if (Number.isNaN(date.getTime())) return "Not set";
+  if (Number.isNaN(date.getTime())) return "Chưa đặt";
 
-  return date.toLocaleString("en-US", {
+  return date.toLocaleString("vi-VN", {
     month: "short",
     day: "numeric",
     year: "numeric",
@@ -410,5 +400,9 @@ export function getAdminErrorMessage(error: unknown, fallback: string) {
     }
   ).response;
 
-  return response?.data?.message ?? response?.data?.error ?? fallback;
+  return (
+    backendMessage(response?.data?.message) ??
+    backendMessage(response?.data?.error) ??
+    fallback
+  );
 }

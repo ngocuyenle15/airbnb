@@ -45,7 +45,7 @@ export function GalleryModal({
           type="button"
           onClick={onClose}
           className="absolute top-4 right-4 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20"
-          aria-label="Close gallery"
+          aria-label="Đóng thư viện ảnh"
         >
           <X className="h-5 w-5" />
         </button>
@@ -60,7 +60,7 @@ export function GalleryModal({
               type="button"
               onClick={prev}
               className="absolute left-4 flex h-12 w-12 items-center justify-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20"
-              aria-label="Previous image"
+              aria-label="Ảnh trước"
             >
               <ChevronLeft className="h-6 w-6" />
             </button>
@@ -68,7 +68,7 @@ export function GalleryModal({
               type="button"
               onClick={next}
               className="absolute right-4 flex h-12 w-12 items-center justify-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20"
-              aria-label="Next image"
+              aria-label="Ảnh tiếp theo"
             >
               <ChevronRight className="h-6 w-6" />
             </button>
@@ -78,7 +78,7 @@ export function GalleryModal({
         <div className="relative aspect-video w-full max-w-4xl overflow-hidden rounded-2xl">
           <Image
             src={currentImage}
-            alt={`${title} - photo ${current + 1}`}
+            alt={`${title} - ảnh ${current + 1}`}
             fill
             unoptimized={isFlakyImageHost(currentImage)}
             className="object-cover"
@@ -104,7 +104,7 @@ export function GalleryModal({
                       ? "ring-white"
                       : "opacity-60 ring-transparent hover:opacity-80"
                   }`}
-                  aria-label={`Open image ${index + 1}`}
+                  aria-label={`Mở ảnh ${index + 1}`}
                 >
                   <Image
                     src={image}

@@ -36,14 +36,14 @@ function CompactSearchBar({ onClick }: { onClick: () => void }) {
       <div className="relative flex h-full items-center gap-2 px-4">
         <Image
           src="/header/home.png"
-          alt="home indicator"
+          alt="biểu tượng trang chủ"
           width={80}
           height={20}
           className="h-auto w-12 object-contain"
         />
 
         <span className="text-sm font-semibold whitespace-nowrap">
-          Anywhere
+          Địa điểm bất kỳ
         </span>
 
         <div className="absolute right-0 top-1/2 h-6 w-px -translate-y-1/2 bg-gray-300" />
@@ -51,7 +51,9 @@ function CompactSearchBar({ onClick }: { onClick: () => void }) {
 
       {/* Anytime */}
       <div className="relative flex h-full items-center px-4">
-        <span className="text-sm font-semibold whitespace-nowrap">Anytime</span>
+        <span className="text-sm font-semibold whitespace-nowrap">
+          Thời gian bất kỳ
+        </span>
 
         <div className="absolute right-0 top-1/2 h-6 w-px -translate-y-1/2 bg-gray-300" />
       </div>
@@ -59,7 +61,7 @@ function CompactSearchBar({ onClick }: { onClick: () => void }) {
       {/* Guests */}
       <div className="flex h-full items-center gap-2 pl-4 pr-2">
         <span className="text-sm font-semibold whitespace-nowrap">
-          Add guests
+          Thêm khách
         </span>
 
         <div className="rounded-full bg-[#e51d54] p-1.5 text-white">
@@ -93,17 +95,17 @@ function MainHeader() {
 
   const navItems = [
     {
-      label: "Homes",
+      label: "Nơi lưu trú",
       href: "/",
       icon: "/header/home.png",
     },
     {
-      label: "Experiences",
+      label: "Trải nghiệm",
       href: "/experiences",
       icon: "/header/experience.png",
     },
     {
-      label: "Services",
+      label: "Dịch vụ",
       href: "/services",
       icon: "/header/services.png",
     },
@@ -189,7 +191,7 @@ function MainHeader() {
       {/* Overlay */}
       <button
         type="button"
-        aria-label="Close search"
+        aria-label="Đóng tìm kiếm"
         tabIndex={searchExpanded ? 0 : -1}
         aria-hidden={!searchExpanded}
         className={cn(
@@ -282,13 +284,13 @@ function MainHeader() {
               href={!token ? "/login" : isHost ? "/host" : "/host/become"}
               className="text-sm hidden lg:flex whitespace-nowrap"
             >
-              {isHost ? "Welcoming guests" : "Become a host"}
+              {isHost ? "Đón tiếp khách" : "Trở thành chủ nhà"}
             </Link>
 
             <NotificationBell />
 
             {isAuthenticated && safeAvatarUrl ? (
-              <Link href="/users/profile/about" aria-label="Profile">
+              <Link href="/users/profile/about" aria-label="Hồ sơ">
                 <Image
                   src={safeAvatarUrl}
                   alt="avatar"

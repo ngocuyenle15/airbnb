@@ -6,7 +6,7 @@ export default function LoginPage() {
   return (
     <AuthPageShell>
       <AuthCard
-        title="Log in"
+        title="Đăng nhập"
         className="max-w-[420px]"
         contentClassName="sm:p-8"
       >

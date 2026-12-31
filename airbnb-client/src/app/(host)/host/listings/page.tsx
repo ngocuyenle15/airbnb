@@ -1,6 +1,6 @@
 "use client";
 
-import { isAxiosError } from "axios";
+import { enumLabel, placeLabel } from "@/lib/labels";
 import {
   CalendarCheck,
   ChevronLeft,
@@ -34,6 +34,7 @@ import { useSingleFlight } from "@/hooks/useSingleFlight";
 import { hasRealmRole, parseJwt } from "@/lib/jwt";
 import { isFlakyImageHost, resolveListingImageUrl } from "@/lib/safe-image-url";
 import type { RootState } from "@/store";
+import { extractApiErrorMessage } from "@/types/api.type";
 
 type ViewMode = "table" | "grid";
 
@@ -46,27 +47,18 @@ type HostListingItem = ListingItemResponse & {
 };
 
 const LISTINGS_PAGE_SIZE = 12;
-const statusFilters: Array<{ label: string; value: ListingStatus | "ALL" }> = [
-  { label: "All", value: "ALL" },
-  { label: "Active", value: "ACTIVE" },
-  { label: "Pending approval", value: "PENDING_APPROVAL" },
-  { label: "Draft", value: "DRAFT" },
-  { label: "Inactive", value: "INACTIVE" },
-  { label: "Suspended", value: "SUSPENDED" },
+const statusFilters: Array<ListingStatus | "ALL"> = [
+  "ALL",
+  "ACTIVE",
+  "PENDING_APPROVAL",
+  "DRAFT",
+  "INACTIVE",
+  "SUSPENDED",
 ];
-
-const propertyLabels: Partial<Record<PropertyType, string>> = {
-  APARTMENT: "Apartment",
-  HOUSE: "Home",
-  VILLA: "Villa",
-  CONDO: "Condo",
-  TOWNHOUSE: "Townhouse",
-  COTTAGE: "Cottage",
-  BUNGALOW: "Bungalow",
-};
 
 const listingFallbackImage = "/header/home.png";
 
+// The city stays as stored: the search box matches the stored spelling, accents included.
 function normalizeItems(payload: unknown): HostListingItem[] {
   type HostListingsPayload =
     | ListingApiResponse<ListingResponse[]>
@@ -86,11 +78,13 @@ function normalizeItems(payload: unknown): HostListingItem[] {
         listing.photos?.[0]?.photoUrl,
       city: listing.city,
       country: listing.country,
-      location: [listing.city, listing.country].filter(Boolean).join(", "),
+      location: [listing.city, placeLabel(listing.country)]
+        .filter(Boolean)
+        .join(", "),
       propertyType: listing.propertyType,
       status: listing.status,
       createdAt: listing.createdAt,
-      shortFeatures: `${listing.numBeds} beds · ${listing.maxGuests} guests`,
+      shortFeatures: `${listing.numBeds} giường · ${listing.maxGuests} khách`,
     }));
   }
 
@@ -110,7 +104,9 @@ function normalizeItems(payload: unknown): HostListingItem[] {
       thumbnailUrl: item.thumbnailUrl ?? raw.coverImageUrl,
       location:
         item.location ??
-        [raw.address, item.city, item.country].filter(Boolean).join(", "),
+        [raw.address, item.city, placeLabel(item.country)]
+          .filter(Boolean)
+          .join(", "),
     };
   });
 }
@@ -146,28 +142,19 @@ function getListingTitle(item: HostListingItem) {
   if (item.title?.trim()) return item.title;
 
   if (item.createdAt) {
-    return `Your unique space listing started ${new Intl.DateTimeFormat(
-      "en-US",
-      {
-        month: "long",
-        day: "numeric",
-        year: "numeric",
-      },
-    ).format(new Date(item.createdAt))}`;
+    return `Chỗ ở độc đáo của bạn, tạo ngày ${new Intl.DateTimeFormat("vi-VN", { month: "long", day: "numeric", year: "numeric" }).format(new Date(item.createdAt))}`;
   }
 
-  return "Your unique space listing";
+  return "Chỗ ở độc đáo của bạn";
 }
 
 function getListingType(item: HostListingItem) {
-  if (item.propertyType) return propertyLabels[item.propertyType] ?? "Home";
-  return "Home";
+  return enumLabel(item.propertyType) ?? "Nhà";
 }
 
 function getStatusMeta(status?: ListingStatus) {
   if (status === "ACTIVE") {
     return {
-      label: "Active",
       dot: "bg-emerald-600",
       pill: "bg-white text-[#222222]",
     };
@@ -175,7 +162,6 @@ function getStatusMeta(status?: ListingStatus) {
 
   if (status === "SUSPENDED") {
     return {
-      label: "Suspended",
       dot: "bg-[#c13515]",
       pill: "bg-white text-[#c13515]",
     };
@@ -183,7 +169,6 @@ function getStatusMeta(status?: ListingStatus) {
 
   if (status === "PENDING_APPROVAL") {
     return {
-      label: "Pending approval",
       dot: "bg-amber-500",
       pill: "bg-amber-50 text-amber-800",
     };
@@ -191,14 +176,12 @@ function getStatusMeta(status?: ListingStatus) {
 
   if (status === "DRAFT") {
     return {
-      label: "Draft",
       dot: "bg-[#717171]",
       pill: "bg-white text-[#222222]",
     };
   }
 
   return {
-    label: "Inactive",
     dot: "bg-[#e07912]",
     pill: "bg-white text-[#222222]",
   };
@@ -221,17 +204,9 @@ function isListingStatusLocked(item: HostListingItem) {
 }
 
 function getToggleStatusLabel(item: HostListingItem) {
-  if (isListingSuspended(item)) return "Suspended";
-  if (isListingPendingApproval(item)) return "Pending approval";
-  return isListingActive(item) ? "Deactivate" : "Activate";
-}
-
-function getActionErrorMessage(error: unknown, fallback: string) {
-  if (isAxiosError<{ message?: string }>(error)) {
-    return error.response?.data?.message ?? fallback;
-  }
-
-  return fallback;
+  if (isListingSuspended(item)) return "Bị đình chỉ";
+  if (isListingPendingApproval(item)) return "Chờ duyệt";
+  return isListingActive(item) ? "Tạm ngừng" : "Kích hoạt";
 }
 
 function StatusBadge({ status }: { status?: ListingStatus }) {
@@ -240,7 +215,7 @@ function StatusBadge({ status }: { status?: ListingStatus }) {
   return (
     <span className="inline-flex items-center gap-2 text-sm text-[#5f5f5f]">
       <span className={`size-2.5 rounded-full ${meta.dot}`} />
-      {meta.label}
+      {enumLabel(status ?? "INACTIVE")}
     </span>
   );
 }
@@ -253,7 +228,7 @@ function StatusPill({ status }: { status?: ListingStatus }) {
       className={`inline-flex h-10 items-center gap-2 rounded-full px-4 text-sm font-semibold shadow-sm ${meta.pill}`}
     >
       <span className={`size-2.5 rounded-full ${meta.dot}`} />
-      {meta.label}
+      {enumLabel(status ?? "INACTIVE")}
     </span>
   );
 }
@@ -349,7 +324,7 @@ export default function HostListingsPage() {
       setItems(normalizeItems(response.data));
     } catch {
       if (requestId !== requestIdRef.current) return;
-      setError("Unable to load your listings.");
+      setError("Không thể tải chỗ ở của bạn.");
     } finally {
       if (requestId === requestIdRef.current) setLoading(false);
     }
@@ -383,7 +358,7 @@ export default function HostListingsPage() {
     if (!token) return;
 
     await runMutation(async () => {
-      if (!window.confirm("Delete this listing?")) return;
+      if (!window.confirm("Xóa chỗ ở này?")) return;
 
       setSavingId(`delete-${listingId}`);
       try {
@@ -394,9 +369,7 @@ export default function HostListingsPage() {
           void loadListings();
         }
       } catch (error) {
-        window.alert(
-          getActionErrorMessage(error, "Unable to delete this listing."),
-        );
+        window.alert(extractApiErrorMessage(error, "Không thể xóa chỗ ở này."));
       } finally {
         setSavingId("");
       }
@@ -407,12 +380,14 @@ export default function HostListingsPage() {
     if (!token) return;
     if (isListingSuspended(item)) {
       window.alert(
-        "This listing is suspended by admin and cannot be activated.",
+        "Chỗ ở này đang bị quản trị viên đình chỉ nên không thể kích hoạt.",
       );
       return;
     }
     if (isListingPendingApproval(item)) {
-      window.alert("This listing is pending approval and cannot be toggled.");
+      window.alert(
+        "Chỗ ở này đang chờ duyệt nên không thể thay đổi trạng thái.",
+      );
       return;
     }
 
@@ -427,17 +402,17 @@ export default function HostListingsPage() {
         }
         window.alert(
           nextAction === "activate"
-            ? "Listing activated successfully."
-            : "Listing deactivated successfully.",
+            ? "Đã kích hoạt chỗ ở."
+            : "Đã tạm ngừng chỗ ở.",
         );
         void loadListings();
       } catch (error) {
         window.alert(
-          getActionErrorMessage(
+          extractApiErrorMessage(
             error,
             nextAction === "activate"
-              ? "Unable to activate this listing."
-              : "Unable to deactivate this listing.",
+              ? "Không thể kích hoạt chỗ ở này."
+              : "Không thể tạm ngừng chỗ ở này.",
           ),
         );
       } finally {
@@ -450,7 +425,7 @@ export default function HostListingsPage() {
     return (
       <main className="mx-auto max-w-5xl px-6 pb-12">
         <div className="rounded-[14px] border border-[#dddddd] bg-white p-8">
-          Please log in to manage listings.
+          Vui lòng đăng nhập để quản lý chỗ ở.
         </div>
       </main>
     );
@@ -461,16 +436,16 @@ export default function HostListingsPage() {
       <main className="mx-auto max-w-5xl px-6 pb-12">
         <div className="rounded-[14px] border border-[#dddddd] bg-white p-8">
           <p className="text-xl font-semibold text-[#222222]">
-            Only hosts can manage listings
+            Chỉ chủ nhà mới có thể quản lý chỗ ở
           </p>
           <p className="mt-2 text-[#6a6a6a]">
-            Finish host onboarding to create and edit places.
+            Hoàn tất đăng ký chủ nhà để tạo và chỉnh sửa chỗ ở.
           </p>
           <Link
             href="/host/become"
             className="mt-6 inline-flex h-11 items-center justify-center rounded-lg bg-[#222222] px-5 text-sm font-semibold text-white"
           >
-            Become a host
+            Trở thành chủ nhà
           </Link>
         </div>
       </main>
@@ -482,7 +457,7 @@ export default function HostListingsPage() {
       <section className="mx-auto w-full max-w-[1720px] px-6 py-10 sm:px-10 lg:px-16">
         <div className="flex items-start justify-between gap-6">
           <h1 className="text-[32px] font-semibold leading-tight tracking-normal">
-            Your listings
+            Chỗ ở của bạn
           </h1>
 
           <div className="flex items-center gap-4">
@@ -496,13 +471,13 @@ export default function HostListingsPage() {
               className="flex size-12 items-center justify-center rounded-full bg-[#f2f2f2] text-[#222222] transition hover:bg-[#ebebeb]"
               aria-label={
                 viewMode === "table"
-                  ? "Show listings as cards"
-                  : "Show listings as table"
+                  ? "Hiển thị chỗ ở dạng thẻ"
+                  : "Hiển thị chỗ ở dạng bảng"
               }
               title={
                 viewMode === "table"
-                  ? "Show listings as cards"
-                  : "Show listings as table"
+                  ? "Hiển thị chỗ ở dạng thẻ"
+                  : "Hiển thị chỗ ở dạng bảng"
               }
             >
               {viewMode === "table" ? (
@@ -514,8 +489,8 @@ export default function HostListingsPage() {
             <Link
               href="/host/listings/new"
               className="flex size-12 items-center justify-center rounded-full bg-[#f2f2f2] text-[#222222] transition hover:bg-[#ebebeb]"
-              aria-label="Create listing"
-              title="Create listing"
+              aria-label="Tạo chỗ ở"
+              title="Tạo chỗ ở"
             >
               <Plus className="size-6" />
             </Link>
@@ -535,7 +510,7 @@ export default function HostListingsPage() {
               <input
                 value={searchInput}
                 onChange={(event) => setSearchInput(event.target.value)}
-                placeholder="Search by listing name or city"
+                placeholder="Tìm theo tên chỗ ở hoặc thành phố"
                 className="min-w-0 flex-1 bg-transparent text-sm text-[#222222] outline-none placeholder:text-[#6a6a6a]"
               />
               {keyword ? (
@@ -543,7 +518,7 @@ export default function HostListingsPage() {
                   type="button"
                   onClick={handleClearSearch}
                   className="inline-flex size-8 items-center justify-center rounded-full text-[#6a6a6a] hover:bg-[#f2f2f2]"
-                  aria-label="Clear listing search"
+                  aria-label="Xóa tìm kiếm"
                 >
                   <X className="size-4" />
                 </button>
@@ -553,23 +528,23 @@ export default function HostListingsPage() {
               type="submit"
               className="inline-flex h-12 items-center justify-center rounded-full bg-[#222222] px-5 text-sm font-semibold text-white transition hover:bg-black"
             >
-              Search
+              Tìm kiếm
             </button>
           </form>
 
           <div className="flex flex-wrap items-center gap-2">
             {statusFilters.map((option) => (
               <button
-                key={option.value}
+                key={option}
                 type="button"
-                onClick={() => handleStatusFilter(option.value)}
+                onClick={() => handleStatusFilter(option)}
                 className={`h-10 rounded-full border px-4 text-sm font-semibold transition ${
-                  statusFilter === option.value
+                  statusFilter === option
                     ? "border-[#222222] bg-[#222222] text-white"
                     : "border-[#dddddd] bg-white text-[#222222] hover:border-[#222222]"
                 }`}
               >
-                {option.label}
+                {option === "ALL" ? "Tất cả" : enumLabel(option)}
               </button>
             ))}
           </div>
@@ -578,9 +553,9 @@ export default function HostListingsPage() {
         {!loading && !error && totalElements > 0 ? (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-[#6a6a6a]">
             <p>
-              Showing {(page - 1) * LISTINGS_PAGE_SIZE + 1}-
-              {Math.min(page * LISTINGS_PAGE_SIZE, totalElements)} of{" "}
-              {totalElements} listings
+              Hiển thị {(page - 1) * LISTINGS_PAGE_SIZE + 1}-
+              {Math.min(page * LISTINGS_PAGE_SIZE, totalElements)} trên{" "}
+              {totalElements} chỗ ở
             </p>
             <div className="flex items-center gap-2">
               <button
@@ -588,7 +563,7 @@ export default function HostListingsPage() {
                 onClick={() => setPage((current) => Math.max(1, current - 1))}
                 disabled={page <= 1}
                 className="inline-flex size-10 items-center justify-center rounded-full border border-[#dddddd] text-[#222222] transition hover:border-[#222222] disabled:cursor-not-allowed disabled:opacity-35"
-                aria-label="Previous listings page"
+                aria-label="Trang chỗ ở trước"
               >
                 <ChevronLeft className="size-4" />
               </button>
@@ -602,7 +577,7 @@ export default function HostListingsPage() {
                 }
                 disabled={page >= totalPages}
                 className="inline-flex size-10 items-center justify-center rounded-full border border-[#dddddd] text-[#222222] transition hover:border-[#222222] disabled:cursor-not-allowed disabled:opacity-35"
-                aria-label="Next listings page"
+                aria-label="Trang chỗ ở sau"
               >
                 <ChevronRight className="size-4" />
               </button>
@@ -613,7 +588,7 @@ export default function HostListingsPage() {
         {loading ? (
           <div className="mt-20 flex items-center gap-3 text-[#6a6a6a]">
             <Loader2 className="size-5 animate-spin" />
-            Loading listings...
+            Đang tải chỗ ở...
           </div>
         ) : error ? (
           <div className="mt-12 rounded-[14px] border border-red-100 bg-red-50 p-6 text-[#c13515]">
@@ -623,13 +598,13 @@ export default function HostListingsPage() {
           <div className="mt-12 rounded-[14px] border border-[#dddddd] bg-white p-8">
             <p className="text-lg font-semibold text-[#222222]">
               {keyword || statusFilter !== "ALL"
-                ? "No listings match your filters"
-                : "No listings yet"}
+                ? "Không có chỗ ở nào khớp với bộ lọc"
+                : "Chưa có chỗ ở nào"}
             </p>
             <p className="mt-1 text-[#6a6a6a]">
               {keyword || statusFilter !== "ALL"
-                ? "Try another name, city, or status."
-                : "Start with the basics, then add pricing, photos, and rules."}
+                ? "Hãy thử tên, thành phố hoặc trạng thái khác."
+                : "Bắt đầu với thông tin cơ bản, sau đó thêm giá, ảnh và nội quy."}
             </p>
           </div>
         ) : viewMode === "table" ? (
@@ -637,10 +612,10 @@ export default function HostListingsPage() {
             <table className="w-full min-w-[920px] border-separate border-spacing-y-6">
               <thead>
                 <tr className="text-left text-sm font-semibold text-[#222222]">
-                  <th className="w-[38%] px-10 py-2">Listing</th>
-                  <th className="w-[16%] px-5 py-2">Type</th>
-                  <th className="w-[27%] px-5 py-2">Location</th>
-                  <th className="w-[19%] px-5 py-2">Status</th>
+                  <th className="w-[38%] px-10 py-2">Chỗ ở</th>
+                  <th className="w-[16%] px-5 py-2">Loại</th>
+                  <th className="w-[27%] px-5 py-2">Vị trí</th>
+                  <th className="w-[19%] px-5 py-2">Trạng thái</th>
                 </tr>
               </thead>
               <tbody>
@@ -663,7 +638,7 @@ export default function HostListingsPage() {
                       {getListingType(item)}
                     </td>
                     <td className="px-5 py-1 text-base text-[#6a6a6a]">
-                      {item.location || item.city || "Add location"}
+                      {item.location || item.city || "Thêm vị trí"}
                     </td>
                     <td className="px-5 py-1">
                       <div className="flex items-center justify-between gap-4">
@@ -672,18 +647,18 @@ export default function HostListingsPage() {
                           <Link
                             href={`/host/listings/${item.id}`}
                             className="inline-flex h-9 items-center gap-2 rounded-full bg-[#f2f2f2] px-3 text-xs font-semibold text-[#222222] hover:bg-[#ebebeb]"
-                            aria-label={`Edit ${getListingTitle(item)}`}
+                            aria-label={`Chỉnh sửa ${getListingTitle(item)}`}
                           >
                             <Pencil className="size-4" />
-                            Edit
+                            Chỉnh sửa
                           </Link>
                           <Link
                             href={`/host/reservations?listingId=${item.id}`}
                             className="inline-flex h-9 items-center gap-2 rounded-full bg-[#f2f2f2] px-3 text-xs font-semibold text-[#222222] hover:bg-[#ebebeb]"
-                            aria-label={`Reservations for ${getListingTitle(item)}`}
+                            aria-label={`Lượt đặt phòng của ${getListingTitle(item)}`}
                           >
                             <CalendarCheck className="size-4" />
-                            Booking
+                            Lượt đặt
                           </Link>
                           <button
                             type="button"
@@ -697,9 +672,9 @@ export default function HostListingsPage() {
                             aria-label={`${getToggleStatusLabel(item)} ${getListingTitle(item)}`}
                             title={
                               isListingSuspended(item)
-                                ? "Suspended listings can only be restored by admin"
+                                ? "Chỗ ở bị đình chỉ chỉ có thể được quản trị viên khôi phục"
                                 : isListingPendingApproval(item)
-                                  ? "Listing is awaiting admin approval"
+                                  ? "Chỗ ở đang chờ quản trị viên duyệt"
                                   : getToggleStatusLabel(item)
                             }
                           >
@@ -720,14 +695,14 @@ export default function HostListingsPage() {
                             onClick={() => void handleDelete(item.id)}
                             disabled={savingId === `delete-${item.id}`}
                             className="inline-flex h-9 items-center gap-2 rounded-full bg-[#f2f2f2] px-3 text-xs font-semibold text-[#c13515] hover:bg-[#ebebeb] disabled:opacity-60"
-                            aria-label={`Delete ${getListingTitle(item)}`}
+                            aria-label={`Xóa ${getListingTitle(item)}`}
                           >
                             {savingId === `delete-${item.id}` ? (
                               <Loader2 className="size-4 animate-spin" />
                             ) : (
                               <Trash2 className="size-4" />
                             )}
-                            Delete
+                            Xóa
                           </button>
                         </div>
                       </div>
@@ -758,7 +733,7 @@ export default function HostListingsPage() {
                   <p className="mt-0.5 line-clamp-1 text-[13px] text-[#6a6a6a]">
                     {getListingType(item)}
                     {item.location || item.city
-                      ? ` in ${item.location || item.city}`
+                      ? ` tại ${item.location || item.city}`
                       : ""}
                   </p>
                 </Link>
@@ -769,14 +744,14 @@ export default function HostListingsPage() {
                     className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[#f2f2f2] px-2.5 text-[11px] font-semibold text-[#222222] hover:bg-[#ebebeb]"
                   >
                     <Pencil className="size-3.5" />
-                    Edit
+                    Chỉnh sửa
                   </Link>
                   <Link
                     href={`/host/reservations?listingId=${item.id}`}
                     className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[#f2f2f2] px-2.5 text-[11px] font-semibold text-[#222222] hover:bg-[#ebebeb]"
                   >
                     <CalendarCheck className="size-3.5" />
-                    Booking
+                    Lượt đặt
                   </Link>
                   <button
                     type="button"
@@ -789,9 +764,9 @@ export default function HostListingsPage() {
                     className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[#f2f2f2] px-2.5 text-[11px] font-semibold text-[#222222] hover:bg-[#ebebeb] disabled:cursor-not-allowed disabled:opacity-60"
                     title={
                       isListingSuspended(item)
-                        ? "Suspended listings can only be restored by admin"
+                        ? "Chỗ ở bị đình chỉ chỉ có thể được quản trị viên khôi phục"
                         : isListingPendingApproval(item)
-                          ? "Listing is awaiting admin approval"
+                          ? "Chỗ ở đang chờ quản trị viên duyệt"
                           : getToggleStatusLabel(item)
                     }
                   >
@@ -818,7 +793,7 @@ export default function HostListingsPage() {
                     ) : (
                       <Trash2 className="size-3.5" />
                     )}
-                    Delete
+                    Xóa
                   </button>
                 </div>
               </article>

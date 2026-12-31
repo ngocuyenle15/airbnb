@@ -11,7 +11,7 @@ describe("date helpers", () => {
   });
 
   it("formats the calendar day that was stored", () => {
-    expect(formatDate("2026-12-01")).toBe("Dec 1, 2026");
+    expect(formatDate("2026-12-01")).toBe("1 thg 12, 2026");
   });
 
   it("counts calendar nights, also across DST changes", () => {

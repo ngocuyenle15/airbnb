@@ -66,6 +66,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { useSingleFlight } from "@/hooks/useSingleFlight";
 import { formatCurrency } from "@/lib/utils";
 import type { BookingStatus } from "@/types/booking.type";
+import { enumLabel } from "@/lib/labels";
+import { backendMessage } from "@/lib/backend-messages";
 
 const statusOptions: Array<BookingStatus | "ALL"> = [
   "ALL",
@@ -107,41 +109,87 @@ function getSummaryCode(item: AdminReservationSummary) {
 }
 
 function getGuestLabel(item: AdminReservationSummary) {
-  return item.guestName?.trim() || "Guest name unavailable";
+  return item.guestName?.trim() || "Chưa có tên khách";
 }
 
 function getHostLabel(item: AdminReservationSummary) {
-  return item.hostName?.trim() || "Host name unavailable";
+  return item.hostName?.trim() || "Chưa có tên chủ nhà";
 }
 
 function getListingLabel(item: AdminReservationSummary) {
-  return item.listingTitle?.trim() || "Listing title unavailable";
+  return item.listingTitle?.trim() || "Chưa có tên chỗ ở";
 }
+
+// booking-service sends the timeline texts in English.
+const timelineTexts: Record<string, { label: string; description: string }> = {
+  created: {
+    label: "Đã tạo đặt phòng",
+    description: "Yêu cầu đặt phòng đã được ghi nhận.",
+  },
+  paid: {
+    label: "Đã xác nhận thanh toán",
+    description: "Thanh toán thành công và lượt đặt phòng đã được xác nhận.",
+  },
+  "checked-in": {
+    label: "Đã nhận phòng",
+    description: "Khách đã bắt đầu lưu trú.",
+  },
+  "check-in": {
+    label: "Ngày nhận phòng dự kiến",
+    description: "Dự kiến bắt đầu lưu trú.",
+  },
+  "checked-out": {
+    label: "Đã trả phòng",
+    description: "Khách đã kết thúc lưu trú.",
+  },
+  "check-out": {
+    label: "Ngày trả phòng dự kiến",
+    description: "Dự kiến kết thúc lưu trú.",
+  },
+  completed: {
+    label: "Đã hoàn tất đặt phòng",
+    description: "Đã hết thời hạn đánh giá và khiếu nại sau khi trả phòng.",
+  },
+  cancelled: {
+    label: "Đã hủy đặt phòng",
+    description: "Lượt đặt phòng đã bị hủy.",
+  },
+};
 
 function getDetailTimeline(
   detail: AdminReservationDetail | null,
   summary: AdminReservationSummary | null,
 ) {
-  if (detail?.timeline?.length) return detail.timeline;
+  if (detail?.timeline?.length) {
+    return detail.timeline.map((item) => {
+      const text = timelineTexts[item.key];
+      if (!text) return item;
+      return {
+        ...item,
+        label: text.label,
+        // A cancellation carries the reason typed by a person: keep it.
+        description:
+          (item.key === "cancelled" && backendMessage(item.description)) ||
+          text.description,
+      };
+    });
+  }
   if (!summary) return [];
 
   return [
     {
       key: "created",
-      label: "Booking created",
-      description: "Reservation request entered the booking lifecycle.",
+      ...timelineTexts.created,
       occurredAt: summary.createdAt,
     },
     {
       key: "check-in",
-      label: "Check-in date",
-      description: "Expected start of stay.",
+      ...timelineTexts["check-in"],
       occurredAt: summary.checkInDate,
     },
     {
       key: "check-out",
-      label: "Check-out date",
-      description: "Expected end of stay.",
+      ...timelineTexts["check-out"],
       occurredAt: summary.checkOutDate,
     },
   ];
@@ -160,7 +208,7 @@ function DetailLine({
         {label}
       </p>
       <p className="mt-2 break-words text-sm font-medium text-[#222222]">
-        {value || "Not available"}
+        {value || "Chưa có"}
       </p>
     </div>
   );
@@ -228,7 +276,7 @@ export function ReservationsManagementModule() {
         setError(
           getAdminErrorMessage(
             err,
-            "GET /bookings/admin/reservations is not available yet. Detail placeholders remain visible.",
+            "Chưa tải được danh sách đặt phòng (GET /bookings/admin/reservations).",
           ),
         );
       })
@@ -289,7 +337,7 @@ export function ReservationsManagementModule() {
         setDetailError(
           getAdminErrorMessage(
             err,
-            "GET /bookings/admin/reservations/{bookingId} is not available yet. Showing data from the reservation list row.",
+            "Chưa tải được chi tiết đặt phòng (GET /bookings/admin/reservations/{bookingId}). Đang hiển thị dữ liệu từ danh sách.",
           ),
         );
       })
@@ -347,7 +395,7 @@ export function ReservationsManagementModule() {
         setForceCancelReason("");
         setForceCancelAdminNote("");
         setForceCancelRefundAmount("");
-        setForceCancelSuccess("Reservation has been force cancelled.");
+        setForceCancelSuccess("Đã buộc hủy lượt đặt phòng.");
 
         try {
           const refreshed = await getAdminReservationDetail(token, bookingId);
@@ -360,7 +408,7 @@ export function ReservationsManagementModule() {
       });
     } catch (err) {
       setForceCancelError(
-        getAdminErrorMessage(err, "Unable to force cancel this reservation."),
+        getAdminErrorMessage(err, "Không thể buộc hủy lượt đặt phòng này."),
       );
     }
   }
@@ -368,23 +416,23 @@ export function ReservationsManagementModule() {
   return (
     <>
       <AdminPageHeader
-        eyebrow="Reservations"
-        title="Bookings and reservations management"
-        description="Review reservations, filter operational queues and inspect booking detail before admin action."
+        eyebrow="Đặt phòng"
+        title="Quản lý đặt phòng"
+        description="Xem lượt đặt phòng, lọc theo hàng đợi vận hành và kiểm tra chi tiết trước khi thao tác."
       />
       <div className="mx-auto max-w-[1280px] space-y-6 p-5 sm:p-8">
         <div className="grid gap-4 md:grid-cols-2">
           <AdminMetricCard
-            label="Loaded"
+            label="Đã tải"
             value={metrics.total}
-            note="Admin list response rows."
+            note="Số dòng đã tải trong danh sách."
             accent="brand"
             icon={TicketCheck}
           />
           <AdminMetricCard
-            label="Admin cancelled"
+            label="Quản trị viên đã hủy"
             value={metrics.adminCancelled}
-            note="CANCELLED_BY_ADMIN bookings."
+            note="Các lượt đặt phòng do quản trị viên hủy."
             accent="danger"
             icon={Ban}
           />
@@ -392,8 +440,8 @@ export function ReservationsManagementModule() {
 
         <AdminCard className="p-0">
           <AdminSectionHeader
-            title="Reservation filters"
-            description="Use precise filters for status, stay dates and identities. Search never creates holds or bookings."
+            title="Bộ lọc đặt phòng"
+            description="Lọc chính xác theo trạng thái, ngày lưu trú và người liên quan. Việc tìm kiếm không tạo giữ chỗ hay đặt phòng."
             action={
               <Button
                 type="button"
@@ -401,12 +449,12 @@ export function ReservationsManagementModule() {
                 className="h-10 rounded-[8px]"
                 onClick={resetFilters}
               >
-                Reset
+                Đặt lại
               </Button>
             }
           />
           <div className="grid gap-3 p-5 md:grid-cols-2 xl:grid-cols-4">
-            <FieldLabel label="Status">
+            <FieldLabel label="Trạng thái">
               <Select
                 value={filters.status}
                 onValueChange={(value) =>
@@ -414,18 +462,20 @@ export function ReservationsManagementModule() {
                 }
               >
                 <SelectTrigger className="h-14 w-full rounded-full bg-white px-5">
-                  <SelectValue placeholder="Status" />
+                  <SelectValue placeholder="Trạng thái" />
                 </SelectTrigger>
                 <SelectContent>
                   {statusOptions.map((option) => (
                     <SelectItem key={option} value={option}>
-                      {option === "ALL" ? "All statuses" : option}
+                      {option === "ALL"
+                        ? "Tất cả trạng thái"
+                        : enumLabel(option)}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </FieldLabel>
-            <FieldLabel label="Check-in from">
+            <FieldLabel label="Nhận phòng từ">
               <Input
                 type="date"
                 value={filters.checkInFrom}
@@ -435,7 +485,7 @@ export function ReservationsManagementModule() {
                 className="h-14 rounded-[8px]"
               />
             </FieldLabel>
-            <FieldLabel label="Check-in to">
+            <FieldLabel label="Nhận phòng đến">
               <Input
                 type="date"
                 value={filters.checkInTo}
@@ -445,46 +495,46 @@ export function ReservationsManagementModule() {
                 className="h-14 rounded-[8px]"
               />
             </FieldLabel>
-            <FieldLabel label="Booking code">
+            <FieldLabel label="Mã đặt phòng">
               <Input
                 value={filters.bookingCode}
                 onChange={(event) =>
                   updateFilter("bookingCode", event.target.value)
                 }
-                placeholder="Reservation code"
+                placeholder="Mã đặt phòng"
                 className="h-14 rounded-[8px]"
               />
             </FieldLabel>
-            <FieldLabel label="Guest">
+            <FieldLabel label="Khách">
               <Input
                 value={filters.guest}
                 onChange={(event) => updateFilter("guest", event.target.value)}
-                placeholder="Guest name"
+                placeholder="Tên khách"
                 className="h-14 rounded-[8px]"
               />
             </FieldLabel>
-            <FieldLabel label="Host">
+            <FieldLabel label="Chủ nhà">
               <Input
                 value={filters.host}
                 onChange={(event) => updateFilter("host", event.target.value)}
-                placeholder="Host name"
+                placeholder="Tên chủ nhà"
                 className="h-14 rounded-[8px]"
               />
             </FieldLabel>
-            <FieldLabel label="Listing">
+            <FieldLabel label="Chỗ ở">
               <Input
                 value={filters.listing}
                 onChange={(event) =>
                   updateFilter("listing", event.target.value)
                 }
-                placeholder="Listing title"
+                placeholder="Tên chỗ ở"
                 className="h-14 rounded-[8px]"
               />
             </FieldLabel>
             <div className="flex items-end">
               <div className="flex h-14 w-full items-center gap-3 rounded-full border border-[#dddddd] bg-[#f7f7f7] px-5 text-sm text-[#6a6a6a]">
                 <CalendarDays className="size-4 text-[#222222]" />
-                Reservation lifecycle
+                Vòng đời đặt phòng
               </div>
             </div>
           </div>
@@ -492,29 +542,29 @@ export function ReservationsManagementModule() {
 
         <AdminCard className="p-0">
           <AdminSectionHeader
-            title="Reservation queue"
-            description="Open detail to review booking info, parties, payment, refunds and timeline."
+            title="Hàng đợi đặt phòng"
+            description="Mở chi tiết để xem thông tin đặt phòng, các bên, thanh toán, hoàn tiền và tiến trình."
           />
           <div className="p-5">
             {loading ? <AdminLoadingRows /> : null}
             {!loading && error ? <AdminErrorState description={error} /> : null}
             {!loading && !error && items.length === 0 ? (
               <AdminEmptyState
-                title="No reservations returned"
-                description="No rows matched the current filters, or the backend returned an empty admin reservation list."
+                title="Không có lượt đặt phòng nào"
+                description="Không có kết quả nào khớp với bộ lọc hiện tại."
               />
             ) : null}
             {!loading && !error && items.length > 0 ? (
               <Table className="min-w-[980px]">
                 <TableHeader>
                   <TableRow className="hover:bg-transparent">
-                    <TableHead>Booking</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Stay</TableHead>
-                    <TableHead>Guest</TableHead>
-                    <TableHead>Host</TableHead>
-                    <TableHead>Total</TableHead>
-                    <TableHead className="text-right">Action</TableHead>
+                    <TableHead>Đặt phòng</TableHead>
+                    <TableHead>Trạng thái</TableHead>
+                    <TableHead>Lưu trú</TableHead>
+                    <TableHead>Khách</TableHead>
+                    <TableHead>Chủ nhà</TableHead>
+                    <TableHead>Tổng cộng</TableHead>
+                    <TableHead className="text-right">Thao tác</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -546,7 +596,7 @@ export function ReservationsManagementModule() {
                           className="h-9 rounded-[8px]"
                           onClick={() => openDetail(item)}
                         >
-                          Detail
+                          Chi tiết
                         </Button>
                       </TableCell>
                     </TableRow>
@@ -557,14 +607,14 @@ export function ReservationsManagementModule() {
             {/* The endpoint returns a plain page (no total), so a full page means "maybe more". */}
             {!loading && !error && (page > 0 || items.length > 0) ? (
               <div className="flex items-center justify-end gap-3 border-t border-[#ebebeb] px-4 py-3 text-sm text-[#6a6a6a]">
-                <span>Page {page + 1}</span>
+                <span>Trang {page + 1}</span>
                 <Button
                   variant="outline"
                   size="sm"
                   disabled={page === 0}
                   onClick={() => setPage((current) => Math.max(0, current - 1))}
                 >
-                  Previous
+                  Trước
                 </Button>
                 <Button
                   variant="outline"
@@ -572,7 +622,7 @@ export function ReservationsManagementModule() {
                   disabled={items.length < RESERVATIONS_PAGE_SIZE}
                   onClick={() => setPage((current) => current + 1)}
                 >
-                  Next
+                  Tiếp
                 </Button>
               </div>
             ) : null}
@@ -588,11 +638,11 @@ export function ReservationsManagementModule() {
           <SheetHeader className="border-b border-[#ebebeb]">
             <SheetTitle className="text-[22px] font-medium tracking-[-0.02em] text-[#222222]">
               {selected
-                ? `Reservation ${getSummaryCode(selected)}`
-                : "Reservation detail"}
+                ? `Đặt phòng ${getSummaryCode(selected)}`
+                : "Chi tiết đặt phòng"}
             </SheetTitle>
             <SheetDescription>
-              Reservation detail view for operational review.
+              Xem chi tiết đặt phòng để kiểm tra vận hành.
             </SheetDescription>
           </SheetHeader>
 
@@ -617,7 +667,7 @@ export function ReservationsManagementModule() {
                           setForceCancelOpen(true);
                         }}
                       >
-                        Force cancel
+                        Buộc hủy
                       </Button>
                     ) : null}
                     <Button
@@ -626,7 +676,7 @@ export function ReservationsManagementModule() {
                       className="h-10 rounded-[8px]"
                     >
                       <Link href="/admin/refunds">
-                        View refund records
+                        Xem các khoản hoàn tiền
                         <ExternalLink className="ml-2 size-3.5" />
                       </Link>
                     </Button>
@@ -642,30 +692,30 @@ export function ReservationsManagementModule() {
                 {detailLoading ? <AdminLoadingRows rows={3} /> : null}
                 {!detailLoading && detailError ? (
                   <AdminErrorState
-                    title="Detail endpoint placeholder"
+                    title="Chưa tải được chi tiết"
                     description={detailError}
                   />
                 ) : null}
 
                 <section>
                   <h3 className="text-base font-semibold text-[#222222]">
-                    Booking info
+                    Thông tin đặt phòng
                   </h3>
                   <div className="mt-3 grid gap-3 sm:grid-cols-2">
                     <DetailLine
-                      label="Reservation code"
+                      label="Mã đặt phòng"
                       value={
                         detail?.reservationCode ?? selected.reservationCode
                       }
                     />
                     <DetailLine
-                      label="Check-in"
+                      label="Nhận phòng"
                       value={formatAdminDate(
                         detail?.checkInDate ?? selected.checkInDate,
                       )}
                     />
                     <DetailLine
-                      label="Check-out"
+                      label="Trả phòng"
                       value={formatAdminDate(
                         detail?.checkOutDate ?? selected.checkOutDate,
                       )}
@@ -676,33 +726,33 @@ export function ReservationsManagementModule() {
                 <section className="grid gap-4 lg:grid-cols-3">
                   <div>
                     <h3 className="text-base font-semibold text-[#222222]">
-                      Guest
+                      Khách
                     </h3>
                     <div className="mt-3 space-y-3">
                       <DetailLine
-                        label="Name"
+                        label="Tên"
                         value={detail?.guest?.name ?? getGuestLabel(selected)}
                       />
                     </div>
                   </div>
                   <div>
                     <h3 className="text-base font-semibold text-[#222222]">
-                      Host
+                      Chủ nhà
                     </h3>
                     <div className="mt-3 space-y-3">
                       <DetailLine
-                        label="Name"
+                        label="Tên"
                         value={detail?.host?.name ?? getHostLabel(selected)}
                       />
                     </div>
                   </div>
                   <div>
                     <h3 className="text-base font-semibold text-[#222222]">
-                      Listing
+                      Chỗ ở
                     </h3>
                     <div className="mt-3 space-y-3">
                       <DetailLine
-                        label="Title"
+                        label="Tiêu đề"
                         value={
                           detail?.listing?.title ?? getListingLabel(selected)
                         }
@@ -714,17 +764,17 @@ export function ReservationsManagementModule() {
                 <section className="grid gap-4 lg:grid-cols-2">
                   <div>
                     <h3 className="text-base font-semibold text-[#222222]">
-                      Payment summary
+                      Tóm tắt thanh toán
                     </h3>
                     <div className="mt-3 grid gap-3">
                       <DetailLine
-                        label="Payment status"
-                        value={
-                          detail?.payment?.status ?? selected.paymentStatus
-                        }
+                        label="Trạng thái thanh toán"
+                        value={enumLabel(
+                          detail?.payment?.status ?? selected.paymentStatus,
+                        )}
                       />
                       <DetailLine
-                        label="Amount"
+                        label="Số tiền"
                         value={formatCurrency(
                           detail?.payment?.amount ?? selected.totalAmount,
                           detail?.payment?.currency ?? selected.currency,
@@ -734,7 +784,7 @@ export function ReservationsManagementModule() {
                   </div>
                   <div>
                     <h3 className="text-base font-semibold text-[#222222]">
-                      Refund summary
+                      Tóm tắt hoàn tiền
                     </h3>
                     <div className="mt-3 space-y-3">
                       {detail?.refunds?.length ? (
@@ -757,20 +807,19 @@ export function ReservationsManagementModule() {
                                       : "warning"
                                 }
                               >
-                                {refund.status}
+                                {enumLabel(refund.status)}
                               </TextStatusPill>
                             </div>
                             <p className="mt-2 text-xs text-[#6a6a6a]">
-                              {refund.businessCause?.replaceAll("_", " ") ??
-                                "Unknown"}{" "}
-                              / {formatAdminDate(refund.createdAt)}
+                              {enumLabel(refund.businessCause) ?? "Không rõ"} /{" "}
+                              {formatAdminDate(refund.createdAt)}
                             </p>
                           </div>
                         ))
                       ) : (
                         <DetailLine
-                          label="Refund records"
-                          value="No refund summary returned yet"
+                          label="Các khoản hoàn tiền"
+                          value="Chưa có thông tin hoàn tiền"
                         />
                       )}
                     </div>
@@ -779,7 +828,7 @@ export function ReservationsManagementModule() {
 
                 <section>
                   <h3 className="text-base font-semibold text-[#222222]">
-                    Timeline
+                    Tiến trình
                   </h3>
                   <div className="mt-4 space-y-4">
                     {timeline.map((item) => (
@@ -790,7 +839,7 @@ export function ReservationsManagementModule() {
                             {item.label}
                           </p>
                           <p className="mt-1 text-sm leading-6 text-[#6a6a6a]">
-                            {item.description ?? "No description"}
+                            {item.description ?? "Không có mô tả"}
                           </p>
                           <p className="mt-1 text-xs text-[#929292]">
                             {formatAdminDate(item.occurredAt)}
@@ -817,38 +866,38 @@ export function ReservationsManagementModule() {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Force cancel reservation</DialogTitle>
+            <DialogTitle>Buộc hủy đặt phòng</DialogTitle>
             <DialogDescription>
               {selected
-                ? `Force cancel reservation ${getSummaryCode(selected)}? This sets the booking status to CANCELLED_BY_ADMIN.`
+                ? `Buộc hủy lượt đặt phòng ${getSummaryCode(selected)}? Trạng thái sẽ chuyển thành "Quản trị viên đã hủy".`
                 : ""}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">
-            <FieldLabel label="Reason *">
+            <FieldLabel label="Lý do *">
               <Input
                 value={forceCancelReason}
                 onChange={(event) => {
                   setForceCancelReason(event.target.value);
                   if (forceCancelError) setForceCancelError(null);
                 }}
-                placeholder="Required cancellation reason"
+                placeholder="Lý do hủy (bắt buộc)"
                 disabled={forceCancelling}
               />
             </FieldLabel>
-            <FieldLabel label="Admin note *">
+            <FieldLabel label="Ghi chú của quản trị viên *">
               <Textarea
                 value={forceCancelAdminNote}
                 onChange={(event) => {
                   setForceCancelAdminNote(event.target.value);
                   if (forceCancelError) setForceCancelError(null);
                 }}
-                placeholder="Required internal audit note"
+                placeholder="Ghi chú kiểm tra nội bộ (bắt buộc)"
                 className="min-h-20"
                 disabled={forceCancelling}
               />
             </FieldLabel>
-            <FieldLabel label="Refund amount (optional)">
+            <FieldLabel label="Số tiền hoàn (không bắt buộc)">
               <Input
                 value={forceCancelRefundAmount}
                 onChange={(event) => {
@@ -856,22 +905,22 @@ export function ReservationsManagementModule() {
                   if (forceCancelError) setForceCancelError(null);
                 }}
                 inputMode="numeric"
-                placeholder="Leave empty for no refund"
+                placeholder="Để trống nếu không hoàn tiền"
                 aria-invalid={forceCancelRefundInvalid || undefined}
                 disabled={forceCancelling}
               />
               {forceCancelRefundAmount.trim() && forceCancelRefundInvalid ? (
                 <p className="text-xs text-red-600">
-                  Enter a whole number that is not above the refundable amount.
+                  Nhập số nguyên không vượt quá số tiền có thể hoàn.
                 </p>
               ) : null}
               {selected && !forceCancelRefundInvalid ? (
                 <p className="text-xs text-[#6a6a6a]">
                   {forceCancelRefund.amount
-                    ? `The guest will be refunded ${formatCurrency(forceCancelRefund.amount, selected.currency)}.`
-                    : "The booking will be cancelled without a refund."}
+                    ? `Khách sẽ được hoàn ${formatCurrency(forceCancelRefund.amount, selected.currency)}.`
+                    : "Lượt đặt phòng sẽ bị hủy mà không hoàn tiền."}
                   {forceCancelRemaining !== null
-                    ? ` Still refundable: ${formatCurrency(forceCancelRemaining, selected.currency)}.`
+                    ? ` Số tiền còn có thể hoàn: ${formatCurrency(forceCancelRemaining, selected.currency)}.`
                     : ""}
                 </p>
               ) : null}
@@ -895,7 +944,7 @@ export function ReservationsManagementModule() {
                 setForceCancelError(null);
               }}
             >
-              Cancel
+              Đóng
             </Button>
             <Button
               type="button"
@@ -909,10 +958,10 @@ export function ReservationsManagementModule() {
               onClick={() => void handleForceCancel()}
             >
               {forceCancelling
-                ? "Cancelling..."
+                ? "Đang hủy..."
                 : forceCancelRefund.amount
-                  ? "Confirm force cancel"
-                  : "Force cancel without refund"}
+                  ? "Xác nhận buộc hủy"
+                  : "Buộc hủy không hoàn tiền"}
             </Button>
           </DialogFooter>
         </DialogContent>

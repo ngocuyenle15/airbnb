@@ -34,6 +34,8 @@ import { parseBackendInstant } from "@/lib/server-clock";
 import { cn, formatCurrency } from "@/lib/utils";
 import type { RootState } from "@/store";
 import type { HostReservationResponse } from "@/types/booking.type";
+import { enumLabel } from "@/lib/labels";
+import { backendMessage } from "@/lib/backend-messages";
 
 const prefix = process.env.NEXT_PUBLIC_PREFIX as string;
 
@@ -72,12 +74,12 @@ function statusTone(status: string) {
 }
 
 function formatTransactionDate(value?: string | null) {
-  if (!value) return "Not scheduled";
+  if (!value) return "Chưa lên lịch";
 
   const ms = parseBackendInstant(value);
   if (Number.isNaN(ms)) return value;
 
-  return new Date(ms).toLocaleString("en-US", {
+  return new Date(ms).toLocaleString("vi-VN", {
     month: "short",
     day: "numeric",
     year: "numeric",
@@ -235,7 +237,7 @@ export default function HostTransactionsPage() {
         if (signal?.aborted || requestIdRef.current !== requestId) return;
         setTransactions([]);
         setReservations([]);
-        setError("Unable to load host income transactions.");
+        setError("Không thể tải giao dịch thu nhập của chủ nhà.");
       } finally {
         if (!signal?.aborted && requestIdRef.current === requestId) {
           setLoading(false);
@@ -317,10 +319,10 @@ export default function HostTransactionsPage() {
         <div className="mx-auto max-w-3xl rounded-[18px] border border-[#ebebeb] bg-white p-8 text-center">
           <AlertCircle className="mx-auto size-10 text-[#ff385c]" />
           <h1 className="mt-4 text-2xl font-semibold text-[#222222]">
-            Host access required
+            Cần quyền chủ nhà
           </h1>
           <p className="mt-2 text-sm text-[#6a6a6a]">
-            Sign in with a host account to view income transactions.
+            Đăng nhập bằng tài khoản chủ nhà để xem giao dịch thu nhập.
           </p>
         </div>
       </main>
@@ -333,13 +335,13 @@ export default function HostTransactionsPage() {
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <p className="text-sm font-semibold uppercase tracking-[0.16em] text-[#ff385c]">
-              Host income
+              Thu nhập của chủ nhà
             </p>
             <h1 className="mt-2 text-3xl font-semibold tracking-tight text-[#222222]">
-              Transactions
+              Giao dịch
             </h1>
             <p className="mt-2 max-w-2xl text-sm text-[#6a6a6a]">
-              Track payout income for your bookings after platform fees.
+              Theo dõi thu nhập từ các lượt đặt phòng sau khi trừ phí nền tảng.
             </p>
           </div>
           <Button
@@ -350,7 +352,7 @@ export default function HostTransactionsPage() {
             onClick={handleManualRefresh}
           >
             <RefreshCw className={cn("size-4", loading && "animate-spin")} />
-            Refresh
+            Làm mới
           </Button>
         </div>
 
@@ -358,27 +360,27 @@ export default function HostTransactionsPage() {
 
         <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           <SummaryCard
-            label="Completed income"
+            label="Thu nhập đã nhận"
             value={formatCurrencyTotals(completedIncome)}
-            detail="Paid out to your connected account"
+            detail="Đã chuyển vào tài khoản liên kết của bạn"
             icon={CircleDollarSign}
           />
           <SummaryCard
-            label="Pending income"
+            label="Thu nhập đang chờ"
             value={formatCurrencyTotals(pendingIncome)}
-            detail="Waiting for check-in, schedule, or retry"
+            detail="Đang chờ nhận phòng, lên lịch hoặc thử lại"
             icon={CalendarDays}
           />
           <SummaryCard
-            label="Transactions"
+            label="Giao dịch"
             value={String(transactions.length)}
-            detail="Payout records returned by payment-service"
+            detail="Tổng số khoản chi trả đã ghi nhận"
             icon={ArrowDownToLine}
           />
           <SummaryCard
-            label="Needs attention"
+            label="Cần xử lý"
             value={String(failedCount)}
-            detail="Failed or cancelled payout records"
+            detail="Các khoản chi trả thất bại hoặc đã hủy"
             icon={AlertCircle}
           />
         </section>
@@ -393,12 +395,12 @@ export default function HostTransactionsPage() {
           <div className="flex items-center justify-between border-b border-[#ebebeb] px-5 py-4">
             <div>
               <h2 className="text-base font-semibold text-[#222222]">
-                Income records
+                Lịch sử thu nhập
               </h2>
               <p className="text-sm text-[#6a6a6a]">
                 {transactions.length
-                  ? `Showing ${(page - 1) * PAGE_SIZE + 1}-${Math.min(page * PAGE_SIZE, transactions.length)} of ${transactions.length}`
-                  : "No records to display"}
+                  ? `Hiển thị ${(page - 1) * PAGE_SIZE + 1}-${Math.min(page * PAGE_SIZE, transactions.length)} trên ${transactions.length}`
+                  : "Không có bản ghi nào để hiển thị"}
               </p>
             </div>
           </div>
@@ -407,11 +409,11 @@ export default function HostTransactionsPage() {
             <table className="min-w-[820px] w-full text-left text-sm">
               <thead className="border-b border-[#ebebeb] bg-[#fafafa] text-xs uppercase text-[#6a6a6a]">
                 <tr>
-                  <th className="px-5 py-3 font-semibold">Amount</th>
-                  <th className="px-5 py-3 font-semibold">Listing</th>
-                  <th className="px-5 py-3 font-semibold">Method</th>
-                  <th className="px-5 py-3 font-semibold">Date</th>
-                  <th className="px-5 py-3 font-semibold">Status</th>
+                  <th className="px-5 py-3 font-semibold">Số tiền</th>
+                  <th className="px-5 py-3 font-semibold">Chỗ ở</th>
+                  <th className="px-5 py-3 font-semibold">Phương thức</th>
+                  <th className="px-5 py-3 font-semibold">Ngày</th>
+                  <th className="px-5 py-3 font-semibold">Trạng thái</th>
                 </tr>
               </thead>
               <tbody>
@@ -448,7 +450,7 @@ export default function HostTransactionsPage() {
                             );
                             const listingTitle =
                               reservation?.listingTitle?.trim() ||
-                              "Listing title unavailable";
+                              "Chưa có tên chỗ ở";
 
                             return (
                               <>
@@ -468,8 +470,7 @@ export default function HostTransactionsPage() {
                           })()}
                         </td>
                         <td className="px-5 py-4 text-[#4a4a4a]">
-                          {transaction.payoutMethod?.replaceAll("_", " ") ??
-                            "Payout"}
+                          {enumLabel(transaction.payoutMethod) ?? "Chi trả"}
                         </td>
                         <td className="px-5 py-4 text-[#4a4a4a]">
                           {formatTransactionDate(transaction.createdAt)}
@@ -482,13 +483,13 @@ export default function HostTransactionsPage() {
                               statusTone(transaction.status),
                             )}
                           >
-                            {transaction.status.replaceAll("_", " ")}
+                            {enumLabel(transaction.status)}
                           </Badge>
                           {["FAILED", "CANCELLED"].includes(
                             transaction.status?.toUpperCase(),
                           ) && transaction.failureReason ? (
                             <p className="mt-1 max-w-[220px] text-xs text-rose-700">
-                              {transaction.failureReason}
+                              {backendMessage(transaction.failureReason)}
                             </p>
                           ) : null}
                         </td>
@@ -502,10 +503,10 @@ export default function HostTransactionsPage() {
             <div className="px-5 py-12 text-center">
               <CircleDollarSign className="mx-auto size-10 text-[#b0b0b0]" />
               <h3 className="mt-4 text-lg font-semibold text-[#222222]">
-                No income transactions yet
+                Chưa có giao dịch thu nhập nào
               </h3>
               <p className="mt-2 text-sm text-[#6a6a6a]">
-                Completed guest payments will create payout records here.
+                Khi khách thanh toán xong, các khoản chi trả sẽ xuất hiện ở đây.
               </p>
             </div>
           ) : null}
@@ -513,7 +514,7 @@ export default function HostTransactionsPage() {
           {!loading && transactions.length > 0 ? (
             <div className="flex items-center justify-between border-t border-[#ebebeb] px-5 py-4">
               <p className="text-sm text-[#6a6a6a]">
-                Page {page} of {totalPages}
+                Trang {page} trên {totalPages}
               </p>
               <div className="flex items-center gap-2">
                 <Button
@@ -525,7 +526,7 @@ export default function HostTransactionsPage() {
                   onClick={() => setPage((current) => Math.max(1, current - 1))}
                 >
                   <ChevronLeft className="size-4" />
-                  Previous
+                  Trước
                 </Button>
                 <Button
                   type="button"
@@ -537,7 +538,7 @@ export default function HostTransactionsPage() {
                     setPage((current) => Math.min(totalPages, current + 1))
                   }
                 >
-                  Next
+                  Tiếp
                   <ChevronRight className="size-4" />
                 </Button>
               </div>

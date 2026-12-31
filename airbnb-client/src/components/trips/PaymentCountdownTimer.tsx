@@ -34,7 +34,7 @@ export function PaymentCountdownTimer({
       )}
     >
       <span className="uppercase tracking-wider text-[10px] font-semibold">
-        Time left
+        Thời gian còn lại
       </span>
       <span className="font-semibold tabular-nums">
         {formattedMinutes}:{formattedSeconds}
