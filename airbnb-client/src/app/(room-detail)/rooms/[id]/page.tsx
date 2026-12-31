@@ -49,6 +49,7 @@ import {
 } from "@/lib/profile-identity-cache";
 import { authStorage } from "@/lib/auth-storage";
 import type { RootState } from "@/store";
+import { amenityLabel, placeText } from "@/lib/labels";
 
 type RatingRecord = {
   id?: string;
@@ -83,15 +84,12 @@ type HostPreview = {
 };
 
 const formatHostSince = (joinedAt?: string) => {
-  if (!joinedAt) return "Joined recently";
+  if (!joinedAt) return "Mới tham gia gần đây";
 
   const date = new Date(joinedAt);
-  if (Number.isNaN(date.getTime())) return "Joined recently";
+  if (Number.isNaN(date.getTime())) return "Mới tham gia gần đây";
 
-  return `Joined ${date.toLocaleDateString("en-US", {
-    month: "long",
-    year: "numeric",
-  })}`;
+  return `Tham gia từ ${date.toLocaleDateString("vi-VN", { month: "long", year: "numeric" })}`;
 };
 
 const normalizeHostPreview = (
@@ -553,7 +551,7 @@ export default function RoomDetail() {
         if (listingData.status !== "ACTIVE") {
           if (!cancelled) {
             setListing(null);
-            setErrorMessage("This listing is currently unavailable.");
+            setErrorMessage("Chỗ ở này hiện không khả dụng.");
           }
           return;
         }
@@ -605,8 +603,8 @@ export default function RoomDetail() {
 
           setErrorMessage(
             isUnavailable
-              ? "This listing is currently unavailable."
-              : "Error loading room details. Please try again later.",
+              ? "Chỗ ở này hiện không khả dụng."
+              : "Không thể tải thông tin phòng. Vui lòng thử lại sau.",
           );
         }
       } finally {
@@ -673,16 +671,16 @@ export default function RoomDetail() {
       <div className="flex min-h-screen items-center justify-center bg-white px-4 py-10 text-center">
         <div className="max-w-md space-y-4">
           <p className="text-2xl font-semibold text-[#222222]">
-            Listing unavailable
+            Chỗ ở không khả dụng
           </p>
           <p className="text-sm leading-6 text-zinc-500">
-            {errorMessage ?? "This listing is currently unavailable."}
+            {errorMessage ?? "Chỗ ở này hiện không khả dụng."}
           </p>
           <Link
             href="/"
             className="inline-flex items-center justify-center rounded-full bg-[#ff385c] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#e61e4d]"
           >
-            Back to home
+            Về trang chủ
           </Link>
         </div>
       </div>
@@ -700,7 +698,7 @@ export default function RoomDetail() {
   const effectiveAverageRating =
     averageRating > 0 ? averageRating : getAverageFromRatings(ratings);
   const totalGuests = listing.maxGuests;
-  const bedSummary = `${listing.numBeds} beds`;
+  const bedSummary = `${listing.numBeds} giường`;
   const amenities = (listing.amenities ?? []).filter(Boolean);
   const sleepCount = Math.max(1, Math.min(listing.numBedrooms || 1, 3));
   const bedsPerRoom = Math.max(
@@ -716,10 +714,10 @@ export default function RoomDetail() {
         return;
       }
       await navigator.clipboard.writeText(url);
-      toast.success("Link copied to clipboard");
+      toast.success("Đã sao chép liên kết");
     } catch (err) {
       if ((err as { name?: string })?.name === "AbortError") return;
-      toast.error("Could not copy link");
+      toast.error("Không thể sao chép liên kết");
     }
   };
 
@@ -731,17 +729,17 @@ export default function RoomDetail() {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#ff385c]">
-                  Stay detail
+                  Chi tiết chỗ ở
                 </p>
                 <h1 className="text-[28px] font-semibold tracking-tight text-[#222222] sm:text-[32px]">
                   {listing.title}
                 </h1>
                 <div className="flex flex-wrap items-center gap-2 text-sm text-zinc-600">
                   <span className="font-medium text-[#222222]">
-                    {listing.address}, {listing.city}, {listing.country}
+                    {listing.address}, {placeText(listing.city, listing.country)}
                   </span>
                   <span className="hidden h-1 w-1 rounded-full bg-zinc-300 sm:inline-block" />
-                  <span>{totalGuests} guests</span>
+                  <span>{totalGuests} khách</span>
                   <span className="hidden h-1 w-1 rounded-full bg-zinc-300 sm:inline-block" />
                   <span>{bedSummary}</span>
                 </div>
@@ -754,7 +752,7 @@ export default function RoomDetail() {
                   className="inline-flex items-center gap-2 rounded-full border border-[#dddddd] bg-white px-4 py-2 text-sm font-medium text-[#222222] transition hover:border-[#222222]"
                 >
                   <Share className="h-4 w-4" />
-                  Share
+                  Chia sẻ
                 </button>
                 <RoomWishlistButton listingId={listing.listingId} />
               </div>
@@ -763,28 +761,28 @@ export default function RoomDetail() {
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <DetailMeta
                 icon={Users}
-                label="Guests"
-                value={`${listing.maxGuests} max`}
+                label="Khách"
+                value={`Tối đa ${listing.maxGuests}`}
               />
               <DetailMeta
                 icon={CalendarDays}
-                label="Beds"
-                value={`${listing.numBeds} available`}
+                label="Giường"
+                value={`${listing.numBeds} giường`}
               />
               <DetailMeta
                 icon={Star}
-                label="Rating"
+                label="Xếp hạng"
                 value={
                   reviewCount > 0
-                    ? `${effectiveAverageRating.toFixed(1)} from ${reviewCount}`
-                    : "No reviews yet"
+                    ? `${effectiveAverageRating.toFixed(1)} từ ${reviewCount} đánh giá`
+                    : "Chưa có đánh giá"
                 }
               />
               {hostDisplayName ? (
                 <DetailMeta
                   icon={Sparkles}
-                  label="Host"
-                  value={host?.superHost ? "Superhost" : "Member host"}
+                  label="Chủ nhà"
+                  value={host?.superHost ? "Chủ nhà siêu cấp" : "Chủ nhà thành viên"}
                 />
               ) : null}
             </div>
@@ -820,7 +818,7 @@ export default function RoomDetail() {
                     </div>
                     <div className="min-w-0">
                       <p className="text-xs font-semibold uppercase tracking-[0.18em] text-zinc-400">
-                        Hosted by
+                        Chủ nhà:
                       </p>
                       {hostProfileId ? (
                         <Link
@@ -837,7 +835,7 @@ export default function RoomDetail() {
                       <p className="mt-1 text-sm text-zinc-500">
                         {host?.joinedAt
                           ? formatHostSince(host.joinedAt)
-                          : "Joined recently"}
+                          : "Mới tham gia gần đây"}
                       </p>
                     </div>
                   </div>
@@ -845,24 +843,24 @@ export default function RoomDetail() {
                   <div className="mt-5 grid gap-3 sm:grid-cols-2">
                     <div className="rounded-[16px] bg-[#f7f7f7] p-4">
                       <p className="text-xs uppercase tracking-[0.16em] text-zinc-400">
-                        Status
+                        Trạng thái
                       </p>
                       <p className="mt-2 inline-flex items-center gap-2 text-sm font-medium text-[#222222]">
                         <CheckCircle2 className="h-4 w-4 text-[#ff385c]" />
-                        {host?.superHost ? "Superhost" : "Member host"}
+                        {host?.superHost ? "Chủ nhà siêu cấp" : "Chủ nhà thành viên"}
                       </p>
                     </div>
                     <div className="rounded-[16px] bg-[#f7f7f7] p-4">
                       <p className="text-xs uppercase tracking-[0.16em] text-zinc-400">
-                        Joined
+                        Tham gia
                       </p>
                       <p className="mt-2 text-sm font-medium text-[#222222]">
                         {host?.joinedAt
                           ? formatHostSince(host.joinedAt)
-                          : "Joined recently"}
+                          : "Mới tham gia gần đây"}
                       </p>
                       <p className="mt-1 text-xs text-zinc-500">
-                        Public host profile
+                        Hồ sơ công khai của chủ nhà
                       </p>
                     </div>
                   </div>
@@ -879,14 +877,12 @@ export default function RoomDetail() {
               <section className="border-b border-[#ebebeb] pb-8">
                 <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
                   <SectionHeading
-                    eyebrow="Where you'll sleep"
-                    title="Sleeping arrangements"
-                    subtitle="The layout is kept simple so guests can scan the sleeping setup at a glance."
+                    eyebrow="Nơi bạn sẽ ngủ"
+                    title="Sắp xếp chỗ ngủ"
+                    subtitle="Xem nhanh cách bố trí phòng ngủ và giường."
                   />
                   <p className="text-sm text-zinc-500">
-                    {listing.numBedrooms} bedroom
-                    {listing.numBedrooms === 1 ? "" : "s"} · {listing.numBeds}{" "}
-                    beds
+                    {listing.numBedrooms} phòng ngủ · {listing.numBeds} giường
                   </p>
                 </div>
 
@@ -901,10 +897,10 @@ export default function RoomDetail() {
                     >
                       <BedDouble className="h-6 w-6 text-[#222222]" />
                       <p className="mt-4 text-sm font-semibold text-[#222222]">
-                        Bedroom {sleepingSpace.position + 1}
+                        Phòng ngủ {sleepingSpace.position + 1}
                       </p>
                       <p className="mt-1 text-sm text-zinc-500">
-                        {bedsPerRoom} bed{bedsPerRoom === 1 ? "" : "s"}
+                        {bedsPerRoom} giường
                       </p>
                     </div>
                   ))}
@@ -913,9 +909,9 @@ export default function RoomDetail() {
 
               <section className="border-b border-[#ebebeb] pb-8">
                 <SectionHeading
-                  eyebrow="What this place offers"
-                  title="Amenities"
-                  subtitle="The items below come from the listing service and should stay compact and readable."
+                  eyebrow="Nơi này có những gì cho bạn"
+                  title="Tiện nghi"
+                  subtitle="Những tiện nghi có sẵn tại chỗ ở này."
                 />
 
                 <div className="mt-5 flex flex-wrap gap-3">
@@ -926,12 +922,12 @@ export default function RoomDetail() {
                         className="inline-flex items-center gap-2 rounded-full border border-[#dddddd] bg-white px-4 py-2 text-sm font-medium text-[#222222]"
                       >
                         <span className="size-2 rounded-full bg-[#ff385c]" />
-                        {amenity.name}
+                        {amenityLabel(amenity.name)}
                       </span>
                     ))
                   ) : (
                     <div className="rounded-[18px] border border-dashed border-[#dddddd] bg-[#f7f7f7] px-4 py-3 text-sm text-zinc-500">
-                      No amenities published yet.
+                      Chưa có thông tin tiện nghi.
                     </div>
                   )}
                 </div>
@@ -940,12 +936,12 @@ export default function RoomDetail() {
               <section className="border-b border-[#ebebeb] pb-8">
                 <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
                   <SectionHeading
-                    eyebrow="Calendar"
-                    title="Availability"
-                    subtitle="Unavailable dates are marked directly on the calendar."
+                    eyebrow="Lịch"
+                    title="Lịch trống"
+                    subtitle="Các ngày không còn trống được đánh dấu ngay trên lịch."
                   />
                   <p className="text-sm text-zinc-500">
-                    Unavailable dates are crossed out
+                    Các ngày không còn trống bị gạch ngang
                   </p>
                 </div>
 
@@ -974,15 +970,15 @@ export default function RoomDetail() {
 
               <section className="border-b border-[#ebebeb] pb-8">
                 <SectionHeading
-                  eyebrow="Where you'll be"
-                  title="Location"
-                  subtitle="This section mirrors the official Airbnb page: map first, then the neighborhood context."
+                  eyebrow="Nơi bạn sẽ đến"
+                  title="Vị trí"
+                  subtitle="Xem vị trí chỗ ở trên bản đồ và khu vực xung quanh."
                 />
 
                 <div className="mt-5 grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_320px]">
                   <div className="overflow-hidden rounded-[20px] border border-[#ebebeb] bg-[#f7f7f7]">
                     <iframe
-                      title="Listing location map"
+                      title="Bản đồ vị trí chỗ ở"
                       src={buildMapEmbedUrl(listing)}
                       className="h-[320px] w-full"
                       loading="lazy"
@@ -996,26 +992,26 @@ export default function RoomDetail() {
                       </div>
                       <div>
                         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-zinc-400">
-                          Address
+                          Địa chỉ
                         </p>
                         <p className="mt-1 text-sm font-medium text-[#222222]">
                           {listing.address}
                         </p>
                         <p className="mt-1 text-sm text-zinc-500">
-                          {listing.city}, {listing.country}
+                          {placeText(listing.city, listing.country)}
                         </p>
                       </div>
                     </div>
 
                     <div className="mt-5 space-y-3 text-sm text-zinc-600">
                       <div className="flex items-center justify-between">
-                        <span>Latitude</span>
+                        <span>Vĩ độ</span>
                         <span className="font-medium text-[#222222]">
                           {listing.latitude}
                         </span>
                       </div>
                       <div className="flex items-center justify-between">
-                        <span>Longitude</span>
+                        <span>Kinh độ</span>
                         <span className="font-medium text-[#222222]">
                           {listing.longitude}
                         </span>
@@ -1028,7 +1024,7 @@ export default function RoomDetail() {
                       rel="noreferrer"
                       className="mt-5 inline-flex w-full items-center justify-center rounded-full bg-[#ff385c] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#e61e4d]"
                     >
-                      Open in maps
+                      Mở trong bản đồ
                     </a>
                   </div>
                 </div>

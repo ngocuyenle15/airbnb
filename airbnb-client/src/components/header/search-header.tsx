@@ -41,21 +41,22 @@ import Logo from "../logo";
 import NotificationBell from "./notification-bell";
 import SearchBar from "./search-bar";
 import UserMenu from "./user-menu";
+import { amenityLabel, placeLabel } from "@/lib/labels";
 
 // ─── Compact Search Bar ───────────────────────────────────────────────────────
 
 function formatCompactDateRange(checkIn: string | null, checkOut: string | null) {
-  if (!checkIn || !checkOut) return "Anytime";
+  if (!checkIn || !checkOut) return "Thời gian bất kỳ";
   const [sy, sm, sd] = checkIn.split("-").map(Number);
   const [ey, em, ed] = checkOut.split("-").map(Number);
-  if (!sy || !sm || !sd || !ey || !em || !ed) return "Anytime";
+  if (!sy || !sm || !sd || !ey || !em || !ed) return "Thời gian bất kỳ";
   const start = new Date(sy, sm - 1, sd);
   const end = new Date(ey, em - 1, ed);
   if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
-    return "Anytime";
+    return "Thời gian bất kỳ";
   }
   const fmt = (d: Date) =>
-    d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    d.toLocaleDateString("vi-VN", { month: "short", day: "numeric" });
   return `${fmt(start)} - ${fmt(end)}`;
 }
 
@@ -70,8 +71,8 @@ function formatCompactGuests(searchParams: URLSearchParams) {
   const adults = parsePositive("adults");
   const children = parsePositive("children");
   const total = guests > 0 ? guests : adults + children;
-  if (total <= 0) return "Add guests";
-  return `${total} guest${total > 1 ? "s" : ""}`;
+  if (total <= 0) return "Thêm khách";
+  return `${total} khách`;
 }
 
 function CompactSearchBar({ onClick }: { onClick: () => void }) {
@@ -82,8 +83,8 @@ function CompactSearchBar({ onClick }: { onClick: () => void }) {
   );
 
   const destinationLabel =
-    params.get("q")?.trim() ||
-    (params.get("latitude") && params.get("longitude") ? "Nearby" : "Anywhere");
+    placeLabel(params.get("q")?.trim()) ||
+    (params.get("latitude") && params.get("longitude") ? "Lân cận" : "Địa điểm bất kỳ");
   const dateLabel = formatCompactDateRange(
     params.get("checkIn"),
     params.get("checkOut"),
@@ -100,7 +101,7 @@ function CompactSearchBar({ onClick }: { onClick: () => void }) {
       <div className="relative flex h-full items-center gap-2 px-4">
         <Image
           src="/header/home.png"
-          alt="home indicator"
+          alt="biểu tượng trang chủ"
           width={80}
           height={20}
           className="h-auto w-12 object-contain"
@@ -142,7 +143,7 @@ function FiltersButton({ onClick }: { onClick: () => void }) {
       className="flex h-12 items-center gap-2 rounded-full border border-gray-300 bg-white px-4 shadow-sm transition hover:shadow-md"
     >
       <SlidersHorizontal className="h-4 w-4" strokeWidth={2} />
-      <span className="text-sm font-semibold">Filters</span>
+      <span className="text-sm font-semibold">Bộ lọc</span>
     </button>
   );
 }
@@ -163,7 +164,7 @@ function StepperControl({
   onIncrease: () => void;
 }) {
   const displayValue =
-    value === null ? "Any" : value === 8 ? "8+" : String(value);
+    value === null ? "Bất kỳ" : value === 8 ? "8+" : String(value);
   return (
     <div className="flex items-center justify-between py-4 border-b border-gray-100 last:border-0">
       <span className="text-base font-medium text-gray-800">{label}</span>
@@ -193,17 +194,17 @@ function StepperControl({
 }
 
 const RECOMMENDED_FILTERS = [
-  { id: "washer", label: "Washer", icon: "🫧" },
-  { id: "parking", label: "Free parking", icon: "🅿️" },
+  { id: "washer", label: "Máy giặt", icon: "🫧" },
+  { id: "parking", label: "Chỗ đỗ xe miễn phí", icon: "🅿️" },
 ];
 
 const AMENITIES = [
-  { id: "ac", label: DIALOG_AMENITY_LABELS.ac, icon: "❄️" },
-  { id: "wifi", label: DIALOG_AMENITY_LABELS.wifi, icon: "📶" },
-  { id: "tv", label: DIALOG_AMENITY_LABELS.tv, icon: "📺" },
-  { id: "pool", label: DIALOG_AMENITY_LABELS.pool, icon: "🏊" },
-  { id: "kitchen", label: DIALOG_AMENITY_LABELS.kitchen, icon: "🍳" },
-  { id: "beachfront", label: DIALOG_AMENITY_LABELS.beachfront, icon: "🏖️" },
+  { id: "ac", label: amenityLabel(DIALOG_AMENITY_LABELS.ac), icon: "❄️" },
+  { id: "wifi", label: amenityLabel(DIALOG_AMENITY_LABELS.wifi), icon: "📶" },
+  { id: "tv", label: amenityLabel(DIALOG_AMENITY_LABELS.tv), icon: "📺" },
+  { id: "pool", label: amenityLabel(DIALOG_AMENITY_LABELS.pool), icon: "🏊" },
+  { id: "kitchen", label: amenityLabel(DIALOG_AMENITY_LABELS.kitchen), icon: "🍳" },
+  { id: "beachfront", label: amenityLabel(DIALOG_AMENITY_LABELS.beachfront), icon: "🏖️" },
 ];
 
 const PRICE_HISTOGRAM_BARS = Array.from({ length: 40 }, (_, index) => ({
@@ -215,15 +216,15 @@ const PRICE_MAX = FILTER_PRICE_MAX;
 const PRICE_STEP = FILTER_PRICE_STEP;
 
 const QUICK_FILTERS = [
-  { label: "Washer", type: "amenity", value: "Washer" },
+  { label: "Máy giặt", type: "amenity", value: "Washer" },
   { label: "Wi-Fi", type: "amenity", value: "Wi-Fi" },
-  { label: "Free parking", type: "amenity", value: "Free parking on premises" },
-  { label: "Air conditioning", type: "amenity", value: "Air conditioning" },
+  { label: "Chỗ đỗ xe miễn phí", type: "amenity", value: "Free parking on premises" },
+  { label: "Điều hòa nhiệt độ", type: "amenity", value: "Air conditioning" },
   { label: "TV", type: "amenity", value: "TV" },
-  { label: "Beach access", type: "amenity", value: "Beach access" },
-  { label: "1+ bathrooms", type: "bathrooms", value: "1" },
-  { label: "Gym", type: "amenity", value: "Exercise equipment" },
-  { label: "Iron", type: "amenity", value: "Iron" },
+  { label: "Lối ra bãi biển", type: "amenity", value: "Beach access" },
+  { label: "Từ 1 phòng tắm", type: "bathrooms", value: "1" },
+  { label: "Phòng gym", type: "amenity", value: "Exercise equipment" },
+  { label: "Bàn là", type: "amenity", value: "Iron" },
 ] as const;
 
 function getQueryAmenities(searchParams: URLSearchParams) {
@@ -425,7 +426,7 @@ function FilterDialog({
         {/* Header */}
         <DialogHeader className="flex flex-row items-center justify-between px-6 py-4 border-b border-gray-200 shrink-0">
           <DialogTitle className="text-base font-semibold text-gray-900 flex-1 text-center">
-            Filters
+            Bộ lọc
           </DialogTitle>
           <div className="w-7" />
         </DialogHeader>
@@ -435,7 +436,7 @@ function FilterDialog({
           {/* Recommended for you */}
           <section>
             <h2 className="text-lg font-semibold text-gray-900 mb-4">
-              Recommended for you
+              Đề xuất cho bạn
             </h2>
             <div className="grid grid-cols-2 gap-3">
               {RECOMMENDED_FILTERS.map((item) => {
@@ -472,7 +473,7 @@ function FilterDialog({
           {/* Type of place */}
           <section>
             <h2 className="text-lg font-semibold text-gray-900 mb-4">
-              Type of place
+              Loại nơi ở
             </h2>
             <div className="flex rounded-full border border-gray-200 overflow-hidden">
               <button
@@ -485,7 +486,7 @@ function FilterDialog({
                     : "bg-white text-gray-700 hover:bg-gray-50",
                 )}
               >
-                Any type
+                Bất kỳ loại nào
               </button>
               {(["room", "entire"] as const).map((type) => {
                 const active = filters.placeTypes.includes(type);
@@ -501,7 +502,7 @@ function FilterDialog({
                         : "bg-white text-gray-700 hover:bg-gray-50",
                     )}
                   >
-                    {type === "room" ? "Room" : "Entire home"}
+                    {type === "room" ? "Phòng" : "Toàn bộ nhà"}
                   </button>
                 );
               })}
@@ -513,10 +514,10 @@ function FilterDialog({
           {/* Price range */}
           <section>
             <h2 className="text-lg font-semibold text-gray-900 mb-1">
-              Price range
+              Khoảng giá
             </h2>
             <p className="text-sm text-gray-500 mb-4">
-              Nightly base price
+              Giá cơ bản mỗi đêm
             </p>
             <div className="flex items-end gap-0.5 h-16 mb-4">
               {PRICE_HISTOGRAM_BARS.map((bar) => {
@@ -545,7 +546,7 @@ function FilterDialog({
                 value={filters.priceMin}
                 onChange={(event) => updatePriceMin(Number(event.target.value))}
                 className="pointer-events-none absolute left-0 top-1/2 z-20 h-7 w-full -translate-y-1/2 appearance-none bg-transparent [&::-webkit-slider-thumb]:pointer-events-auto [&::-webkit-slider-thumb]:h-7 [&::-webkit-slider-thumb]:w-7 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border [&::-webkit-slider-thumb]:border-gray-300 [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:shadow-md"
-                aria-label="Minimum price"
+                aria-label="Giá tối thiểu"
               />
               <input
                 type="range"
@@ -555,18 +556,18 @@ function FilterDialog({
                 value={filters.priceMax}
                 onChange={(event) => updatePriceMax(Number(event.target.value))}
                 className="pointer-events-none absolute left-0 top-1/2 z-30 h-7 w-full -translate-y-1/2 appearance-none bg-transparent [&::-webkit-slider-thumb]:pointer-events-auto [&::-webkit-slider-thumb]:h-7 [&::-webkit-slider-thumb]:w-7 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border [&::-webkit-slider-thumb]:border-gray-300 [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:shadow-md"
-                aria-label="Maximum price"
+                aria-label="Giá tối đa"
               />
             </div>
             <div className="flex gap-4">
               <div className="flex-1 rounded-xl border border-gray-300 px-4 py-3">
-                <p className="text-xs text-gray-500">Minimum</p>
+                <p className="text-xs text-gray-500">Tối thiểu</p>
                 <p className="text-sm font-semibold text-gray-900">
                   {formatPrice(filters.priceMin)}
                 </p>
               </div>
               <div className="flex-1 rounded-xl border border-gray-300 px-4 py-3">
-                <p className="text-xs text-gray-500">Maximum</p>
+                <p className="text-xs text-gray-500">Tối đa</p>
                 <p className="text-sm font-semibold text-gray-900">
                   {formatPrice(filters.priceMax)}
                   {filters.priceMax >= PRICE_MAX ? "+" : ""}
@@ -580,22 +581,22 @@ function FilterDialog({
           {/* Rooms and beds */}
           <section>
             <h2 className="text-lg font-semibold text-gray-900 mb-2">
-              Rooms and beds
+              Phòng và giường
             </h2>
             <StepperControl
-              label="Bedrooms"
+              label="Phòng ngủ"
               value={filters.bedrooms}
               onDecrease={() => stepStepper("bedrooms", -1)}
               onIncrease={() => stepStepper("bedrooms", 1)}
             />
             <StepperControl
-              label="Beds"
+              label="Giường"
               value={filters.beds}
               onDecrease={() => stepStepper("beds", -1)}
               onIncrease={() => stepStepper("beds", 1)}
             />
             <StepperControl
-              label="Bathrooms"
+              label="Phòng tắm"
               value={filters.bathrooms}
               onDecrease={() => stepStepper("bathrooms", -1)}
               onIncrease={() => stepStepper("bathrooms", 1)}
@@ -607,7 +608,7 @@ function FilterDialog({
           {/* Amenities */}
           <section>
             <h2 className="text-lg font-semibold text-gray-900 mb-4">
-              Amenities
+              Tiện nghi
             </h2>
             <div className="flex flex-wrap gap-2">
               {AMENITIES.map((item) => {
@@ -640,14 +641,14 @@ function FilterDialog({
             onClick={clearAll}
             className="text-sm font-semibold underline text-gray-800 hover:text-gray-900 transition"
           >
-            Clear all
+            Xóa tất cả
           </button>
           <button
             type="button"
             onClick={applyFilters}
             className="rounded-xl bg-gray-900 px-6 py-3 text-sm font-semibold text-white hover:bg-black transition"
           >
-            Show places
+            Hiển thị chỗ ở
           </button>
         </DialogFooter>
       </DialogContent>
@@ -683,13 +684,13 @@ function SearchHeader() {
   const pathname = usePathname();
 
   const navItems = [
-    { label: "Homes", href: "/", icon: "/header/home.png" },
+    { label: "Nơi lưu trú", href: "/", icon: "/header/home.png" },
     {
-      label: "Experiences",
+      label: "Trải nghiệm",
       href: "/experiences",
       icon: "/header/experience.png",
     },
-    { label: "Services", href: "/services", icon: "/header/services.png" },
+    { label: "Dịch vụ", href: "/services", icon: "/header/services.png" },
   ];
 
   const [searchExpanded, setSearchExpanded] = useState(false);
@@ -721,7 +722,7 @@ function SearchHeader() {
       {/* Overlay khi search expanded */}
       <button
         type="button"
-        aria-label="Close search"
+        aria-label="Đóng tìm kiếm"
         tabIndex={searchExpanded ? 0 : -1}
         aria-hidden={!searchExpanded}
         className={cn(
@@ -810,13 +811,13 @@ function SearchHeader() {
               href={!token ? "/login" : isHost ? "/host" : "/host/become"}
               className="text-sm hidden lg:flex whitespace-nowrap"
             >
-              {isHost ? "Welcoming guests" : "Become a host"}
+              {isHost ? "Đón tiếp khách" : "Trở thành chủ nhà"}
             </Link>
 
             <NotificationBell />
 
             {isAuthenticated && safeAvatarUrl ? (
-              <Link href="/users/profile/about" aria-label="Profile">
+              <Link href="/users/profile/about" aria-label="Hồ sơ">
                 <Image
                   src={safeAvatarUrl}
                   alt="avatar"

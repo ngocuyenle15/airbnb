@@ -4,7 +4,7 @@ import { Loading03Icon } from "@hugeicons/core-free-icons";
 
 function Spinner({ className, ...props }: React.ComponentProps<"output">) {
   return (
-    <output aria-label="Loading" className={className} {...props}>
+    <output aria-label="Đang tải" className={className} {...props}>
       <HugeiconsIcon
         icon={Loading03Icon}
         strokeWidth={2}

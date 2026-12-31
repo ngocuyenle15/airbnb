@@ -8,8 +8,8 @@ interface ExpiredReservationStateProps {
 }
 
 export function ExpiredReservationState({
-  title = "Reservation expired",
-  message = "This reservation expired because payment was not completed in time.",
+  title = "Đặt phòng đã hết hạn",
+  message = "Lượt đặt phòng này đã hết hạn vì chưa thanh toán kịp thời.",
   className,
 }: ExpiredReservationStateProps) {
   return (
@@ -25,7 +25,7 @@ export function ExpiredReservationState({
         </div>
         <div>
           <p className="text-xs font-semibold tracking-[0.2em] text-slate-500 uppercase">
-            Payment expired
+            Đã hết hạn thanh toán
           </p>
           <h3 className="font-display mt-1 text-lg font-semibold text-slate-900">
             {title}

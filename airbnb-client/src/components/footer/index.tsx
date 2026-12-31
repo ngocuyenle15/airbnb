@@ -10,34 +10,36 @@ export default function Footer() {
       <div className="grid grid-cols-1 gap-10 md:grid-cols-3">
         {/* Support */}
         <div className="space-y-5">
-          <h3 className="text-sm font-semibold">Support</h3>
+          <h3 className="text-sm font-semibold">Hỗ trợ</h3>
 
           <div className="flex flex-col gap-4 text-sm">
-            <FooterLink href="/">Help Centre</FooterLink>
-            <FooterLink href="/">Get help with a safety issue</FooterLink>
+            <FooterLink href="/">Trung tâm trợ giúp</FooterLink>
+            <FooterLink href="/">Yêu cầu trợ giúp về vấn đề an toàn</FooterLink>
             <FooterLink href="/">AirCover</FooterLink>
-            <FooterLink href="/">Anti-discrimination</FooterLink>
-            <FooterLink href="/">Disability support</FooterLink>
-            <FooterLink href="/">Cancellation options</FooterLink>
-            <FooterLink href="/">Report neighbourhood concern</FooterLink>
+            <FooterLink href="/">Chống phân biệt đối xử</FooterLink>
+            <FooterLink href="/">Hỗ trợ người khuyết tật</FooterLink>
+            <FooterLink href="/">Các tùy chọn hủy</FooterLink>
+            <FooterLink href="/">Báo cáo lo ngại của khu dân cư</FooterLink>
           </div>
         </div>
 
         {/* Hosting */}
         <div className="space-y-5">
-          <h3 className="text-sm font-semibold">Hosting</h3>
+          <h3 className="text-sm font-semibold">Đón tiếp khách</h3>
 
           <div className="flex flex-col gap-4 text-sm">
-            <FooterLink href="/">Airbnb your home</FooterLink>
-            <FooterLink href="/">Airbnb your experience</FooterLink>
-            <FooterLink href="/">Airbnb your service</FooterLink>
-            <FooterLink href="/">AirCover for Hosts</FooterLink>
-            <FooterLink href="/">Hosting resources</FooterLink>
-            <FooterLink href="/">Community forum</FooterLink>
-            <FooterLink href="/">Hosting responsibly</FooterLink>
-            <FooterLink href="/">Join a free hosting class</FooterLink>
-            <FooterLink href="/">Find a co-host</FooterLink>
-            <FooterLink href="/">Refer a host</FooterLink>
+            <FooterLink href="/">Cho thuê nhà trên Airbnb</FooterLink>
+            <FooterLink href="/">Đưa trải nghiệm của bạn lên Airbnb</FooterLink>
+            <FooterLink href="/">Đưa dịch vụ của bạn lên Airbnb</FooterLink>
+            <FooterLink href="/">AirCover cho chủ nhà</FooterLink>
+            <FooterLink href="/">Tài nguyên về đón tiếp khách</FooterLink>
+            <FooterLink href="/">Diễn đàn cộng đồng</FooterLink>
+            <FooterLink href="/">Đón tiếp khách có trách nhiệm</FooterLink>
+            <FooterLink href="/">
+              Tham gia lớp học miễn phí về đón tiếp khách
+            </FooterLink>
+            <FooterLink href="/">Tìm đồng chủ nhà</FooterLink>
+            <FooterLink href="/">Giới thiệu chủ nhà</FooterLink>
           </div>
         </div>
 
@@ -46,12 +48,12 @@ export default function Footer() {
           <h3 className="text-sm font-semibold">Airbnb</h3>
 
           <div className="flex flex-col gap-4 text-sm">
-            <FooterLink href="/">2025 Summer Release</FooterLink>
-            <FooterLink href="/">Newsroom</FooterLink>
-            <FooterLink href="/">Careers</FooterLink>
-            <FooterLink href="/">Investors</FooterLink>
-            <FooterLink href="/">Gift cards</FooterLink>
-            <FooterLink href="/">Airbnb.org emergency stays</FooterLink>
+            <FooterLink href="/">Bản phát hành Mùa hè 2025</FooterLink>
+            <FooterLink href="/">Trang tin tức</FooterLink>
+            <FooterLink href="/">Cơ hội nghề nghiệp</FooterLink>
+            <FooterLink href="/">Nhà đầu tư</FooterLink>
+            <FooterLink href="/">Thẻ quà tặng</FooterLink>
+            <FooterLink href="/">Chỗ ở khẩn cấp Airbnb.org</FooterLink>
           </div>
         </div>
       </div>
@@ -64,28 +66,30 @@ export default function Footer() {
 
           <Dot />
 
-          <FooterLink href="/">Privacy</FooterLink>
+          <FooterLink href="/">Quyền riêng tư</FooterLink>
 
           <Dot />
 
-          <FooterLink href="/">Terms</FooterLink>
-
-          <Dot />
-
-          <FooterLink href="/">UK Modern Slavery Act</FooterLink>
-
-          <Dot />
-
-          <FooterLink href="/">Company details</FooterLink>
-
-          <Dot />
-
-          <FooterLink href="/">Airbnb UK Limited S.172 Statement</FooterLink>
+          <FooterLink href="/">Điều khoản</FooterLink>
 
           <Dot />
 
           <FooterLink href="/">
-            Airbnb Payments UK Limited S.172 Statement
+            Đạo luật chống nô lệ hiện đại của Vương quốc Anh
+          </FooterLink>
+
+          <Dot />
+
+          <FooterLink href="/">Thông tin công ty</FooterLink>
+
+          <Dot />
+
+          <FooterLink href="/">Tuyên bố S.172 của Airbnb UK Limited</FooterLink>
+
+          <Dot />
+
+          <FooterLink href="/">
+            Tuyên bố S.172 của Airbnb Payments UK Limited
           </FooterLink>
         </div>
 
@@ -93,7 +97,7 @@ export default function Footer() {
         <div className="flex items-center gap-5 text-sm">
           <span className="flex items-center gap-2 font-medium">
             <Globe className="h-4 w-4" />
-            English (GB)
+            Tiếng Việt (VN)
           </span>
 
           <span className="font-medium">₫ VND</span>

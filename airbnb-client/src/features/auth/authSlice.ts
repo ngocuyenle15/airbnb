@@ -9,6 +9,7 @@ import {
 import { clearServerSession } from "@/lib/server-session";
 import { isJwtExpired, parseJwt } from "@/lib/jwt";
 import type { RootState } from "@/store";
+import { backendMessage } from "@/lib/backend-messages";
 
 interface User extends StoredAuthUser {
   id?: string;
@@ -112,11 +113,12 @@ const getErrorMessage = (error: unknown, fallbackMessage: string): string => {
   const data = getRecordValue(response, "data");
 
   return (
-    getStringValue(data, "message") ||
-    getStringValue(data, "error_description") ||
-    getStringValue(data, "error") ||
-    getStringValue(error, "message") ||
-    fallbackMessage
+    backendMessage(
+      getStringValue(data, "message") ||
+        getStringValue(data, "error_description") ||
+        getStringValue(data, "error") ||
+        getStringValue(error, "message"),
+    ) || fallbackMessage
   );
 };
 
@@ -395,7 +397,7 @@ const authSlice = createSlice({
         state.error = null;
         state.status = "ready";
         state.registerSuccessMessage =
-          normalized.message || "Đăng ký thành công";
+          backendMessage(normalized.message) || "Đăng ký thành công";
 
         if (normalized.token) {
           state.user = normalized.user;

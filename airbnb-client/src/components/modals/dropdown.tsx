@@ -39,7 +39,7 @@ function Dropdown({ onClose }: { onClose?: () => void }) {
               className="flex items-center gap-3 px-4 py-2 hover:bg-gray-100 cursor-pointer"
             >
               <Heart size={18} />
-              <p>Wishlist</p>
+              <p>Danh sách yêu thích</p>
             </Link>
             <Link
               href="/trips"
@@ -47,7 +47,7 @@ function Dropdown({ onClose }: { onClose?: () => void }) {
               className="flex items-center gap-3 px-4 py-2 hover:bg-gray-100 cursor-pointer"
             >
               <Home size={18} />
-              <p>Trips</p>
+              <p>Chuyến đi</p>
             </Link>
             <Link
               href="/users/profile/about"
@@ -55,7 +55,7 @@ function Dropdown({ onClose }: { onClose?: () => void }) {
               className="flex items-center gap-3 px-4 py-2 hover:bg-gray-100 cursor-pointer"
             >
               <User size={18} />
-              <p>Profile</p>
+              <p>Hồ sơ</p>
             </Link>
           </div>
           <Separator />
@@ -66,17 +66,17 @@ function Dropdown({ onClose }: { onClose?: () => void }) {
         {isAuthenticated && (
           <div className="flex items-center gap-3 px-4 py-2">
             <Settings size={18} />
-            <p>Account settings</p>
+            <p>Cài đặt tài khoản</p>
           </div>
         )}
 
         <div className="flex items-center gap-3 px-4 py-2">
           <Globe size={18} />
-          <p>Languages &amp; currency</p>
+          <p>Ngôn ngữ và loại tiền tệ</p>
         </div>
         <div className="flex items-center gap-3 px-4 py-2">
           <CircleQuestionMark size={18} />
-          <p>Help center</p>
+          <p>Trung tâm trợ giúp</p>
         </div>
       </div>
 
@@ -88,15 +88,15 @@ function Dropdown({ onClose }: { onClose?: () => void }) {
       >
         <div>
           <p className="font-semibold">
-            {isHost ? "Switch to hosting" : "Become a host"}
+            {isHost ? "Chuyển sang chế độ đón tiếp khách" : "Trở thành chủ nhà"}
           </p>
           <p className="text-sm text-gray-500">
-            It&apos;s easy to start hosting and earn extra income.
+            Bắt đầu đón tiếp khách và kiếm thêm thu nhập thật dễ dàng.
           </p>
         </div>
         <Image
           src="/header/host.png"
-          alt="Become a host"
+          alt="Trở thành chủ nhà"
           width={60}
           height={60}
           className="w-15 object-contain"
@@ -104,9 +104,9 @@ function Dropdown({ onClose }: { onClose?: () => void }) {
       </Link>
 
       <div className="flex flex-col space-y-2 my-2 py-1 px-4 text-gray-500">
-        <p>Refer a host</p>
-        <p>Find a co-host</p>
-        <p>Gift cards</p>
+        <p>Giới thiệu chủ nhà</p>
+        <p>Tìm đồng chủ nhà</p>
+        <p>Thẻ quà tặng</p>
       </div>
 
       <Separator />
@@ -120,7 +120,7 @@ function Dropdown({ onClose }: { onClose?: () => void }) {
           }}
           className="my-2 w-full cursor-pointer px-4 py-1 text-left hover:bg-gray-100"
         >
-          Log out
+          Đăng xuất
         </button>
       ) : (
         <div className="my-2 flex flex-col py-1">
@@ -129,14 +129,14 @@ function Dropdown({ onClose }: { onClose?: () => void }) {
             onClick={onClose}
             className="px-4 py-2 font-semibold hover:bg-gray-100"
           >
-            Log in
+            Đăng nhập
           </Link>
           <Link
             href="/register"
             onClick={onClose}
             className="px-4 py-2 hover:bg-gray-100"
           >
-            Sign up
+            Đăng ký
           </Link>
         </div>
       )}

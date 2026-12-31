@@ -43,60 +43,61 @@ import { hasRealmRole, parseJwt } from "@/lib/jwt";
 import { hasRole } from "@/lib/route-access";
 import { cn } from "@/lib/utils";
 import type { AppDispatch, RootState } from "@/store";
+import { enumLabel } from "@/lib/labels";
 
 const navItems = [
   {
     href: "/admin",
-    label: "Overview",
-    description: "Commerce dashboard",
+    label: "Tổng quan",
+    description: "Bảng điều khiển kinh doanh",
     icon: LayoutDashboard,
   },
   {
     href: "/admin/transactions",
-    label: "Transactions",
-    description: "Payments and payouts",
+    label: "Giao dịch",
+    description: "Thanh toán và chi trả",
     icon: ReceiptText,
   },
   {
     href: "/admin/refunds",
-    label: "Refunds",
-    description: "Failed refund recovery",
+    label: "Hoàn tiền",
+    description: "Xử lý hoàn tiền thất bại",
     icon: RotateCcw,
   },
   {
     href: "/admin/users",
-    label: "Users",
-    description: "Accounts and hosts",
+    label: "Người dùng",
+    description: "Tài khoản và chủ nhà",
     icon: User,
   },
   {
     href: "/admin/payout-accounts",
-    label: "Payout accounts",
-    description: "Verify host bank details",
+    label: "Tài khoản nhận tiền",
+    description: "Xác minh ngân hàng của chủ nhà",
     icon: Landmark,
   },
   {
     href: "/admin/listings",
-    label: "Listings",
-    description: "Inventory controls",
+    label: "Chỗ ở",
+    description: "Quản lý danh mục chỗ ở",
     icon: Home,
   },
   {
     href: "/admin/reservations",
-    label: "Reservations",
-    description: "Booking lifecycle",
+    label: "Đặt phòng",
+    description: "Vòng đời đặt phòng",
     icon: ClipboardList,
   },
   {
     href: "/admin/complaints",
-    label: "Complaints",
-    description: "Guest and host disputes",
+    label: "Khiếu nại",
+    description: "Tranh chấp giữa khách và chủ nhà",
     icon: AlertTriangle,
   },
   {
     href: "/admin/host-penalties",
-    label: "Host penalties",
-    description: "Host policy enforcement",
+    label: "Lượt phạt chủ nhà",
+    description: "Thực thi chính sách với chủ nhà",
     icon: ShieldCheck,
   },
 ];
@@ -140,7 +141,7 @@ export function useAdminToken() {
 }
 
 function getInitials(name?: string | null, email?: string | null) {
-  const source = name?.trim() || email?.trim() || "Admin";
+  const source = name?.trim() || email?.trim() || "Quản trị viên";
   const parts = source.split(/\s+/).filter(Boolean);
 
   if (parts.length >= 2) {
@@ -151,7 +152,7 @@ function getInitials(name?: string | null, email?: string | null) {
 }
 
 export function AdminAccountMenu({
-  operationLabel = "Admin operations",
+  operationLabel = "Vận hành quản trị",
 }: {
   operationLabel?: string;
 }) {
@@ -167,7 +168,7 @@ export function AdminAccountMenu({
     authUser?.name ||
     jwtUser?.preferred_username ||
     authUser?.email ||
-    "Admin";
+    "Quản trị viên";
   const email = authUser?.email || jwtUser?.email;
 
   const handleLogout = async () => {
@@ -189,7 +190,7 @@ export function AdminAccountMenu({
             </AvatarFallback>
           </Avatar>
           <ChevronDown className="size-4 text-[#696b78]" />
-          <span className="sr-only">Open admin account menu</span>
+          <span className="sr-only">Mở menu tài khoản quản trị</span>
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
@@ -212,10 +213,10 @@ export function AdminAccountMenu({
                 {displayName}
               </span>
               <span className="mt-0.5 block truncate text-xs text-[#696b78]">
-                {email ?? "No email available"}
+                {email ?? "Chưa có email"}
               </span>
               <span className="mt-1 block truncate text-[11px] font-semibold uppercase tracking-[0.08em] text-[#ff385c]">
-                Role: {roleLabel}
+                Vai trò: {enumLabel(roleLabel)}
               </span>
               <span className="mt-1 inline-flex rounded-full border border-[#dedee6] bg-[#f3f3f6] px-2 py-0.5 text-[11px] font-medium text-[#696b78]">
                 {operationLabel}
@@ -227,13 +228,13 @@ export function AdminAccountMenu({
         <DropdownMenuItem asChild className="cursor-pointer rounded-[10px]">
           <Link href="/users/profile/about">
             <User className="size-4" />
-            Profile
+            Hồ sơ
           </Link>
         </DropdownMenuItem>
         <DropdownMenuItem asChild className="cursor-pointer rounded-[10px]">
           <Link href="/">
             <Home className="size-4" />
-            Public site
+            Trang công khai
           </Link>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
@@ -242,7 +243,7 @@ export function AdminAccountMenu({
           onClick={() => void handleLogout()}
         >
           <LogOut className="size-4" />
-          Log out
+          Đăng xuất
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -257,10 +258,10 @@ function AdminBrandBlock({ compact = false }: { compact?: boolean }) {
       </span>
       <span className={cn("min-w-0", compact && "hidden min-[380px]:block")}>
         <span className="block truncate text-base font-semibold tracking-tight text-[#222222]">
-          Airbnb Admin
+          Quản trị Airbnb
         </span>
         <span className="block truncate text-xs font-medium text-[#6a6a6a]">
-          Operations
+          Vận hành
         </span>
       </span>
     </Link>
@@ -349,7 +350,7 @@ function MobileAdminNav() {
               className="rounded-full bg-white"
             >
               <Menu className="size-4" />
-              <span className="sr-only">Open admin navigation</span>
+              <span className="sr-only">Mở menu quản trị</span>
             </Button>
           </SheetTrigger>
           <SheetContent
@@ -410,17 +411,17 @@ export function AdminGuard({ children }: { children: ReactNode }) {
   if (!token) {
     return (
       <AccessGate
-        title="Admin access requires sign in"
-        description="Sign in with an account that has the ADMIN realm role to view operational dashboards."
+        title="Cần đăng nhập để truy cập trang quản trị"
+        description="Đăng nhập bằng tài khoản có vai trò ADMIN để xem các bảng điều khiển vận hành."
       >
         <Button
           asChild
           className="h-12 rounded-[8px] bg-[#ff385c] px-6 text-white"
         >
-          <Link href="/login">Sign in</Link>
+          <Link href="/login">Đăng nhập</Link>
         </Button>
         <Button asChild variant="outline" className="h-12 rounded-[8px] px-6">
-          <Link href="/">Back home</Link>
+          <Link href="/">Về trang chủ</Link>
         </Button>
       </AccessGate>
     );
@@ -431,11 +432,11 @@ export function AdminGuard({ children }: { children: ReactNode }) {
 
     return (
       <AccessGate
-        title="Admin role required"
-        description={`Current session ${subject ? `(${subject}) ` : ""}does not include ADMIN. This dashboard is intentionally isolated from guest and host operations.`}
+        title="Cần quyền quản trị viên"
+        description={`Phiên hiện tại ${subject ? `(${subject}) ` : ""}không có quyền ADMIN. Trang này được tách riêng khỏi hoạt động của khách và chủ nhà.`}
       >
         <Button asChild variant="outline" className="h-12 rounded-[8px] px-6">
-          <Link href="/">Back home</Link>
+          <Link href="/">Về trang chủ</Link>
         </Button>
       </AccessGate>
     );
@@ -459,7 +460,7 @@ export function AdminHomeLink() {
     <Button asChild variant="outline" className="h-10 rounded-[8px] px-4">
       <Link href="/">
         <Home className="mr-2 size-4" />
-        Public site
+        Trang công khai
       </Link>
     </Button>
   );

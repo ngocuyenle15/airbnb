@@ -36,7 +36,7 @@ function loadGoogleMaps() {
       // Don't cache a failed load: drop the promise and the dead tag so a later mount retries.
       window.googleMapsPromise = undefined;
       script.remove();
-      reject(new Error("Google Maps failed to load"));
+      reject(new Error("Không thể tải Google Maps"));
     };
     document.head.appendChild(script);
   });
@@ -185,7 +185,7 @@ export default function LocationPickerMap({
 
     return (
       <iframe
-        title="Listing location map"
+        title="Bản đồ vị trí chỗ ở"
         src={`https://www.google.com/maps?q=${safeLat},${safeLng}&output=embed`}
         className="h-72 w-full rounded-2xl border-0"
         loading="lazy"

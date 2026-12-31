@@ -10,7 +10,7 @@ interface HostCardProps {
 }
 
 function initials(name?: string | null) {
-  return (name ?? "Host")
+  return (name ?? "Chủ nhà")
     .split(" ")
     .filter(Boolean)
     .slice(0, 2)
@@ -19,13 +19,13 @@ function initials(name?: string | null) {
 }
 
 function joinedYear(joinedAt?: string | null) {
-  if (!joinedAt) return "recently";
+  if (!joinedAt) return "gần đây";
   const year = new Date(joinedAt).getFullYear();
-  return Number.isFinite(year) ? String(year) : "recently";
+  return Number.isFinite(year) ? `từ năm ${year}` : "gần đây";
 }
 
 export function HostCard({ host }: HostCardProps) {
-  const name = host?.fullName ?? "Host";
+  const name = host?.fullName ?? "Chủ nhà";
   const safeAvatarUrl = toSafeImageUrl(host?.avatarUrl);
 
   return (
@@ -56,10 +56,12 @@ export function HostCard({ host }: HostCardProps) {
             {name}
           </h3>
           {host?.superHost ? (
-            <span className="text-xs font-medium text-rose-500">Superhost</span>
+            <span className="text-xs font-medium text-rose-500">
+              Chủ nhà siêu cấp
+            </span>
           ) : null}
           <p className="mt-0.5 text-sm text-slate-500">
-            Hosting since {joinedYear(host?.joinedAt)}
+            Đón tiếp khách {joinedYear(host?.joinedAt)}
           </p>
         </div>
       </div>

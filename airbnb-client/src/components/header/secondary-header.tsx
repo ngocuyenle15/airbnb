@@ -43,13 +43,13 @@ function SecondaryHeader() {
             href={!token ? "/login" : isHost ? "/host" : "/host/become"}
             className="text-sm hidden lg:flex whitespace-nowrap"
           >
-            {isHost ? "Welcoming guests" : "Become a host"}
+            {isHost ? "Đón tiếp khách" : "Trở thành chủ nhà"}
           </Link>
 
           <NotificationBell />
 
           {isAuthenticated && safeAvatarUrl ? (
-            <Link href="/users/profile/about" aria-label="Profile">
+            <Link href="/users/profile/about" aria-label="Hồ sơ">
               <Image
                 src={safeAvatarUrl}
                 alt="avatar"

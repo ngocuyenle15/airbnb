@@ -13,36 +13,36 @@ export const CANCELLATION_POLICY_DETAILS: Record<
 > = {
   FLEXIBLE: {
     code: "FLEXIBLE",
-    label: "Flexible",
-    summary: "Best for guests who may need to change plans.",
+    label: "Linh hoạt",
+    summary: "Phù hợp với khách có thể cần thay đổi kế hoạch.",
     rules: [
-      "At least 24 hours before check-in: 100% accommodation, cleaning fee, and service fee are refunded.",
-      "Less than 24 hours before check-in: unused nights excluding the first night and cleaning fee are refunded; service fee is not refunded.",
+      "Trước giờ nhận phòng ít nhất 24 giờ: hoàn 100% tiền phòng, phí dọn dẹp và phí dịch vụ.",
+      "Trước giờ nhận phòng dưới 24 giờ: hoàn tiền các đêm chưa sử dụng (trừ đêm đầu tiên) và phí dọn dẹp; không hoàn phí dịch vụ.",
     ],
   },
   MODERATE: {
     code: "MODERATE",
-    label: "Moderate",
-    summary: "Balanced protection for guests and hosts.",
+    label: "Trung bình",
+    summary: "Cân bằng quyền lợi giữa khách và chủ nhà.",
     rules: [
-      "At least 5 days before check-in: 100% accommodation, cleaning fee, and service fee are refunded.",
-      "At least 24 hours and less than 5 days before check-in: 50% accommodation and 100% cleaning fee are refunded; service fee is not refunded.",
-      "Less than 24 hours before check-in: cleaning fee only is refunded.",
+      "Trước giờ nhận phòng ít nhất 5 ngày: hoàn 100% tiền phòng, phí dọn dẹp và phí dịch vụ.",
+      "Trước giờ nhận phòng từ 24 giờ đến dưới 5 ngày: hoàn 50% tiền phòng và 100% phí dọn dẹp; không hoàn phí dịch vụ.",
+      "Trước giờ nhận phòng dưới 24 giờ: chỉ hoàn phí dọn dẹp.",
     ],
   },
   STRICT: {
     code: "STRICT",
-    label: "Strict",
-    summary: "More protection for hosts when guests cancel late.",
+    label: "Nghiêm ngặt",
+    summary: "Bảo vệ chủ nhà nhiều hơn khi khách hủy muộn.",
     rules: [
-      "At least 7 days before check-in: 50% accommodation and 100% cleaning fee are refunded; service fee is not refunded.",
-      "Less than 7 days before check-in: cleaning fee only is refunded.",
+      "Trước giờ nhận phòng ít nhất 7 ngày: hoàn 50% tiền phòng và 100% phí dọn dẹp; không hoàn phí dịch vụ.",
+      "Trước giờ nhận phòng dưới 7 ngày: chỉ hoàn phí dọn dẹp.",
     ],
   },
 };
 
 export const UNCONFIRMED_CANCELLATION_POLICY_TEXT =
-  "Cancellation policy will be confirmed before you pay";
+  "Chính sách hủy sẽ được xác nhận trước khi bạn thanh toán";
 
 /** Returns null for missing/unknown codes — never guess a (generous) default. */
 export function findCancellationPolicyDetail(
@@ -63,7 +63,7 @@ export interface CancellationPolicyDisplay {
 
 const UNCONFIRMED_CANCELLATION_POLICY: CancellationPolicyDisplay = {
   code: null,
-  label: "Unconfirmed",
+  label: "Chưa xác nhận",
   summary: UNCONFIRMED_CANCELLATION_POLICY_TEXT,
   rules: [],
 };

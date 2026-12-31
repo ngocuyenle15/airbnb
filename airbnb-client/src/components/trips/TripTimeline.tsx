@@ -79,54 +79,54 @@ export function TripTimeline({
     {
       icon: isCancelled ? XCircle : isPending ? Clock : CheckCircle2,
       label: isCancelled
-        ? "Reservation cancelled"
+        ? "Đã hủy đặt phòng"
         : isPending
-          ? "Awaiting payment"
-          : "Booking confirmed",
+          ? "Chờ thanh toán"
+          : "Đã xác nhận đặt phòng",
       description: isCancelled
-        ? "This reservation is no longer active"
+        ? "Lượt đặt phòng này không còn hiệu lực"
         : isPending
-          ? "Complete payment to secure this reservation"
-          : "Your reservation is secured",
+          ? "Hoàn tất thanh toán để giữ lượt đặt phòng này"
+          : "Chỗ của bạn đã được giữ",
       done: !isPending && !isCancelled,
       active: isPending,
     },
     {
       icon: Clock,
-      label: "Pre-arrival",
-      description: "Review check-in instructions and prepare for your trip",
+      label: "Trước khi đến",
+      description: "Xem hướng dẫn nhận phòng và chuẩn bị cho chuyến đi",
       done:
         isActiveReservation && (!isBeforeTrip || isDuringTrip || isAfterTrip),
       active: isBeforeTrip && isConfirmed,
     },
     {
       icon: Key,
-      label: `Check-in - ${formatDate(checkIn)}`,
-      description: "Arrive at the property",
+      label: `Nhận phòng - ${formatDate(checkIn)}`,
+      description: "Đến chỗ ở",
       done:
         hasCheckedIn || (isActiveReservation && (isDuringTrip || isAfterTrip)),
       active: isCheckedIn,
     },
     {
       icon: MapPin,
-      label: "Enjoying your stay",
-      description: "Make memories",
+      label: "Tận hưởng kỳ nghỉ",
+      description: "Tạo nên những kỷ niệm",
       done: hasCheckedOut || (isActiveReservation && isAfterTrip),
       active: isCheckedIn || (isActiveReservation && isDuringTrip),
     },
     {
       icon: Smile,
-      label: `Check-out - ${formatDate(checkOut)}`,
+      label: `Trả phòng - ${formatDate(checkOut)}`,
       description: hasCompleted
-        ? "Your trip is completed"
-        : "Your stay ends at the scheduled check-out time",
+        ? "Chuyến đi của bạn đã hoàn tất"
+        : "Kỳ nghỉ kết thúc vào giờ trả phòng đã định",
       done: hasCheckedOut || isAfterTrip,
       active: isCheckedOut,
     },
     {
       icon: CheckCircle2,
-      label: "Completed",
-      description: "The stay has been finalized",
+      label: "Hoàn tất",
+      description: "Lượt lưu trú đã khép lại",
       done: hasCompleted,
       active: false,
     },
@@ -135,7 +135,7 @@ export function TripTimeline({
   return (
     <div className="rounded-2xl border border-slate-100 bg-white p-6 shadow-sm">
       <h3 className="font-display mb-6 font-semibold text-slate-900">
-        Trip timeline
+        Tiến trình chuyến đi
       </h3>
       <div>
         {steps.map((step, index) => {
@@ -179,7 +179,7 @@ export function TripTimeline({
                     step.active ? "font-medium text-rose-500" : "text-slate-400"
                   }`}
                 >
-                  {step.active ? "Current stage" : step.description}
+                  {step.active ? "Giai đoạn hiện tại" : step.description}
                 </p>
               </div>
             </div>

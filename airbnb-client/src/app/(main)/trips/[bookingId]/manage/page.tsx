@@ -68,6 +68,9 @@ import type {
   GuestCancellationQuoteResponse,
 } from "@/types/booking.type";
 import { parseBackendInstant, serverNow } from "@/lib/server-clock";
+import { findCancellationPolicyDetail } from "@/lib/cancellation-policy";
+import { enumLabel, placeText } from "@/lib/labels";
+import { backendMessage } from "@/lib/backend-messages";
 
 const fallbackImage = "/header/home.png";
 
@@ -83,15 +86,17 @@ function getApiErrorMessage(error: unknown) {
     | { message?: string; detail?: string; error?: string }
     | undefined;
 
-  return data?.message ?? data?.detail ?? data?.error ?? null;
+  return (
+    backendMessage(data?.message ?? data?.detail ?? data?.error) ?? null
+  );
 }
 
-const complaintTypes: Array<{ value: ComplaintType; label: string }> = [
-  { value: "CANNOT_CHECK_IN", label: "Cannot check in" },
-  { value: "NOT_AS_DESCRIBED", label: "Not as described" },
-  { value: "UNCLEAN", label: "Unclean" },
-  { value: "MISSING_AMENITY", label: "Missing amenity" },
-  { value: "SAFETY_ISSUE", label: "Safety issue" },
+const complaintTypes: ComplaintType[] = [
+  "CANNOT_CHECK_IN",
+  "NOT_AS_DESCRIBED",
+  "UNCLEAN",
+  "MISSING_AMENITY",
+  "SAFETY_ISSUE",
 ];
 
 function coverImage(booking: BookingDetailResponse) {
@@ -102,9 +107,7 @@ function coverImage(booking: BookingDetailResponse) {
 }
 
 function locationLabel(booking: BookingDetailResponse) {
-  return [booking.listing?.city, booking.listing?.country]
-    .filter(Boolean)
-    .join(", ");
+  return placeText(booking.listing?.city, booking.listing?.country);
 }
 
 export default function ManageReservationPage() {
@@ -206,7 +209,7 @@ export default function ManageReservationPage() {
           setErrorMessage(
             extractApiErrorMessage(
               err,
-              "This reservation does not exist or is not available for your account.",
+              "Lượt đặt phòng này không tồn tại hoặc tài khoản của bạn không có quyền xem.",
             ),
           );
         }
@@ -233,7 +236,7 @@ export default function ManageReservationPage() {
   const paymentStatus = booking ? mapPaymentStatus(booking) : "pending";
   const expiresTime = booking?.expiresAt
     ? new Date(parseBackendInstant(booking.expiresAt)).toLocaleTimeString(
-        "en-US",
+        "vi-VN",
         {
           hour: "numeric",
           minute: "2-digit",
@@ -285,7 +288,7 @@ export default function ManageReservationPage() {
       }, 2000);
     } catch {
       setNotesSaved(false);
-      setNotesError("Unable to save notes in this browser.");
+      setNotesError("Không thể lưu ghi chú trên trình duyệt này.");
     }
   };
 
@@ -306,7 +309,7 @@ export default function ManageReservationPage() {
         setQuoteError(
           extractApiErrorMessage(
             err,
-            "Could not calculate the cancellation quote. Try again.",
+            "Không thể tính báo giá hủy phòng. Vui lòng thử lại.",
           ),
         );
         setCancellationQuote(null);
@@ -329,14 +332,14 @@ export default function ManageReservationPage() {
         await cancelBooking(
           token,
           booking.bookingId,
-          "Guest abandoned unpaid hold",
+          "Khách hủy giữ chỗ khi chưa thanh toán",
         );
         setBooking((current) =>
           current
             ? {
                 ...current,
                 status: "EXPIRED",
-                statusDisplayName: "Expired",
+                statusDisplayName: "Đã hết hạn",
               }
             : current,
         );
@@ -345,7 +348,7 @@ export default function ManageReservationPage() {
       } catch (err) {
         console.error("Failed to expire pending booking", err);
         setQuoteError(
-          extractApiErrorMessage(err, "Cancellation failed. Please try again."),
+          extractApiErrorMessage(err, "Hủy không thành công. Vui lòng thử lại."),
         );
       }
     });
@@ -367,7 +370,7 @@ export default function ManageReservationPage() {
             ? {
                 ...current,
                 status: "CANCELLED_BY_GUEST",
-                statusDisplayName: "Cancelled by guest",
+                statusDisplayName: "Khách đã hủy",
                 payment: applyCancellationQuote(
                   current.payment,
                   cancellationQuote,
@@ -382,7 +385,7 @@ export default function ManageReservationPage() {
         console.error("Failed to cancel booking", err);
         setQuoteError(
           getApiErrorMessage(err) ??
-            "Cancellation failed. Request a new quote and try again.",
+            "Hủy không thành công. Hãy lấy báo giá mới rồi thử lại.",
         );
       } finally {
         setCancelSubmitting(false);
@@ -408,14 +411,14 @@ export default function ManageReservationPage() {
       setComplaintDescription("");
       setComplaintEvidenceInput("");
       setComplaintMessage(
-        "Complaint submitted. The host has 24 hours to respond.",
+        "Đã gửi khiếu nại. Chủ nhà có 24 giờ để phản hồi.",
       );
     } catch (err) {
       console.error("Failed to submit complaint", err);
       setComplaintMessage(
         extractApiErrorMessage(
           err,
-          "Unable to submit complaint. You may already have an active complaint.",
+          "Không thể gửi khiếu nại. Có thể bạn đang có một khiếu nại chưa xử lý xong.",
         ),
       );
     } finally {
@@ -433,13 +436,13 @@ export default function ManageReservationPage() {
           complaint.complaintId,
         );
         setComplaint(res.data ?? complaint);
-        setComplaintMessage("Resolution accepted. Complaint marked as resolved.");
+        setComplaintMessage("Đã chấp nhận hướng giải quyết. Khiếu nại được đánh dấu đã giải quyết.");
       } catch (err) {
         console.error("Failed to accept complaint resolution", err);
         setComplaintMessage(
           extractApiErrorMessage(
             err,
-            "Unable to accept host resolution. Please try again.",
+            "Không thể chấp nhận hướng giải quyết của chủ nhà. Vui lòng thử lại.",
           ),
         );
       }
@@ -452,13 +455,13 @@ export default function ManageReservationPage() {
         setComplaintMessage("");
         const res = await escalateComplaint(token, complaint.complaintId);
         setComplaint(res.data ?? complaint);
-        setComplaintMessage("Complaint escalated to admin for review.");
+        setComplaintMessage("Đã chuyển khiếu nại lên quản trị viên xem xét.");
       } catch (err) {
         console.error("Failed to escalate complaint", err);
         setComplaintMessage(
           extractApiErrorMessage(
             err,
-            "Unable to escalate complaint. Please try again.",
+            "Không thể chuyển khiếu nại lên quản trị viên. Vui lòng thử lại.",
           ),
         );
       }
@@ -478,17 +481,17 @@ export default function ManageReservationPage() {
         <div className="mx-auto max-w-3xl px-4 py-12">
           <div className="rounded-2xl border border-slate-100 bg-white p-8 text-center shadow-sm">
             <h1 className="font-display text-2xl font-semibold text-slate-900">
-              Booking not found
+              Không tìm thấy lượt đặt phòng
             </h1>
             <p className="mt-3 text-sm text-slate-500">
               {errorMessage ??
-                "This reservation does not exist or is not available for your account."}
+                "Lượt đặt phòng này không tồn tại hoặc tài khoản của bạn không có quyền xem."}
             </p>
             <Link
               href="/trips"
               className="mt-6 inline-flex rounded-full bg-slate-900 px-5 py-2.5 text-sm font-medium text-white"
             >
-              Back to trips
+              Quay lại chuyến đi
             </Link>
           </div>
         </div>
@@ -514,62 +517,62 @@ export default function ManageReservationPage() {
       return {
         border: "border-amber-100",
         iconBg: "bg-amber-50 text-amber-600",
-        title: "Complete your payment",
-        subtitle: "Complete payment to confirm this reservation.",
+        title: "Hoàn tất thanh toán",
+        subtitle: "Hoàn tất thanh toán để xác nhận lượt đặt phòng này.",
       };
     }
     const refundAmount = getRefundAmount(booking.payment, paymentStatus);
     const refundAmountText =
       refundAmount === null
         ? ""
-        : ` Amount: ${formatCurrency(refundAmount, booking.currency)}.`;
+        : ` Số tiền: ${formatCurrency(refundAmount, booking.currency)}.`;
     if (paymentStatus === "refund_pending") {
       return {
         border: "border-sky-100",
         iconBg: "bg-sky-50 text-sky-600",
-        title: "Refund pending",
-        subtitle: `Your refund is currently being processed.${refundAmountText}`,
+        title: "Đang chờ hoàn tiền",
+        subtitle: `Khoản hoàn tiền của bạn đang được xử lý.${refundAmountText}`,
       };
     }
     if (paymentStatus === "partially_refunded") {
       return {
         border: "border-sky-100",
         iconBg: "bg-sky-50 text-sky-600",
-        title: "Partially refunded",
-        subtitle: `A partial refund has been issued according to the cancellation policy.${refundAmountText}`,
+        title: "Đã hoàn tiền một phần",
+        subtitle: `Bạn đã được hoàn một phần tiền theo chính sách hủy.${refundAmountText}`,
       };
     }
     if (paymentStatus === "refunded") {
       return {
         border: "border-sky-100",
         iconBg: "bg-sky-50 text-sky-600",
-        title: "Refunded",
-        subtitle: `Your payment has been refunded.${refundAmountText}`,
+        title: "Đã hoàn tiền",
+        subtitle: `Khoản thanh toán của bạn đã được hoàn lại.${refundAmountText}`,
       };
     }
     if (paymentStatus === "refund_failed") {
       return {
         border: "border-red-100",
         iconBg: "bg-red-50 text-red-600",
-        title: "Refund failed",
-        subtitle: `Your payment was received, but the refund could not be completed. Our support team will handle it; please do not pay again.${refundAmountText}`,
+        title: "Hoàn tiền thất bại",
+        subtitle: `Chúng tôi đã nhận thanh toán của bạn nhưng chưa thể hoàn tiền. Bộ phận hỗ trợ sẽ xử lý; vui lòng không thanh toán lại.${refundAmountText}`,
       };
     }
     if (paymentStatus === "not_refunded") {
       return {
         border: "border-slate-200",
         iconBg: "bg-slate-100 text-slate-600",
-        title: "No refund",
+        title: "Không hoàn tiền",
         subtitle:
-          "This reservation has been cancelled. No refund is due under the cancellation policy.",
+          "Lượt đặt phòng này đã bị hủy. Theo chính sách hủy, bạn không được hoàn tiền.",
       };
     }
     if (paymentStatus === "failed") {
       return {
         border: "border-red-100",
         iconBg: "bg-red-50 text-red-600",
-        title: "Payment failed",
-        subtitle: "This payment did not succeed and no charge was confirmed.",
+        title: "Thanh toán thất bại",
+        subtitle: "Thanh toán không thành công và không có khoản tiền nào được xác nhận đã thu.",
       };
     }
     if (paymentStatus === "cancelled" || isCancelledBooking) {
@@ -578,19 +581,19 @@ export default function ManageReservationPage() {
         iconBg: "bg-slate-100 text-slate-600",
         title:
           effectiveStatus === "EXPIRED"
-            ? "Reservation expired"
-            : "Reservation cancelled",
+            ? "Đặt phòng đã hết hạn"
+            : "Đã hủy đặt phòng",
         subtitle:
           effectiveStatus === "EXPIRED"
-            ? "The payment window expired and this hold was released."
-            : "This reservation has been cancelled.",
+            ? "Đã hết thời hạn thanh toán và lượt giữ chỗ đã được hủy."
+            : "Lượt đặt phòng này đã bị hủy.",
       };
     }
     return {
       border: "border-slate-100",
       iconBg: "bg-emerald-50 text-emerald-600",
-      title: "Payment confirmed",
-      subtitle: "Your payment has been processed successfully.",
+      title: "Đã xác nhận thanh toán",
+      subtitle: "Thanh toán của bạn đã được xử lý thành công.",
     };
   })();
 
@@ -602,7 +605,7 @@ export default function ManageReservationPage() {
     ? (() => {
         const ms = parseBackendInstant(complaint.hostResponseDeadline);
         return Number.isFinite(ms)
-          ? new Date(ms).toLocaleString("en-US", {
+          ? new Date(ms).toLocaleString("vi-VN", {
               month: "short",
               day: "numeric",
               hour: "numeric",
@@ -620,14 +623,14 @@ export default function ManageReservationPage() {
           className="group mb-6 inline-flex items-center gap-2 text-sm text-slate-500 transition-colors hover:text-slate-900"
         >
           <ArrowLeft className="h-4 w-4 transition-transform group-hover:-translate-x-1" />
-          Back to trip details
+          Quay lại chi tiết chuyến đi
         </Link>
 
         <div className="mb-8 flex animate-fade-in-up items-center gap-5 rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
           <div className="relative h-20 w-20 flex-shrink-0 overflow-hidden rounded-xl">
             <Image
               src={coverSrc}
-              alt={booking.listing?.title ?? "Trip"}
+              alt={booking.listing?.title ?? "Chuyến đi"}
               fill
               unoptimized={isFlakyImageHost(coverSrc)}
               className="object-cover"
@@ -636,7 +639,7 @@ export default function ManageReservationPage() {
           </div>
           <div className="min-w-0 flex-1">
             <h1 className="font-display mb-1 truncate text-xl font-semibold text-slate-900">
-              {booking.listing?.title ?? "Trip"}
+              {booking.listing?.title ?? "Chuyến đi"}
             </h1>
             <p className="text-sm text-slate-500">{locationLabel(booking)}</p>
             <div className="mt-2 flex items-center gap-2">
@@ -670,7 +673,7 @@ export default function ManageReservationPage() {
                   </div>
                   <div>
                     <p className="text-xs font-medium tracking-wider text-slate-400 uppercase">
-                      Payment status
+                      Trạng thái thanh toán
                     </p>
                     <h2 className="font-display font-semibold text-slate-900">
                       {paymentSummaryMeta.title}
@@ -687,7 +690,7 @@ export default function ManageReservationPage() {
                   </p>
                   {isPaymentPending && expiresTime ? (
                     <p className="mt-1 text-xs text-slate-400">
-                      Reservation hold ends at {expiresTime}.
+                      Thời gian giữ chỗ kết thúc lúc {expiresTime}.
                     </p>
                   ) : null}
                 </div>
@@ -710,8 +713,8 @@ export default function ManageReservationPage() {
                     className="inline-flex justify-center rounded-full bg-rose-500 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-rose-600 disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     {resumePending
-                      ? "Redirecting to VNPAY..."
-                      : "Complete payment"}
+                      ? "Đang chuyển đến VNPAY..."
+                      : "Hoàn tất thanh toán"}
                   </button>
                   {resumeError ? (
                     <p role="alert" className="w-full text-sm text-red-600">
@@ -731,13 +734,13 @@ export default function ManageReservationPage() {
                 <Calendar className="h-4 w-4 text-rose-500" />
               </div>
               <h2 className="font-display font-semibold text-slate-900">
-                Reservation dates
+                Ngày lưu trú
               </h2>
             </div>
             <div className="mb-4 grid grid-cols-2 gap-3">
               <div>
                 <p className="mb-2 text-xs font-medium tracking-wider text-slate-500 uppercase">
-                  Check-in
+                  Nhận phòng
                 </p>
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
                   <p className="text-sm font-semibold text-slate-900">
@@ -747,7 +750,7 @@ export default function ManageReservationPage() {
               </div>
               <div>
                 <p className="mb-2 text-xs font-medium tracking-wider text-slate-500 uppercase">
-                  Check-out
+                  Trả phòng
                 </p>
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
                   <p className="text-sm font-semibold text-slate-900">
@@ -757,8 +760,8 @@ export default function ManageReservationPage() {
               </div>
             </div>
             <p className="text-xs text-slate-500">
-              Online date changes are coming soon. To change dates, cancel this
-              reservation and create a new booking.
+              Tính năng đổi ngày trực tuyến sắp ra mắt. Để đổi ngày, hãy hủy
+              lượt đặt phòng này và đặt lại.
             </p>
           </div>
 
@@ -769,21 +772,21 @@ export default function ManageReservationPage() {
                   <Users className="h-4 w-4 text-blue-500" />
                 </div>
                 <h2 className="font-display font-semibold text-slate-900">
-                  Guest information
+                  Thông tin khách
                 </h2>
               </div>
               <span className="text-xs font-medium text-slate-500">
-                {totalGuests} {totalGuests === 1 ? "guest" : "guests"}
+                {totalGuests} khách
                 {numPets > 0
-                  ? `, ${numPets} ${numPets === 1 ? "pet" : "pets"}`
+                  ? `, ${numPets} thú cưng`
                   : ""}
               </span>
             </div>
             <div className="mb-4 space-y-3">
               <div className="flex items-center justify-between rounded-xl bg-slate-50 px-4 py-3">
                 <div>
-                  <p className="text-sm font-medium text-slate-800">Adults</p>
-                  <p className="text-xs text-slate-400">Age 13+</p>
+                  <p className="text-sm font-medium text-slate-800">Người lớn</p>
+                  <p className="text-xs text-slate-400">Từ 13 tuổi</p>
                 </div>
                 <span className="font-semibold text-slate-900">
                   {booking.numAdults ?? 1}
@@ -791,8 +794,8 @@ export default function ManageReservationPage() {
               </div>
               <div className="flex items-center justify-between rounded-xl bg-slate-50 px-4 py-3">
                 <div>
-                  <p className="text-sm font-medium text-slate-800">Children</p>
-                  <p className="text-xs text-slate-400">Ages 2-12</p>
+                  <p className="text-sm font-medium text-slate-800">Trẻ em</p>
+                  <p className="text-xs text-slate-400">Từ 2-12 tuổi</p>
                 </div>
                 <span className="font-semibold text-slate-900">
                   {booking.numChildren ?? 0}
@@ -800,8 +803,8 @@ export default function ManageReservationPage() {
               </div>
               <div className="flex items-center justify-between rounded-xl bg-slate-50 px-4 py-3">
                 <div>
-                  <p className="text-sm font-medium text-slate-800">Infants</p>
-                  <p className="text-xs text-slate-400">Under 2</p>
+                  <p className="text-sm font-medium text-slate-800">Em bé</p>
+                  <p className="text-xs text-slate-400">Dưới 2 tuổi</p>
                 </div>
                 <span className="font-semibold text-slate-900">
                   {booking.numInfants ?? 0}
@@ -809,8 +812,8 @@ export default function ManageReservationPage() {
               </div>
               <div className="flex items-center justify-between rounded-xl bg-slate-50 px-4 py-3">
                 <div>
-                  <p className="text-sm font-medium text-slate-800">Pets</p>
-                  <p className="text-xs text-slate-400">Service or allowed pets</p>
+                  <p className="text-sm font-medium text-slate-800">Thú cưng</p>
+                  <p className="text-xs text-slate-400">Động vật phục vụ hoặc thú cưng được phép</p>
                 </div>
                 <span className="font-semibold text-slate-900">
                   {numPets}
@@ -818,7 +821,7 @@ export default function ManageReservationPage() {
               </div>
             </div>
             <p className="text-xs text-slate-500">
-              Online guest count updates are coming soon.
+              Tính năng thay đổi số khách trực tuyến sắp ra mắt.
             </p>
           </div>
 
@@ -828,7 +831,7 @@ export default function ManageReservationPage() {
                 <CreditCard className="h-4 w-4 text-emerald-500" />
               </div>
               <h2 className="font-display font-semibold text-slate-900">
-                Payment method
+                Phương thức thanh toán
               </h2>
             </div>
             <div className="mb-4 flex items-center gap-4 rounded-xl bg-slate-50 p-4">
@@ -837,15 +840,15 @@ export default function ManageReservationPage() {
               </div>
               <div>
                 <p className="text-sm font-semibold text-slate-900">
-                  VNPAY payment
+                  Thanh toán VNPAY
                 </p>
                 <p className="text-xs text-slate-500">
-                  {booking.payment?.paymentStatus ?? "Pending"}
+                  {enumLabel(booking.payment?.paymentStatus) ?? "Đang chờ"}
                 </p>
               </div>
             </div>
             <div className="flex items-center justify-between rounded-xl bg-slate-50 p-3">
-              <span className="text-sm text-slate-600">Total charged</span>
+              <span className="text-sm text-slate-600">Tổng số tiền đã thu</span>
               <span className="font-bold text-slate-900">
                 {formatCurrency(totalAmount, booking.currency)}
               </span>
@@ -858,13 +861,13 @@ export default function ManageReservationPage() {
                 <FileText className="h-4 w-4 text-amber-500" />
               </div>
               <h2 className="font-display font-semibold text-slate-900">
-                Trip notes
+                Ghi chú chuyến đi
               </h2>
             </div>
             <textarea
               value={notes}
               onChange={(event) => setNotes(event.target.value)}
-              placeholder="Add personal notes, packing lists, reminders..."
+              placeholder="Thêm ghi chú cá nhân, danh sách hành lý, lời nhắc..."
               className="mb-3 h-28 w-full resize-none rounded-xl border border-slate-200 p-3 text-sm text-slate-700 transition-all focus:border-rose-300 focus:outline-none focus:ring-2 focus:ring-rose-200"
             />
             {notesError ? (
@@ -879,7 +882,7 @@ export default function ManageReservationPage() {
                   : "bg-slate-900 text-white hover:bg-slate-800"
               }`}
             >
-              {notesSaved ? "Saved" : "Save notes"}
+              {notesSaved ? "Đã lưu" : "Lưu ghi chú"}
             </button>
           </div>
 
@@ -889,7 +892,7 @@ export default function ManageReservationPage() {
                 <HelpCircle className="h-4 w-4 text-purple-500" />
               </div>
               <h2 className="font-display font-semibold text-slate-900">
-                Support
+                Hỗ trợ
               </h2>
             </div>
             <div className="space-y-3">
@@ -897,11 +900,12 @@ export default function ManageReservationPage() {
                 <HelpCircle className="h-4 w-4 flex-shrink-0 text-slate-400" />
                 <div>
                   <p className="text-sm font-medium text-slate-800">
-                    Need help with your trip?
+                    Cần hỗ trợ cho chuyến đi?
                   </p>
                   <p className="text-xs text-slate-500">
-                    Live support chat is coming soon. For urgent check-in
-                    issues, use the complaint form after check-in.
+                    Tính năng trò chuyện hỗ trợ trực tiếp sắp ra mắt. Với sự cố
+                    nhận phòng khẩn cấp, hãy dùng biểu mẫu khiếu nại sau khi
+                    nhận phòng.
                   </p>
                 </div>
               </div>
@@ -917,23 +921,22 @@ export default function ManageReservationPage() {
                   </div>
                   <div>
                     <h2 className="font-display font-semibold text-slate-900">
-                      Check-in complaint
+                      Khiếu nại nhận phòng
                     </h2>
                     <p className="text-xs text-slate-500">
-                      {complaintTypes.find((t) => t.value === complaint.type)
-                        ?.label ?? complaint.type}
+                      {enumLabel(complaint.type)}
                     </p>
                   </div>
                 </div>
                 <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700">
-                  {complaint.status.replaceAll("_", " ")}
+                  {enumLabel(complaint.status)}
                 </span>
               </div>
 
               <div className="space-y-3 text-sm">
                 <div className="rounded-xl bg-slate-50 p-3">
                   <p className="text-xs font-medium text-slate-500">
-                    Your description
+                    Mô tả của bạn
                   </p>
                   <p className="mt-1 whitespace-pre-line text-slate-700">
                     {complaint.description}
@@ -942,14 +945,14 @@ export default function ManageReservationPage() {
 
                 {complaintDeadlineLabel ? (
                   <p className="text-xs text-slate-500">
-                    Host response deadline: {complaintDeadlineLabel}
+                    Hạn phản hồi của chủ nhà: {complaintDeadlineLabel}
                   </p>
                 ) : null}
 
                 {complaint.hostResponse ? (
                   <div className="rounded-xl border border-slate-200 bg-white p-3">
                     <p className="text-xs font-medium text-slate-500">
-                      Host response
+                      Phản hồi của chủ nhà
                     </p>
                     <p className="mt-1 whitespace-pre-line text-slate-800">
                       {complaint.hostResponse}
@@ -960,9 +963,9 @@ export default function ManageReservationPage() {
                 {complaint.adminNote || complaint.adminDecision ? (
                   <div className="rounded-xl border border-sky-100 bg-sky-50 p-3">
                     <p className="text-xs font-medium text-sky-700">
-                      Admin decision
+                      Quyết định của quản trị viên
                       {complaint.adminDecision
-                        ? `: ${complaint.adminDecision.replaceAll("_", " ")}`
+                        ? `: ${enumLabel(complaint.adminDecision)}`
                         : ""}
                     </p>
                     {complaint.adminNote ? (
@@ -973,7 +976,7 @@ export default function ManageReservationPage() {
                     {typeof complaint.refundAmount === "number" &&
                     complaint.refundAmount > 0 ? (
                       <p className="mt-1 font-semibold text-emerald-700">
-                        Refund:{" "}
+                        Hoàn tiền:{" "}
                         {formatCurrency(
                           complaint.refundAmount,
                           booking.currency,
@@ -993,7 +996,7 @@ export default function ManageReservationPage() {
                       disabled={complaintActionFlight.pending}
                       className="flex-1 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
                     >
-                      Accept resolution
+                      Chấp nhận hướng giải quyết
                     </button>
                   ) : null}
                   {complaintCanEscalate ? (
@@ -1003,7 +1006,7 @@ export default function ManageReservationPage() {
                       disabled={complaintActionFlight.pending}
                       className="flex-1 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm font-medium text-amber-800 transition hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-60"
                     >
-                      Escalate to admin
+                      Chuyển lên quản trị viên
                     </button>
                   ) : null}
                 </div>
@@ -1023,10 +1026,10 @@ export default function ManageReservationPage() {
                 </div>
                 <div>
                   <h2 className="font-display font-semibold text-slate-900">
-                    Report a check-in issue
+                    Báo cáo sự cố nhận phòng
                   </h2>
                   <p className="text-xs text-slate-500">
-                    Available within 24 hours after check-in.
+                    Có thể gửi trong vòng 24 giờ sau khi nhận phòng.
                   </p>
                 </div>
               </div>
@@ -1038,8 +1041,8 @@ export default function ManageReservationPage() {
                 className="mb-3 w-full rounded-xl border border-slate-200 p-3 text-sm text-slate-700 focus:border-amber-300 focus:outline-none focus:ring-2 focus:ring-amber-100"
               >
                 {complaintTypes.map((type) => (
-                  <option key={type.value} value={type.value}>
-                    {type.label}
+                  <option key={type} value={type}>
+                    {enumLabel(type)}
                   </option>
                 ))}
               </select>
@@ -1048,7 +1051,7 @@ export default function ManageReservationPage() {
                 onChange={(event) =>
                   setComplaintDescription(event.target.value)
                 }
-                placeholder="Describe the issue clearly."
+                placeholder="Mô tả rõ vấn đề."
                 className="mb-3 h-28 w-full resize-none rounded-xl border border-slate-200 p-3 text-sm text-slate-700 focus:border-amber-300 focus:outline-none focus:ring-2 focus:ring-amber-100"
               />
               <textarea
@@ -1056,7 +1059,7 @@ export default function ManageReservationPage() {
                 onChange={(event) =>
                   setComplaintEvidenceInput(event.target.value)
                 }
-                placeholder="Evidence photo URLs (optional, one per line or comma-separated, https://...)"
+                placeholder="URL ảnh bằng chứng (không bắt buộc, mỗi dòng một URL hoặc cách nhau bằng dấu phẩy, https://...)"
                 className="mb-3 h-16 w-full resize-none rounded-xl border border-slate-200 p-3 text-xs text-slate-700 focus:border-amber-300 focus:outline-none focus:ring-2 focus:ring-amber-100"
               />
               <button
@@ -1065,7 +1068,7 @@ export default function ManageReservationPage() {
                 disabled={complaintSubmitting || !complaintDescription.trim()}
                 className="w-full rounded-xl bg-amber-600 py-2.5 text-sm font-medium text-white transition hover:bg-amber-700 disabled:bg-amber-200"
               >
-                {complaintSubmitting ? "Submitting..." : "Submit complaint"}
+                {complaintSubmitting ? "Đang gửi..." : "Gửi khiếu nại"}
               </button>
               {complaintMessage ? (
                 <p className="mt-3 text-sm font-medium text-slate-600">
@@ -1084,11 +1087,16 @@ export default function ManageReservationPage() {
                   <AlertTriangle className="h-4 w-4 text-red-500" />
                 </div>
                 <h2 className="font-display font-semibold text-slate-900">
-                  Cancel reservation
+                  Hủy đặt phòng
                 </h2>
               </div>
               <p className="mb-4 text-sm text-slate-500">
-                {booking.cancellationPolicy?.description}
+                {findCancellationPolicyDetail(
+                  booking.cancellationPolicy?.type,
+                )?.rules.join(" ") ??
+                  (booking.cancellationPolicy
+                    ? "Lượt đặt phòng này không còn đủ điều kiện hoàn tiền tự động."
+                    : null)}
               </p>
               {booking.status === "CONFIRMED" ? (
                 // S8: only the server quote knows the real refund (policy + timing); never guess it here.
@@ -1096,7 +1104,7 @@ export default function ManageReservationPage() {
                   <div className="mb-4 rounded-xl bg-slate-50 p-3">
                     <div className="flex items-center justify-between">
                       <span className="text-sm text-slate-600">
-                        Refund if you cancel now
+                        Số tiền hoàn nếu hủy ngay
                       </span>
                       <span className="font-bold text-emerald-600">
                         {formatCurrency(
@@ -1106,10 +1114,10 @@ export default function ManageReservationPage() {
                       </span>
                     </div>
                     <p className="mt-1 text-xs text-slate-500">
-                      Quote valid until{" "}
+                      Báo giá có hiệu lực đến{" "}
                       {new Date(
                         parseBackendInstant(cancellationQuote.expiresAt),
-                      ).toLocaleTimeString("en-US", {
+                      ).toLocaleTimeString("vi-VN", {
                         hour: "numeric",
                         minute: "2-digit",
                       })}
@@ -1118,7 +1126,7 @@ export default function ManageReservationPage() {
                 ) : (
                   <div className="mb-4 rounded-xl bg-slate-50 p-3 text-sm text-slate-600">
                     <p>
-                      Refund amount is calculated when you request cancellation.
+                      Số tiền hoàn được tính khi bạn yêu cầu hủy.
                     </p>
                     <button
                       type="button"
@@ -1126,7 +1134,7 @@ export default function ManageReservationPage() {
                       disabled={quoteLoading}
                       className="mt-2 font-medium text-slate-900 underline underline-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      {quoteLoading ? "Calculating..." : "See refund amount"}
+                      {quoteLoading ? "Đang tính..." : "Xem số tiền được hoàn"}
                     </button>
                   </div>
                 )
@@ -1142,8 +1150,8 @@ export default function ManageReservationPage() {
                 className="w-full rounded-xl border border-red-200 py-2.5 text-sm font-medium text-red-600 transition-all hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {cancelFlight.pending
-                  ? "Cancelling..."
-                  : "Cancel this reservation"}
+                  ? "Đang hủy..."
+                  : "Hủy đặt phòng này"}
               </button>
               {quoteError && !cancelOpen ? (
                 <p className="mt-3 rounded-xl border border-red-100 bg-red-50 p-3 text-sm font-medium text-red-700">
@@ -1152,7 +1160,7 @@ export default function ManageReservationPage() {
               ) : null}
               {cancelRequestSent ? (
                 <p className="mt-3 text-sm font-medium text-emerald-600">
-                  Reservation cancelled.
+                  Đã hủy đặt phòng.
                 </p>
               ) : null}
             </div>
@@ -1183,15 +1191,15 @@ export default function ManageReservationPage() {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Cancel this reservation?</AlertDialogTitle>
+            <AlertDialogTitle>Hủy đặt phòng này?</AlertDialogTitle>
             <AlertDialogDescription>
-              The dates held for you are released immediately and you
-              haven&apos;t been charged. This cannot be undone.
+              Các ngày đang giữ cho bạn sẽ được mở lại ngay và bạn chưa bị thu
+              tiền. Không thể hoàn tác thao tác này.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={cancelFlight.pending}>
-              Keep reservation
+              Giữ đặt phòng
             </AlertDialogCancel>
             <AlertDialogAction
               disabled={cancelFlight.pending}
@@ -1200,7 +1208,7 @@ export default function ManageReservationPage() {
                 void handleCancelPendingHold();
               }}
             >
-              {cancelFlight.pending ? "Cancelling..." : "Cancel reservation"}
+              {cancelFlight.pending ? "Đang hủy..." : "Hủy đặt phòng"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

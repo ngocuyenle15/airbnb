@@ -48,6 +48,7 @@ import type {
   ComplaintStatus,
   ComplaintType,
 } from "@/types/booking.type";
+import { enumLabel } from "@/lib/labels";
 
 const complaintStatuses: Array<ComplaintStatus | "ALL"> = [
   "ALL",
@@ -95,12 +96,12 @@ function parsePartialRefund(raw: string): number | null {
 }
 
 const decisionDescriptions: Record<AdminComplaintDecision, string> = {
-  REJECT: "The complaint is rejected. No refund is issued.",
-  RESOLVE_NO_REFUND: "The complaint is resolved without any refund.",
-  PARTIAL_REFUND: "A partial refund is sent to the guest.",
+  REJECT: "Khiếu nại bị từ chối. Không hoàn tiền.",
+  RESOLVE_NO_REFUND: "Khiếu nại được giải quyết mà không hoàn tiền.",
+  PARTIAL_REFUND: "Khách được hoàn một phần tiền.",
   FULL_REFUND:
-    "The full booking amount is refunded to the guest. A checked-in stay is cancelled.",
-  SUSPEND_LISTING: "The listing is suspended for 7 days.",
+    "Khách được hoàn toàn bộ số tiền đặt phòng. Lượt lưu trú đã nhận phòng sẽ bị hủy.",
+  SUSPEND_LISTING: "Chỗ ở bị đình chỉ 7 ngày.",
 };
 
 export function ComplaintsManagementModule() {
@@ -151,7 +152,7 @@ export function ComplaintsManagementModule() {
         setItems([]);
         setTotalPages(0);
         setTotalElements(0);
-        setError(getAdminErrorMessage(err, "Unable to load complaints."));
+        setError(getAdminErrorMessage(err, "Không thể tải khiếu nại."));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -219,7 +220,7 @@ export function ComplaintsManagementModule() {
             : undefined,
         });
         const updated = response.data ?? target;
-        setActionMessage("Complaint decision submitted.");
+        setActionMessage("Đã gửi quyết định khiếu nại.");
         setSelected(updated);
         try {
           const refreshed = await listAdminComplaints(
@@ -246,38 +247,40 @@ export function ComplaintsManagementModule() {
         }
       });
     } catch (err) {
-      setActionMessage(getAdminErrorMessage(err, "Complaint decision failed."));
+      setActionMessage(
+        getAdminErrorMessage(err, "Gửi quyết định khiếu nại thất bại."),
+      );
     }
   }
 
   return (
     <>
       <AdminPageHeader
-        eyebrow="Complaint operations"
-        title="Complaint management"
-        description="Review escalated complaints and apply the V2 decision matrix. Every admin decision requires a note."
+        eyebrow="Vận hành khiếu nại"
+        title="Quản lý khiếu nại"
+        description="Xem xét các khiếu nại được chuyển lên và ra quyết định theo ma trận V2. Mọi quyết định đều cần có ghi chú."
       />
       <div className="mx-auto max-w-[1280px] space-y-6 p-5 sm:p-8">
         <div className="grid gap-4 md:grid-cols-3">
           <AdminMetricCard
             accent="brand"
-            label="Loaded"
+            label="Đã tải"
             value={metrics.total}
-            note="Complaints in current filter."
+            note="Số khiếu nại theo bộ lọc hiện tại."
             icon={Inbox}
           />
           <AdminMetricCard
             accent="danger"
-            label="Escalated"
+            label="Đã chuyển lên"
             value={metrics.escalated}
-            note="Ready for admin decision."
+            note="Sẵn sàng để quản trị viên quyết định."
             icon={AlertTriangle}
           />
           <AdminMetricCard
             accent="success"
-            label="Resolved"
+            label="Đã giải quyết"
             value={metrics.resolved}
-            note="Completed decisions in view."
+            note="Số quyết định đã hoàn tất trong danh sách."
             icon={CheckCircle2}
           />
         </div>
@@ -285,8 +288,8 @@ export function ComplaintsManagementModule() {
         <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_420px]">
           <AdminCard className="p-0">
             <AdminSectionHeader
-              title="Complaint queue"
-              description="Escalated complaints are the only records eligible for admin decision."
+              title="Hàng đợi khiếu nại"
+              description="Quản trị viên chỉ có thể quyết định với những khiếu nại đã được chuyển lên."
               action={
                 <Select
                   value={status}
@@ -296,12 +299,12 @@ export function ComplaintsManagementModule() {
                   }}
                 >
                   <SelectTrigger className="h-10 w-[230px] rounded-full bg-white">
-                    <SelectValue placeholder="Complaint status" />
+                    <SelectValue placeholder="Trạng thái khiếu nại" />
                   </SelectTrigger>
                   <SelectContent>
                     {complaintStatuses.map((item) => (
                       <SelectItem key={item} value={item}>
-                        {item === "ALL" ? "All" : item.replaceAll("_", " ")}
+                        {item === "ALL" ? "Tất cả" : enumLabel(item)}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -315,8 +318,8 @@ export function ComplaintsManagementModule() {
               ) : null}
               {!loading && !error && items.length === 0 ? (
                 <AdminEmptyState
-                  title="No complaints"
-                  description="There are no complaints for this filter."
+                  title="Không có khiếu nại"
+                  description="Không có khiếu nại nào theo bộ lọc này."
                 />
               ) : null}
               {!loading && !error && items.length > 0 ? (
@@ -330,17 +333,17 @@ export function ComplaintsManagementModule() {
                     >
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <p className="font-semibold text-[#222222]">
-                          {complaint.type.replaceAll("_", " ")}
+                          {enumLabel(complaint.type)}
                         </p>
                         <TextStatusPill tone={complaintTone(complaint.status)}>
-                          {complaint.status.replaceAll("_", " ")}
+                          {enumLabel(complaint.status)}
                         </TextStatusPill>
                       </div>
                       <p className="mt-2 line-clamp-2 text-sm leading-6 text-[#6a6a6a]">
                         {complaint.description}
                       </p>
                       <p className="mt-3 text-xs text-[#6a6a6a]">
-                        Reservation {shortCode(complaint.bookingId)} / Created{" "}
+                        Đặt phòng {shortCode(complaint.bookingId)} / Tạo lúc{" "}
                         {formatAdminDate(complaint.createdAt)}
                       </p>
                     </button>
@@ -355,10 +358,10 @@ export function ComplaintsManagementModule() {
                           setPage((current) => Math.max(0, current - 1))
                         }
                       >
-                        Previous
+                        Trước
                       </Button>
                       <span className="text-sm text-[#6a6a6a]">
-                        Page {page + 1} of {totalPages}
+                        Trang {page + 1} trên {totalPages}
                       </span>
                       <Button
                         type="button"
@@ -366,7 +369,7 @@ export function ComplaintsManagementModule() {
                         disabled={page + 1 >= totalPages || loading}
                         onClick={() => setPage((current) => current + 1)}
                       >
-                        Next
+                        Tiếp
                       </Button>
                     </div>
                   ) : null}
@@ -378,16 +381,16 @@ export function ComplaintsManagementModule() {
           <AdminCard className="h-fit">
             <div className="rounded-[14px] border border-[#ebebeb] bg-[#f7f7f7] p-5">
               <h2 className="text-base font-semibold text-[#222222]">
-                Decision panel
+                Bảng quyết định
               </h2>
               <p className="mt-2 text-sm leading-6 text-[#6a6a6a]">
-                Decision options are constrained by complaint type and require
-                an audit note.
+                Các lựa chọn phụ thuộc vào loại khiếu nại và cần có ghi chú kiểm
+                tra.
               </p>
             </div>
             {!selected ? (
               <p className="mt-5 text-sm leading-6 text-[#6a6a6a]">
-                Select an escalated complaint to issue a decision.
+                Chọn một khiếu nại đã chuyển lên để ra quyết định.
               </p>
             ) : (
               <div className="mt-5 space-y-4">
@@ -395,19 +398,19 @@ export function ComplaintsManagementModule() {
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <p className="text-sm font-semibold text-[#222222]">
-                        {selected.type.replaceAll("_", " ")}
+                        {enumLabel(selected.type)}
                       </p>
                       <p className="mt-1 text-xs text-[#6a6a6a]">
-                        Reservation {shortCode(selected.bookingId)}
+                        Đặt phòng {shortCode(selected.bookingId)}
                       </p>
                     </div>
                     <TextStatusPill tone={complaintTone(selected.status)}>
-                      {selected.status.replaceAll("_", " ")}
+                      {enumLabel(selected.status)}
                     </TextStatusPill>
                   </div>
                   <div>
                     <p className="text-xs font-semibold uppercase tracking-[0.06em] text-[#6a6a6a]">
-                      Guest complaint
+                      Khiếu nại của khách
                     </p>
                     <p className="mt-1 whitespace-pre-line text-sm leading-6 text-[#222222]">
                       {selected.description}
@@ -416,7 +419,7 @@ export function ComplaintsManagementModule() {
                   {selected.hostResponse ? (
                     <div className="border-t border-[#e5e5e5] pt-3">
                       <p className="text-xs font-semibold uppercase tracking-[0.06em] text-[#6a6a6a]">
-                        Host response
+                        Phản hồi của chủ nhà
                       </p>
                       <p className="mt-1 whitespace-pre-line text-sm leading-6 text-[#222222]">
                         {selected.hostResponse}
@@ -426,7 +429,7 @@ export function ComplaintsManagementModule() {
                   {selected.evidenceUrls?.length ? (
                     <div className="border-t border-[#e5e5e5] pt-3">
                       <p className="text-xs font-semibold uppercase tracking-[0.06em] text-[#6a6a6a]">
-                        Evidence ({selected.evidenceUrls.length})
+                        Bằng chứng ({selected.evidenceUrls.length})
                       </p>
                       <ul className="mt-1 space-y-1 text-xs">
                         {selected.evidenceUrls.map((url) => {
@@ -452,7 +455,7 @@ export function ComplaintsManagementModule() {
                     </div>
                   ) : null}
                 </div>
-                <FieldLabel label="Allowed decision">
+                <FieldLabel label="Quyết định được phép">
                   <Select
                     value={decision}
                     onValueChange={(value) =>
@@ -461,18 +464,18 @@ export function ComplaintsManagementModule() {
                     disabled={selected.status !== "ESCALATED_TO_ADMIN"}
                   >
                     <SelectTrigger className="h-14 w-full rounded-[8px] bg-white">
-                      <SelectValue placeholder="Select decision" />
+                      <SelectValue placeholder="Chọn quyết định" />
                     </SelectTrigger>
                     <SelectContent>
                       {allowedDecisions.map((item) => (
                         <SelectItem key={item} value={item}>
-                          {item.replaceAll("_", " ")}
+                          {enumLabel(item)}
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
                 </FieldLabel>
-                <FieldLabel label="Refund amount">
+                <FieldLabel label="Số tiền hoàn">
                   <Input
                     value={refundAmount}
                     onChange={(event) => setRefundAmount(event.target.value)}
@@ -484,24 +487,24 @@ export function ComplaintsManagementModule() {
                     aria-invalid={refundAmountInvalid || undefined}
                     placeholder={
                       decision === "FULL_REFUND"
-                        ? "Full booking amount (set by the server)"
+                        ? "Toàn bộ số tiền đặt phòng (do máy chủ tính)"
                         : isPartialRefund
-                          ? "Whole VND amount, below the booking total"
-                          : "Only used for a partial refund"
+                          ? "Số tiền VND nguyên, nhỏ hơn tổng tiền đặt phòng"
+                          : "Chỉ dùng khi hoàn tiền một phần"
                     }
                     className="h-14 rounded-[8px]"
                   />
                   {refundAmountInvalid ? (
                     <p className="mt-1 text-xs text-red-600">
-                      Enter a positive whole number (VND has no decimals).
+                      Nhập số nguyên dương (VND không có phần thập phân).
                     </p>
                   ) : null}
                 </FieldLabel>
-                <FieldLabel label="Admin note">
+                <FieldLabel label="Ghi chú của quản trị viên">
                   <Textarea
                     value={adminNote}
                     onChange={(event) => setAdminNote(event.target.value)}
-                    placeholder="Required decision rationale"
+                    placeholder="Lý do quyết định (bắt buộc)"
                     className="min-h-28 rounded-[8px]"
                     disabled={selected.status !== "ESCALATED_TO_ADMIN"}
                   />
@@ -512,7 +515,7 @@ export function ComplaintsManagementModule() {
                   aria-busy={submitting}
                   className="h-12 w-full rounded-[8px] bg-[#ff385c] text-white hover:bg-[#e00b41]"
                 >
-                  {submitting ? "Submitting..." : "Submit decision"}
+                  {submitting ? "Đang gửi..." : "Gửi quyết định"}
                 </Button>
                 <AlertDialog
                   open={confirmOpen}
@@ -523,20 +526,20 @@ export function ComplaintsManagementModule() {
                   <AlertDialogContent>
                     <AlertDialogHeader>
                       <AlertDialogTitle>
-                        Confirm {decision.replaceAll("_", " ").toLowerCase()}?
+                        Xác nhận {enumLabel(decision).toLowerCase()}?
                       </AlertDialogTitle>
                       <AlertDialogDescription>
-                        Reservation {shortCode(selected.bookingId)}.{" "}
+                        Đặt phòng {shortCode(selected.bookingId)}.{" "}
                         {decisionDescriptions[decision]}
                         {isPartialRefund && partialRefundAmount
-                          ? ` Refund amount: ${partialRefundAmount.toLocaleString("vi-VN")} VND.`
+                          ? ` Số tiền hoàn: ${partialRefundAmount.toLocaleString("vi-VN")} VND.`
                           : ""}{" "}
-                        This cannot be undone.
+                        Không thể hoàn tác thao tác này.
                       </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
                       <AlertDialogCancel disabled={submitting}>
-                        Cancel
+                        Hủy
                       </AlertDialogCancel>
                       <AlertDialogAction
                         disabled={submitting}
@@ -547,7 +550,7 @@ export function ComplaintsManagementModule() {
                           });
                         }}
                       >
-                        Confirm decision
+                        Xác nhận quyết định
                       </AlertDialogAction>
                     </AlertDialogFooter>
                   </AlertDialogContent>

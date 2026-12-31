@@ -16,6 +16,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { type PublicProfilePageData, userAPI } from "@/api/endpoints/user";
+import { placeLabel } from "@/lib/labels";
 import { toSafeImageUrl } from "@/lib/safe-image-url";
 
 interface PageProps {
@@ -72,18 +73,15 @@ function initials(name?: string) {
 
 function formatJoinDate(joinedAt?: string) {
   if (!joinedAt) {
-    return "Joined recently";
+    return "Mới tham gia gần đây";
   }
 
   const date = new Date(joinedAt);
   if (Number.isNaN(date.getTime())) {
-    return "Joined recently";
+    return "Mới tham gia gần đây";
   }
 
-  return `Joined ${date.toLocaleDateString("en-US", {
-    month: "long",
-    year: "numeric",
-  })}`;
+  return `Tham gia từ ${date.toLocaleDateString("vi-VN", { month: "long", year: "numeric" })}`;
 }
 
 function formatNumber(value?: number) {
@@ -91,7 +89,7 @@ function formatNumber(value?: number) {
     return "0";
   }
 
-  return new Intl.NumberFormat("en-US").format(value);
+  return new Intl.NumberFormat("vi-VN").format(value);
 }
 
 function formatCompactNumber(value?: number) {
@@ -99,7 +97,7 @@ function formatCompactNumber(value?: number) {
     return "0";
   }
 
-  return new Intl.NumberFormat("en-US", {
+  return new Intl.NumberFormat("vi-VN", {
     notation: value >= 1000 ? "compact" : "standard",
     maximumFractionDigits: 1,
   }).format(value);
@@ -123,15 +121,15 @@ function profileName(profile: PublicProfilePageData, routeId: string) {
 
 function formatDateLabel(value?: string) {
   if (!value) {
-    return "Recently";
+    return "Gần đây";
   }
 
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) {
-    return "Recently";
+    return "Gần đây";
   }
 
-  return date.toLocaleDateString("en-US", {
+  return date.toLocaleDateString("vi-VN", {
     month: "short",
     day: "numeric",
     year: "numeric",
@@ -161,14 +159,14 @@ function parseRating(value: unknown) {
 
 function getAboutText(profile: PublicProfilePageData, displayName: string) {
   if (profile.host?.isSuperhost) {
-    return `${displayName} is an experienced host with a strong track record on Airbnb. Guests can expect consistent stays, clear communication, and a profile backed by verified activity.`;
+    return `${displayName} là chủ nhà giàu kinh nghiệm với thành tích tốt trên Airbnb. Khách có thể yên tâm về chất lượng lưu trú ổn định, giao tiếp rõ ràng và hồ sơ có hoạt động đã được xác minh.`;
   }
 
-  return `${displayName} is an active Airbnb member. This public profile shows their host details, reviews, and listings that are available from the backend.`;
+  return `${displayName} là thành viên đang hoạt động trên Airbnb. Hồ sơ công khai này gồm thông tin chủ nhà, đánh giá và các chỗ ở.`;
 }
 
 function getBadgeLabel(profile: PublicProfilePageData) {
-  return profile.host?.isSuperhost ? "Superhost" : "Airbnb member";
+  return profile.host?.isSuperhost ? "Chủ nhà siêu cấp" : "Thành viên Airbnb";
 }
 
 function getHostAverageRating(profile: PublicProfilePageData) {
@@ -363,7 +361,7 @@ export default async function PublicProfilePage({
 
                 <div className="min-w-0">
                   <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#ff385c]">
-                    Public profile
+                    Hồ sơ công khai
                   </p>
                   <h1 className="mt-2 text-[30px] font-semibold tracking-tight text-[#222222] sm:text-[36px]">
                     {displayName}
@@ -380,7 +378,7 @@ export default async function PublicProfilePage({
                     {profile.host.identityVerified === true ? (
                       <span className="inline-flex items-center gap-2">
                         <BadgeCheck className="h-4 w-4 text-emerald-600" />
-                        Identity verified
+                        Đã xác minh danh tính
                       </span>
                     ) : null}
                   </div>
@@ -392,25 +390,25 @@ export default async function PublicProfilePage({
           <div className="mt-8 space-y-8">
             {unavailableSections.length > 0 ? (
               <output className="block rounded-[16px] border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900">
-                Some profile activity is temporarily unavailable. Review and
-                listing totals may be incomplete.
+                Một số hoạt động của hồ sơ tạm thời không tải được. Tổng số đánh
+                giá và chỗ ở có thể chưa đầy đủ.
               </output>
             ) : null}
             <section className="border-b border-[#ebebeb] pb-8">
               <div className="grid gap-4 sm:grid-cols-3">
                 <ProfileStat
                   icon={Star}
-                  label="Rating"
+                  label="Xếp hạng"
                   value={ratingLabel(rating)}
                 />
                 <ProfileStat
                   icon={MessageSquare}
-                  label="Reviews"
+                  label="Đánh giá"
                   value={formatCompactNumber(reviewsCount)}
                 />
                 <ProfileStat
                   icon={Home}
-                  label="Listings"
+                  label="Chỗ ở"
                   value={formatCompactNumber(listingsCount)}
                 />
               </div>
@@ -418,28 +416,28 @@ export default async function PublicProfilePage({
 
             <section className="border-b border-[#ebebeb] pb-8">
               <SectionHeading
-                eyebrow="About"
-                title="Profile overview"
-                subtitle="A concise public profile that shows host identity, activity, reviews, and listings without extra decoration."
+                eyebrow="Giới thiệu"
+                title="Tổng quan hồ sơ"
+                subtitle="Hồ sơ công khai ngắn gọn gồm danh tính chủ nhà, hoạt động, đánh giá và các chỗ ở."
               />
 
               <div className="mt-5 grid gap-4 md:grid-cols-2">
                 <div className="rounded-[16px] border border-[#ebebeb] bg-[#f7f7f7] p-5">
                   <div className="flex items-center gap-2 text-sm font-medium text-[#222222]">
                     <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                    Identity
+                    Danh tính
                   </div>
                   <p className="mt-3 text-sm leading-6 text-zinc-600">
                     {profile.host.identityVerified === true
-                      ? "Identity verification is marked as complete."
-                      : "Identity verification is not marked as complete yet."}
+                      ? "Đã hoàn tất xác minh danh tính."
+                      : "Chưa hoàn tất xác minh danh tính."}
                   </p>
                 </div>
 
                 <div className="rounded-[16px] border border-[#ebebeb] bg-[#f7f7f7] p-5">
                   <div className="flex items-center gap-2 text-sm font-medium text-[#222222]">
                     <Globe className="h-4 w-4 text-[#ff385c]" />
-                    Community
+                    Cộng đồng
                   </div>
                   <p className="mt-3 text-sm leading-6 text-zinc-600">
                     {aboutText}
@@ -450,9 +448,9 @@ export default async function PublicProfilePage({
 
             <section className="border-b border-[#ebebeb] pb-8">
               <SectionHeading
-                eyebrow="Reviews"
-                title="Guest feedback"
-                subtitle="Written reviews and ratings from past stays."
+                eyebrow="Đánh giá"
+                title="Phản hồi của khách"
+                subtitle="Nhận xét và xếp hạng từ các lượt lưu trú trước đây."
               />
 
               {reviews.length > 0 ? (
@@ -476,7 +474,7 @@ export default async function PublicProfilePage({
                           {safeReviewerAvatarUrl ? (
                             <Image
                               src={safeReviewerAvatarUrl}
-                              alt={review.reviewerName ?? "Reviewer"}
+                              alt={review.reviewerName ?? "Người đánh giá"}
                               width={48}
                               height={48}
                               unoptimized
@@ -491,7 +489,7 @@ export default async function PublicProfilePage({
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2 text-sm">
                             <span className="font-medium text-[#222222]">
-                              {review.reviewerName || "Guest"}
+                              {review.reviewerName || "Khách"}
                             </span>
                             <span className="text-zinc-400">·</span>
                             <span className="text-zinc-500">
@@ -508,7 +506,7 @@ export default async function PublicProfilePage({
 
                           <p className="mt-3 text-sm leading-6 text-zinc-700">
                             {review.comment ||
-                              "This guest left a rating without written comments."}
+                              "Khách này chỉ chấm điểm mà không để lại nhận xét."}
                           </p>
 
                           {review.listingId ? (
@@ -516,7 +514,7 @@ export default async function PublicProfilePage({
                               href={listingHref(review.listingId)}
                               className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-[#222222] underline underline-offset-4 transition hover:text-[#ff385c]"
                             >
-                              {review.listingTitle || "View listing"}
+                              {review.listingTitle || "Xem chỗ ở"}
                               <ChevronRight className="h-4 w-4" />
                             </Link>
                           ) : null}
@@ -529,18 +527,17 @@ export default async function PublicProfilePage({
               ) : (
                 <div className="mt-5 rounded-[16px] border border-dashed border-[#dddddd] bg-[#f7f7f7] px-6 py-10 text-center">
                   <p className="text-base font-medium text-[#222222]">
-                    No reviews yet
+                    Chưa có đánh giá
                   </p>
                   <p className="mt-2 text-sm leading-6 text-zinc-500">
-                    Once ratings are available for this profile, they will
-                    appear here.
+                    Khi hồ sơ này có đánh giá, chúng sẽ xuất hiện tại đây.
                   </p>
                 </div>
               )}
 
               {showReviewPagination ? (
                 <nav
-                  aria-label="Reviews pagination"
+                  aria-label="Phân trang đánh giá"
                   className="mt-6 flex items-center justify-between gap-4"
                 >
                   {reviewPage > 0 ? (
@@ -549,28 +546,28 @@ export default async function PublicProfilePage({
                       className="inline-flex items-center gap-1 rounded-full border border-[#ebebeb] bg-white px-4 py-2 text-sm font-medium text-[#222222] transition hover:border-zinc-400"
                     >
                       <ChevronLeft className="h-4 w-4" />
-                      Previous
+                      Trước
                     </Link>
                   ) : (
                     <span className="inline-flex cursor-not-allowed items-center gap-1 rounded-full border border-[#ebebeb] bg-[#f7f7f7] px-4 py-2 text-sm font-medium text-zinc-400">
                       <ChevronLeft className="h-4 w-4" />
-                      Previous
+                      Trước
                     </span>
                   )}
                   <span className="text-sm text-zinc-500">
-                    Page {reviewPage + 1} of {Math.max(1, reviewTotalPages)}
+                    Trang {reviewPage + 1} trên {Math.max(1, reviewTotalPages)}
                   </span>
                   {reviewPage + 1 < reviewTotalPages ? (
                     <Link
                       href={buildProfilePageHref(id, reviewPage + 1, listingPage)}
                       className="inline-flex items-center gap-1 rounded-full border border-[#ebebeb] bg-white px-4 py-2 text-sm font-medium text-[#222222] transition hover:border-zinc-400"
                     >
-                      Next
+                      Tiếp
                       <ChevronRight className="h-4 w-4" />
                     </Link>
                   ) : (
                     <span className="inline-flex cursor-not-allowed items-center gap-1 rounded-full border border-[#ebebeb] bg-[#f7f7f7] px-4 py-2 text-sm font-medium text-zinc-400">
-                      Next
+                      Tiếp
                       <ChevronRight className="h-4 w-4" />
                     </span>
                   )}
@@ -580,9 +577,9 @@ export default async function PublicProfilePage({
 
             <section className="pb-2">
               <SectionHeading
-                eyebrow="Listings"
-                title="Places hosted by this user"
-                subtitle="Active listings from the backend."
+                eyebrow="Chỗ ở"
+                title="Chỗ ở của người dùng này"
+                subtitle="Các chỗ ở đang hoạt động."
               />
 
               {listings.length > 0 ? (
@@ -605,7 +602,7 @@ export default async function PublicProfilePage({
                           {safeThumbnailUrl ? (
                             <Image
                               src={safeThumbnailUrl}
-                              alt={listing.title ?? "Listing"}
+                              alt={listing.title ?? "Chỗ ở"}
                               width={800}
                               height={600}
                               unoptimized
@@ -622,10 +619,10 @@ export default async function PublicProfilePage({
                         <div className="flex items-start justify-between gap-4">
                           <div className="min-w-0">
                             <h3 className="truncate text-base font-semibold text-[#222222]">
-                              {listing.title || "Untitled listing"}
+                              {listing.title || "Chỗ ở chưa đặt tên"}
                             </h3>
                             <p className="mt-1 text-sm text-zinc-500">
-                              {listing.city || "Location not set"}
+                              {placeLabel(listing.city) || "Chưa có vị trí"}
                             </p>
                           </div>
 
@@ -637,19 +634,19 @@ export default async function PublicProfilePage({
 
                         <p className="mt-4 line-clamp-2 text-sm leading-6 text-zinc-600">
                           {listing.shortFeatures ||
-                            "Listing details will appear once the backend provides features and amenities."}
+                            "Thông tin chi tiết sẽ hiển thị khi chỗ ở có dữ liệu tiện nghi."}
                         </p>
 
                         <div className="mt-4 flex items-center justify-between text-sm text-zinc-500">
                           <span>
                             {formatNumber(parseRating(listing.reviewCount))}{" "}
-                            reviews
+                            đánh giá
                           </span>
                           <Link
                             href={`/rooms/${listing.id}`}
                             className="inline-flex items-center gap-1 font-medium text-[#222222] underline-offset-4 transition hover:text-[#ff385c] hover:underline"
                           >
-                            View listing
+                            Xem chỗ ở
                             <ChevronRight className="h-4 w-4" />
                           </Link>
                         </div>
@@ -661,17 +658,17 @@ export default async function PublicProfilePage({
               ) : (
                 <div className="mt-5 rounded-[16px] border border-dashed border-[#dddddd] bg-[#f7f7f7] px-6 py-10 text-center">
                   <p className="text-base font-medium text-[#222222]">
-                    No listings yet
+                    Chưa có chỗ ở nào
                   </p>
                   <p className="mt-2 text-sm leading-6 text-zinc-500">
-                    This profile has no active listings published at the moment.
+                    Hồ sơ này hiện chưa có chỗ ở nào đang hoạt động.
                   </p>
                 </div>
               )}
 
               {showListingPagination ? (
                 <nav
-                  aria-label="Listings pagination"
+                  aria-label="Phân trang chỗ ở"
                   className="mt-6 flex items-center justify-between gap-4"
                 >
                   {listingPage > 0 ? (
@@ -680,28 +677,28 @@ export default async function PublicProfilePage({
                       className="inline-flex items-center gap-1 rounded-full border border-[#ebebeb] bg-white px-4 py-2 text-sm font-medium text-[#222222] transition hover:border-zinc-400"
                     >
                       <ChevronLeft className="h-4 w-4" />
-                      Previous
+                      Trước
                     </Link>
                   ) : (
                     <span className="inline-flex cursor-not-allowed items-center gap-1 rounded-full border border-[#ebebeb] bg-[#f7f7f7] px-4 py-2 text-sm font-medium text-zinc-400">
                       <ChevronLeft className="h-4 w-4" />
-                      Previous
+                      Trước
                     </span>
                   )}
                   <span className="text-sm text-zinc-500">
-                    Page {listingPage + 1} of {Math.max(1, listingTotalPages)}
+                    Trang {listingPage + 1} trên {Math.max(1, listingTotalPages)}
                   </span>
                   {listingPage + 1 < listingTotalPages ? (
                     <Link
                       href={buildProfilePageHref(id, reviewPage, listingPage + 1)}
                       className="inline-flex items-center gap-1 rounded-full border border-[#ebebeb] bg-white px-4 py-2 text-sm font-medium text-[#222222] transition hover:border-zinc-400"
                     >
-                      Next
+                      Tiếp
                       <ChevronRight className="h-4 w-4" />
                     </Link>
                   ) : (
                     <span className="inline-flex cursor-not-allowed items-center gap-1 rounded-full border border-[#ebebeb] bg-[#f7f7f7] px-4 py-2 text-sm font-medium text-zinc-400">
-                      Next
+                      Tiếp
                       <ChevronRight className="h-4 w-4" />
                     </span>
                   )}

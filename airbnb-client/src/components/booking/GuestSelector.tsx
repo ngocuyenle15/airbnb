@@ -73,7 +73,7 @@ function GuestRow({
           type="button"
           disabled={!canDecrease}
           onClick={onDecrease}
-          aria-label={`Decrease ${label}`}
+          aria-label={`Giảm ${label}`}
           className={cn(
             "w-10 h-10 rounded-full border flex items-center justify-center transition-all",
             canDecrease
@@ -98,7 +98,7 @@ function GuestRow({
           type="button"
           disabled={!canIncrease}
           onClick={onIncrease}
-          aria-label={`Increase ${label}`}
+          aria-label={`Tăng ${label}`}
           className={cn(
             "w-10 h-10 rounded-full border flex items-center justify-center transition-all",
             canIncrease
@@ -139,25 +139,25 @@ export default function GuestSelector({
   const guestLabel = (() => {
     const parts: string[] = [];
     if (value.adults > 0) {
-      parts.push(`${value.adults} adult${value.adults > 1 ? "s" : ""}`);
+      parts.push(`${value.adults} người lớn`);
     }
     if (value.children > 0) {
-      parts.push(`${value.children} child${value.children > 1 ? "ren" : ""}`);
+      parts.push(`${value.children} trẻ em`);
     }
     if (value.infants > 0) {
-      parts.push(`${value.infants} infant${value.infants > 1 ? "s" : ""}`);
+      parts.push(`${value.infants} em bé`);
     }
     if (value.pets > 0) {
-      parts.push(`${value.pets} pet${value.pets > 1 ? "s" : ""}`);
+      parts.push(`${value.pets} thú cưng`);
     }
-    return parts.join(", ") || "1 guest";
+    return parts.join(", ") || "1 khách";
   })();
 
   const guestRows = (
     <>
       <GuestRow
-        label="Adults"
-        sublabel="Ages 13 or above"
+        label="Người lớn"
+        sublabel="Từ 13 tuổi trở lên"
         value={value.adults}
         min={1}
         max={maxGuests - value.children}
@@ -165,8 +165,10 @@ export default function GuestSelector({
         onIncrease={() => change("adults", 1)}
       />
       <GuestRow
-        label="Children"
-        sublabel={childrenAllowed ? "Ages 2 - 12" : "Not allowed for this stay"}
+        label="Trẻ em"
+        sublabel={
+          childrenAllowed ? "Từ 2 - 12 tuổi" : "Không được phép tại chỗ ở này"
+        }
         value={value.children}
         min={0}
         max={childrenAllowed ? maxGuests - value.adults : 0}
@@ -175,8 +177,8 @@ export default function GuestSelector({
         onIncrease={() => change("children", 1)}
       />
       <GuestRow
-        label="Infants"
-        sublabel="Under 2"
+        label="Em bé"
+        sublabel="Dưới 2 tuổi"
         value={value.infants}
         min={0}
         max={5}
@@ -184,8 +186,8 @@ export default function GuestSelector({
         onIncrease={() => change("infants", 1)}
       />
       <GuestRow
-        label="Pets"
-        sublabel="Bringing a service animal?"
+        label="Thú cưng"
+        sublabel="Bạn mang theo động vật phục vụ?"
         value={value.pets}
         min={0}
         max={petsAllowed ? 5 : 0}
@@ -213,7 +215,7 @@ export default function GuestSelector({
           )}
         >
           <p className="text-[10px] font-semibold tracking-widest text-gray-600 uppercase mb-0.5">
-            Guests
+            Khách
           </p>
           <div className="flex items-center justify-between">
             <span className="text-[15px] text-gray-900 truncate pr-2">
@@ -237,8 +239,8 @@ export default function GuestSelector({
 
         <div className="px-5 pb-4">
           <p className="text-sm text-gray-500 leading-relaxed mb-4">
-            This place allows up to {maxGuests} guests, not counting infants.{" "}
-            {!petsAllowed && "Pets are not allowed."}
+            Chỗ ở này cho phép tối đa {maxGuests} khách, không tính em bé.{" "}
+            {!petsAllowed && "Không được phép mang theo thú cưng."}
           </p>
           <div className="flex justify-end">
             <button
@@ -246,7 +248,7 @@ export default function GuestSelector({
               onClick={() => setOpen(false)}
               className="text-[15px] font-semibold text-gray-900 hover:underline"
             >
-              Close
+              Đóng
             </button>
           </div>
         </div>

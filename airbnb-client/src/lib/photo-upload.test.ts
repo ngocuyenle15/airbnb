@@ -24,7 +24,7 @@ describe("splitValidPhotos", () => {
     const { valid, rejected } = splitValidPhotos([heic, big]);
     expect(valid).toEqual([]);
     expect(describePhotoFailures(rejected)).toBe(
-      "p.heic: only JPEG, PNG or WebP images; big.png: larger than 5 MB (5.0 MB)",
+      "p.heic: chỉ chấp nhận ảnh JPEG, PNG hoặc WebP; big.png: lớn hơn 5 MB (5.0 MB)",
     );
   });
 });

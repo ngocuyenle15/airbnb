@@ -20,6 +20,7 @@ import {
 import { formatPrice } from "@/contants";
 import GuestSelector, { type GuestCounts } from "@/components/booking/GuestSelector";
 import { useRouter } from "next/navigation";
+import { enumLabel } from "@/lib/labels";
 
 interface PricingProps {
   basePrice: number;
@@ -117,7 +118,7 @@ export function BookingCard({
         if (!cancelled) {
           setPriceQuote(null);
           setQuoteError(
-            "Unable to load live price quote right now. Showing estimated base rates.",
+            "Hiện không thể tải báo giá chính xác. Đang hiển thị giá cơ bản ước tính.",
           );
         }
       });
@@ -173,10 +174,10 @@ export function BookingCard({
             <span className="text-[26px] font-semibold tracking-tight text-[#222222]">
               {formatPrice(pricing.basePrice, pricing.currency)}
             </span>
-            <span className="text-sm text-zinc-500">night</span>
+            <span className="text-sm text-zinc-500">/ đêm</span>
           </div>
           <p className="mt-1 text-xs uppercase tracking-[0.18em] text-zinc-400">
-            Per stay
+            Mỗi lượt lưu trú
           </p>
         </div>
 
@@ -190,7 +191,7 @@ export function BookingCard({
           </div>
         ) : (
           <div className="text-sm font-medium text-zinc-500">
-            No reviews yet
+            Chưa có đánh giá
           </div>
         )}
       </div>
@@ -204,18 +205,18 @@ export function BookingCard({
             >
               <div className="p-3.5">
                 <span className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-400">
-                  Check-in
+                  Nhận phòng
                 </span>
                 <div className="mt-1 text-sm text-[#222222]">
-                  {date?.from ? format(date.from, "MM/dd/yyyy") : "Add date"}
+                  {date?.from ? format(date.from, "dd/MM/yyyy") : "Thêm ngày"}
                 </div>
               </div>
               <div className="p-3.5">
                 <span className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-400">
-                  Checkout
+                  Trả phòng
                 </span>
                 <div className="mt-1 text-sm text-[#222222]">
-                  {date?.to ? format(date.to, "MM/dd/yyyy") : "Add date"}
+                  {date?.to ? format(date.to, "dd/MM/yyyy") : "Thêm ngày"}
                 </div>
               </div>
             </button>
@@ -261,22 +262,22 @@ export function BookingCard({
         className="mt-4 h-12 w-full rounded-full bg-[#ff385c] text-base font-semibold text-white hover:bg-[#e61e4d]"
       >
         {!availabilityReady
-          ? "Availability unavailable"
+          ? "Không tải được lịch trống"
           : date?.from && date?.to
             ? canReserve
-              ? "Reserve"
-              : "Select at least 1 night"
-            : "Check availability"}
+              ? "Đặt phòng"
+              : "Chọn ít nhất 1 đêm"
+            : "Kiểm tra tình trạng còn phòng"}
       </Button>
 
       <div className="mt-3 space-y-2 rounded-[16px] bg-[#f7f7f7] p-4 text-sm text-zinc-600">
         <div className="flex items-center gap-2">
           <ShieldCheck className="h-4 w-4 text-[#ff385c]" />
-          <span>You won&apos;t be charged yet</span>
+          <span>Bạn vẫn chưa bị trừ tiền</span>
         </div>
         <div className="flex items-center gap-2">
           <Users2 className="h-4 w-4 text-[#ff385c]" />
-          <span>Up to {maxGuests ?? "?"} guests</span>
+          <span>Tối đa {maxGuests ?? "?"} khách</span>
         </div>
       </div>
 
@@ -291,8 +292,8 @@ export function BookingCard({
             <div className="flex items-center justify-between">
               <span className="underline">
                 {Math.abs(displayedBasePrice - localSubtotal) > 0.5
-                  ? `${nightCount} ${nightCount === 1 ? "night" : "nights"} (custom / weekend rates)`
-                  : `${formatPrice(basePrice, pricing.currency)} × ${nightCount} ${nightCount === 1 ? "night" : "nights"}`}
+                  ? `${nightCount} đêm (giá tùy chỉnh / cuối tuần)`
+                  : `${formatPrice(basePrice, pricing.currency)} × ${nightCount} đêm`}
               </span>
               <span>{formatPrice(displayedBasePrice, pricing.currency)}</span>
             </div>
@@ -300,8 +301,8 @@ export function BookingCard({
               <div className="flex items-center justify-between text-emerald-700">
                 <span className="underline">
                   {priceQuote?.discountType
-                    ? `${priceQuote.discountType} discount`
-                    : "Discount"}
+                    ? `Giảm giá (${enumLabel(priceQuote.discountType)})`
+                    : "Giảm giá"}
                 </span>
                 <span>
                   -{formatPrice(displayedDiscount, pricing.currency)}
@@ -309,36 +310,36 @@ export function BookingCard({
               </div>
             ) : null}
             <div className="flex items-center justify-between">
-              <span className="underline">Cleaning fee</span>
+              <span className="underline">Phí dọn dẹp</span>
               <span>
                 {formatPrice(displayedCleaningFee, pricing.currency)}
               </span>
             </div>
             <div className="flex items-center justify-between">
               <span className="underline">
-                Service fee ({serviceFeePercentage.toFixed(0)}%)
+                Phí dịch vụ ({serviceFeePercentage.toFixed(0)}%)
               </span>
               <span>{formatPrice(displayedServiceFee, pricing.currency)}</span>
             </div>
             <div className="flex items-center justify-between border-t border-[#ebebeb] pt-3 font-semibold text-[#222222]">
-              <span>Total</span>
+              <span>Tổng cộng</span>
               <span>{formatPrice(displayedTotal, pricing.currency)}</span>
             </div>
           </>
         ) : (
           <>
             <div className="flex items-center justify-between">
-              <span className="underline">Base price</span>
+              <span className="underline">Giá cơ bản</span>
               <span>{formatPrice(basePrice, pricing.currency)}</span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="underline">Cleaning fee</span>
+              <span className="underline">Phí dọn dẹp</span>
               <span>
                 {formatPrice(cleaningFeeFallback, pricing.currency)}
               </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="underline">Service fee</span>
+              <span className="underline">Phí dịch vụ</span>
               <span>{serviceFeePercentage.toFixed(0)}%</span>
             </div>
           </>

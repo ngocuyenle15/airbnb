@@ -2,6 +2,7 @@
 
 import { AlertTriangle, Loader2, RefreshCw, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { findCancellationPolicyDetail } from "@/lib/cancellation-policy";
 import { formatCurrency } from "@/lib/utils";
 import type {
   BookingCancellationPolicy,
@@ -60,12 +61,12 @@ export function CancelReservationModal({
   if (!isOpen) return null;
 
   const reasons = [
-    "Plans changed",
-    "Found a better option",
-    "Personal emergency",
-    "Travel restrictions",
-    "Accommodation issues",
-    "Other",
+    "Thay đổi kế hoạch",
+    "Tìm được lựa chọn tốt hơn",
+    "Việc khẩn cấp cá nhân",
+    "Hạn chế đi lại",
+    "Vấn đề về chỗ ở",
+    "Khác",
   ];
 
   const currency = quote?.currency ?? payment?.currency ?? "USD";
@@ -75,7 +76,7 @@ export function CancelReservationModal({
     reason && quote && !quoteExpired && !quoteLoading && !submitting,
   );
   const quoteExpiresAt = quote
-    ? new Date(expiresAtMs).toLocaleTimeString("en-US", {
+    ? new Date(expiresAtMs).toLocaleTimeString("vi-VN", {
         hour: "numeric",
         minute: "2-digit",
       })
@@ -86,13 +87,13 @@ export function CancelReservationModal({
       <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl">
         <div className="flex items-center justify-between border-slate-100 border-b p-6">
           <h2 className="font-display text-lg font-semibold text-slate-900">
-            Cancel reservation
+            Hủy đặt phòng
           </h2>
           <button
             type="button"
             onClick={onClose}
             className="flex h-8 w-8 items-center justify-center rounded-full transition-colors hover:bg-slate-100"
-            aria-label="Close"
+            aria-label="Đóng"
           >
             <X className="h-4 w-4 text-slate-500" />
           </button>
@@ -103,10 +104,11 @@ export function CancelReservationModal({
             <AlertTriangle className="mt-0.5 h-5 w-5 flex-shrink-0 text-amber-500" />
             <div>
               <p className="text-sm font-medium text-amber-800">
-                Review the cancellation policy
+                Xem lại chính sách hủy
               </p>
               <p className="mt-1 text-sm text-amber-700">
-                {policy?.description ?? "Cancellation policy is not available."}
+                {findCancellationPolicyDetail(policy?.type)?.rules.join(" ") ??
+                  "Chưa có thông tin chính sách hủy."}
               </p>
             </div>
           </div>
@@ -114,7 +116,7 @@ export function CancelReservationModal({
           {quoteLoading ? (
             <div className="mb-6 flex items-center gap-3 rounded-xl border border-slate-100 p-4 text-sm text-slate-600">
               <Loader2 className="h-4 w-4 animate-spin" />
-              Calculating your cancellation quote...
+              Đang tính báo giá hủy phòng của bạn...
             </div>
           ) : quoteError ? (
             <div className="mb-6 rounded-xl border border-red-100 bg-red-50 p-4">
@@ -125,38 +127,38 @@ export function CancelReservationModal({
                 className="mt-3 inline-flex items-center gap-2 text-sm font-medium text-red-700 underline underline-offset-2"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
-                Try again
+                Thử lại
               </button>
             </div>
           ) : quote ? (
             <div className="mb-6 space-y-3 rounded-xl border border-slate-100 p-4">
               <div className="flex justify-between text-sm">
-                <span className="text-slate-600">Total paid</span>
+                <span className="text-slate-600">Tổng đã thanh toán</span>
                 <span className="font-medium">
                   {formatCurrency(Number(payment?.totalAmount ?? 0), currency)}
                 </span>
               </div>
               <div className="flex justify-between text-sm">
-                <span className="text-slate-600">Accommodation refund</span>
+                <span className="text-slate-600">Hoàn tiền phòng</span>
                 <span className="font-medium">
                   {formatCurrency(Number(quote.accommodationRefund), currency)}
                 </span>
               </div>
               <div className="flex justify-between text-sm">
-                <span className="text-slate-600">Cleaning fee refund</span>
+                <span className="text-slate-600">Hoàn phí dọn dẹp</span>
                 <span className="font-medium">
                   {formatCurrency(Number(quote.cleaningFeeRefund), currency)}
                 </span>
               </div>
               <div className="flex justify-between text-sm">
-                <span className="text-slate-600">Service fee refund</span>
+                <span className="text-slate-600">Hoàn phí dịch vụ</span>
                 <span className="font-medium">
                   {formatCurrency(Number(quote.serviceFeeRefund), currency)}
                 </span>
               </div>
               {Number(quote.taxesRefund) > 0 ? (
                 <div className="flex justify-between text-sm">
-                  <span className="text-slate-600">Taxes refund</span>
+                  <span className="text-slate-600">Hoàn thuế</span>
                   <span className="font-medium">
                     {formatCurrency(Number(quote.taxesRefund), currency)}
                   </span>
@@ -164,7 +166,7 @@ export function CancelReservationModal({
               ) : null}
               <div className="border-slate-100 border-t pt-3">
                 <div className="flex justify-between text-sm">
-                  <span className="text-slate-600">Non-refundable</span>
+                  <span className="text-slate-600">Không được hoàn</span>
                   <span className="font-medium text-slate-900">
                     {formatCurrency(
                       Number(quote.nonRefundableAmount),
@@ -173,7 +175,7 @@ export function CancelReservationModal({
                   </span>
                 </div>
                 <div className="mt-2 flex justify-between text-sm">
-                  <span className="text-slate-900">Refund amount</span>
+                  <span className="text-slate-900">Số tiền hoàn</span>
                   <span
                     className={`font-semibold ${
                       refundAmount > 0 ? "text-emerald-600" : "text-red-500"
@@ -181,12 +183,12 @@ export function CancelReservationModal({
                   >
                     {refundAmount > 0
                       ? formatCurrency(refundAmount, currency)
-                      : "No refund"}
+                      : "Không hoàn tiền"}
                   </span>
                 </div>
                 <p className="mt-2 text-xs text-slate-500">
-                  Quote expires at {quoteExpiresAt}. Confirming after expiry
-                  requires a new quote.
+                  Báo giá hết hạn lúc {quoteExpiresAt}. Nếu xác nhận sau thời
+                  điểm này, bạn cần lấy báo giá mới.
                 </p>
                 {quoteExpired ? (
                   <button
@@ -195,14 +197,14 @@ export function CancelReservationModal({
                     className="mt-3 inline-flex items-center gap-2 text-sm font-medium text-rose-600 underline underline-offset-2 hover:text-rose-700"
                   >
                     <RefreshCw className="h-3.5 w-3.5" />
-                    Get a new quote
+                    Lấy báo giá mới
                   </button>
                 ) : null}
               </div>
             </div>
           ) : null}
 
-          <p className="mb-3 text-sm text-slate-600">Reason for cancellation</p>
+          <p className="mb-3 text-sm text-slate-600">Lý do hủy</p>
           <div className="mb-6 grid grid-cols-2 gap-2">
             {reasons.map((item) => (
               <button
@@ -227,17 +229,17 @@ export function CancelReservationModal({
             className="mb-3 w-full rounded-xl bg-rose-500 py-3 text-sm font-medium text-white transition-colors hover:bg-rose-600 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {submitting
-              ? "Cancelling..."
+              ? "Đang hủy..."
               : quoteExpired
-                ? "Quote expired"
-                : "Confirm cancellation"}
+                ? "Báo giá đã hết hạn"
+                : "Xác nhận hủy"}
           </button>
           <button
             type="button"
             onClick={onClose}
             className="w-full rounded-xl py-2.5 text-sm text-slate-600 transition-colors hover:text-slate-900"
           >
-            Keep reservation
+            Giữ đặt phòng
           </button>
         </div>
       </div>

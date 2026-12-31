@@ -16,9 +16,9 @@ type TripsTab = "UPCOMING" | "COMPLETED" | "CANCELLED";
 type EmptyStateType = "upcoming" | "completed" | "cancelled";
 
 const tabs: { id: TripsTab; label: string }[] = [
-  { id: "UPCOMING", label: "Upcoming" },
-  { id: "COMPLETED", label: "Completed" },
-  { id: "CANCELLED", label: "Cancelled" },
+  { id: "UPCOMING", label: "Sắp tới" },
+  { id: "COMPLETED", label: "Hoàn tất" },
+  { id: "CANCELLED", label: "Đã hủy" },
 ];
 
 const emptyStateTypeByTab: Record<TripsTab, EmptyStateType> = {
@@ -69,7 +69,7 @@ export default function TripsPage() {
         setErrorMessage(
           extractApiErrorMessage(
             error,
-            "Could not load your trips. Please try again.",
+            "Không thể tải chuyến đi của bạn. Vui lòng thử lại.",
           ),
         );
       } finally {
@@ -100,11 +100,11 @@ export default function TripsPage() {
         {/* Hero */}
         <div className="mb-10 animate-fade-in-up">
           <h1 className="text-4xl sm:text-5xl font-display text-slate-900 mb-2">
-            Your trips
+            Chuyến đi của bạn
           </h1>
 
           <p className="text-slate-500 text-base">
-            Manage your reservations and travel plans in one place.
+            Quản lý đặt phòng và kế hoạch du lịch của bạn ở cùng một nơi.
           </p>
         </div>
 

@@ -6,6 +6,7 @@ import type {
 } from "@/api/endpoints/wishlist";
 import wishlistAPI from "@/api/endpoints/wishlist";
 import { activityAPI } from "@/api/endpoints/activity";
+import { backendMessage } from "@/lib/backend-messages";
 
 interface ListingWishlistEntry {
   itemId: string;
@@ -18,15 +19,15 @@ type WishlistEntriesByListingId = Record<string, ListingWishlistEntry[]>;
 export type RemoveFromCategoryResult = "removed" | "failed" | "busy";
 
 const DEFAULT_COLLECTION_PAYLOAD: CreateWishlistCategoryRequest = {
-  name: "Favorites",
-  description: "My saved places",
+  name: "Yêu thích",
+  description: "Những nơi tôi đã lưu",
 };
 
 const toErrorMessage = (error: unknown) => {
   const message =
     (error as { response?: { data?: { message?: string } } })?.response?.data
       ?.message ?? (error as { message?: string })?.message;
-  return message ?? "Wishlist request failed";
+  return backendMessage(message) ?? "Yêu cầu danh sách yêu thích thất bại";
 };
 
 const buildListingMap = (
@@ -313,7 +314,7 @@ export const useWishlistStore = create<WishlistState>((rawSet, get) => {
           listingEntriesMap: buildListingEntriesMap(nextItems),
           error:
             failedCount > 0
-              ? `${failedCount} wishlist collection${failedCount === 1 ? "" : "s"} could not be refreshed.`
+              ? `Không thể làm mới ${failedCount} bộ sưu tập yêu thích.`
               : null,
         });
       } catch (error) {
@@ -359,7 +360,7 @@ export const useWishlistStore = create<WishlistState>((rawSet, get) => {
           }
           const created = await defaultCollectionPromise;
           if (!created || !isCurrent()) {
-            throw new Error("Cannot create wishlist collection");
+            throw new Error("Không thể tạo bộ sưu tập yêu thích");
           }
           targetCollection = created;
         }

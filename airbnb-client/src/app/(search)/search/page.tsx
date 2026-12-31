@@ -11,6 +11,7 @@ import SearchMap from "@/components/search/SearchMap";
 import { formatPrice } from "@/contants";
 import { todayInBookingTimeZone } from "@/lib/checkout-intent";
 import { isCityDestination, isListingInPlace } from "@/lib/search-destination";
+import { placeLabel } from "@/lib/labels";
 
 interface SearchPageProps {
   searchParams: Promise<{
@@ -253,7 +254,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
     }
     listings = loaded;
   } catch {
-    errorMessage = "Unable to load search results.";
+    errorMessage = "Không thể tải kết quả tìm kiếm.";
   }
 
   const pageCount = Math.max(1, Math.ceil(listings.length / PAGE_SIZE));
@@ -265,10 +266,10 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
   const paginatedListings = listings.slice(pageStart, pageStart + PAGE_SIZE);
   const paginationItems = getPaginationItems(currentPage, pageCount);
   const resultLabel = destination
-    ? `Places in ${destination}`
+    ? `Chỗ ở tại ${placeLabel(destination)}`
     : hasNearbySearch
-      ? "Places near you"
-      : "Places to stay";
+      ? "Chỗ ở gần bạn"
+      : "Chỗ ở";
   // Filter prices are entered in VND (see search-header price slider).
   const hasMinPrice = Number.isFinite(minPrice);
   const hasMaxPrice = Number.isFinite(maxPrice);
@@ -276,10 +277,10 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
     hasMinPrice && hasMaxPrice
       ? `${formatPrice(minPrice as number, "VND")} - ${formatPrice(maxPrice as number, "VND")}`
       : hasMinPrice
-        ? `From ${formatPrice(minPrice as number, "VND")}`
+        ? `Từ ${formatPrice(minPrice as number, "VND")}`
         : hasMaxPrice
-          ? `Up to ${formatPrice(maxPrice as number, "VND")}`
-          : "Any price";
+          ? `Tối đa ${formatPrice(maxPrice as number, "VND")}`
+          : "Mọi mức giá";
   const resultsTruncated = listings.length >= SEARCH_FETCH_LIMIT;
   const mapDestination = hasNearbySearch
     ? "Nearby"
@@ -294,10 +295,11 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
           <div className="mb-5">
             <p className="text-sm text-neutral-500">
               {resultsTruncated ? `${SEARCH_FETCH_LIMIT}+` : listings.length}{" "}
-              stays
-              {pageCount > 1 ? ` · Page ${currentPage} of ${pageCount}` : ""} ·{" "}
+              chỗ ở
+              {pageCount > 1 ? ` · Trang ${currentPage} trên ${pageCount}` : ""}{" "}
+              ·{" "}
               <span className="font-medium text-neutral-700">{priceLabel}</span>
-              {maxGuests ? ` · ${maxGuests} guests` : ""}
+              {maxGuests ? ` · ${maxGuests} khách` : ""}
               {hasDateRange ? ` · ${checkIn} - ${checkOut}` : ""}
             </p>
             <h1 className="mt-1 text-2xl font-semibold tracking-tight text-neutral-950 md:text-[1.65rem]">
@@ -312,10 +314,10 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
           ) : listings.length === 0 ? (
             <div className="rounded-2xl border border-neutral-200 bg-neutral-50 p-10 text-center text-neutral-500">
               <p className="text-base font-medium">
-                No listings match your search.
+                Không có chỗ ở nào khớp với tìm kiếm của bạn.
               </p>
               <p className="mt-1 text-sm">
-                Try adjusting your filters or destination.
+                Hãy thử thay đổi bộ lọc hoặc điểm đến.
               </p>
             </div>
           ) : (
@@ -331,7 +333,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
 
               {pageCount > 1 ? (
                 <nav
-                  aria-label="Search results pagination"
+                  aria-label="Phân trang kết quả tìm kiếm"
                   className="mt-10 flex items-center justify-center gap-2"
                 >
                   {currentPage === 1 ? (
@@ -339,7 +341,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
                       aria-disabled="true"
                       className="inline-flex h-10 cursor-not-allowed items-center rounded-full border border-neutral-200 px-4 text-sm font-semibold text-neutral-300"
                     >
-                      Previous
+                      Trước
                     </span>
                   ) : (
                     <Link
@@ -348,7 +350,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
                       })}
                       className="inline-flex h-10 items-center rounded-full border border-neutral-300 px-4 text-sm font-semibold text-neutral-800 transition hover:border-neutral-950"
                     >
-                      Previous
+                      Trước
                     </Link>
                   )}
 
@@ -392,7 +394,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
                       aria-disabled="true"
                       className="inline-flex h-10 cursor-not-allowed items-center rounded-full border border-neutral-200 px-4 text-sm font-semibold text-neutral-300"
                     >
-                      Next
+                      Tiếp
                     </span>
                   ) : (
                     <Link
@@ -401,7 +403,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
                       })}
                       className="inline-flex h-10 items-center rounded-full border border-neutral-300 px-4 text-sm font-semibold text-neutral-800 transition hover:border-neutral-950"
                     >
-                      Next
+                      Tiếp
                     </Link>
                   )}
                 </nav>

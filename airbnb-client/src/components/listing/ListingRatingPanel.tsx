@@ -59,7 +59,7 @@ const toGuestLabel = (rating: RatingRecord) => {
   }
 
   if (!rating.userId) {
-    return "Guest";
+    return "Khách";
   }
 
   if (rating.userId.length <= 12) {
@@ -80,7 +80,7 @@ const toAvatarText = (rating: RatingRecord) => {
   }
 
   if (!rating.userId) {
-    return "GU";
+    return "K";
   }
 
   return rating.userId.slice(0, 2).toUpperCase();
@@ -96,7 +96,7 @@ const toDisplayDate = (createdAt?: string | null) => {
     return "";
   }
 
-  return date.toLocaleDateString("en-US", {
+  return date.toLocaleDateString("vi-VN", {
     month: "short",
     year: "numeric",
   });
@@ -157,7 +157,7 @@ export function ListingRatingPanel({
       <div className="flex flex-col gap-5 border-b border-[#ebebeb] pb-6 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#ff385c]">
-            Reviews
+            Đánh giá
           </p>
           <div className="mt-2 flex items-center gap-3">
             <Star className="h-6 w-6 fill-current text-[#222222]" />
@@ -166,10 +166,10 @@ export function ListingRatingPanel({
             </h2>
           </div>
           {totalReviews > 0 && computedAverage >= 4.8 ? (
-            <p className="mt-2 text-sm text-zinc-500">Guest favorite</p>
+            <p className="mt-2 text-sm text-zinc-500">Được khách yêu thích</p>
           ) : null}
           <p className="text-sm text-zinc-400">
-            Based on {totalReviews} review{totalReviews === 1 ? "" : "s"}
+            Dựa trên {totalReviews} đánh giá
           </p>
         </div>
 
@@ -271,7 +271,7 @@ export function ListingRatingPanel({
                         </p>
                       )}
                       <p className="text-xs text-zinc-400">
-                        {displayDate || "Guest review"}
+                        {displayDate || "Đánh giá của khách"}
                       </p>
                     </div>
                   </div>
@@ -309,13 +309,13 @@ export function ListingRatingPanel({
                           aria-label={
                             photoIndex === visiblePhotos.length - 1 &&
                             hiddenPhotoCount > 0
-                              ? `View all ${reviewPhotos.length} review photos`
-                              : `Open review photo ${photoIndex + 1}`
+                              ? `Xem tất cả ${reviewPhotos.length} ảnh đánh giá`
+                              : `Mở ảnh đánh giá ${photoIndex + 1}`
                           }
                         >
                           <Image
                             src={photo.imageUrl}
-                            alt={`Stay upload ${photoIndex + 1}`}
+                            alt={`Ảnh lưu trú ${photoIndex + 1}`}
                             fill
                             sizes="(min-width: 768px) 120px, 25vw"
                             className="h-full w-full object-cover transition duration-200 hover:scale-105"
@@ -343,8 +343,8 @@ export function ListingRatingPanel({
                 className="inline-flex items-center justify-center rounded-full border border-[#222222] bg-white px-5 py-2.5 text-sm font-semibold text-[#222222] transition hover:bg-[#f7f7f7]"
               >
                 {showAllReviews
-                  ? "Show fewer reviews"
-                  : `Show all ${writtenReviews.length} reviews`}
+                  ? "Ẩn bớt đánh giá"
+                  : `Hiển thị tất cả ${writtenReviews.length} đánh giá`}
               </button>
             </div>
           ) : null}
@@ -357,14 +357,14 @@ export function ListingRatingPanel({
                 <MessageSquare className="h-5 w-5 text-[#ff385c]" />
               </div>
               <p className="text-sm font-medium text-[#222222]">
-                Ratings exist, but there are no written reviews yet.
+                Đã có điểm xếp hạng nhưng chưa có nhận xét nào.
               </p>
               <p className="text-sm text-zinc-500">
-                The score summary above is still based on guest ratings.
+                Điểm tổng hợp ở trên vẫn dựa trên xếp hạng của khách.
               </p>
             </div>
           ) : (
-            <p>No reviews yet. Be the first guest to leave feedback.</p>
+            <p>Chưa có đánh giá. Hãy là khách đầu tiên để lại nhận xét.</p>
           )}
         </div>
       )}
@@ -381,7 +381,7 @@ export function ListingRatingPanel({
               <div className="flex items-center justify-between border-b border-white/10 px-6 py-4">
                 <div>
                   <DialogTitle className="text-base font-semibold">
-                    Photos by {lightbox.reviewerLabel}
+                    Ảnh của {lightbox.reviewerLabel}
                   </DialogTitle>
                   <p className="text-xs text-white/60">
                     {lightbox.index + 1} / {lightbox.photos.length}
@@ -392,7 +392,7 @@ export function ListingRatingPanel({
               <div className="relative flex aspect-[4/3] w-full items-center justify-center bg-black">
                 <Image
                   src={lightbox.photos[lightbox.index].imageUrl}
-                  alt={`Review photo ${lightbox.index + 1}`}
+                  alt={`Ảnh đánh giá ${lightbox.index + 1}`}
                   fill
                   sizes="(max-width: 768px) 100vw, 768px"
                   className="object-contain"
@@ -402,7 +402,7 @@ export function ListingRatingPanel({
                   <>
                     <button
                       type="button"
-                      aria-label="Previous photo"
+                      aria-label="Ảnh trước"
                       onClick={() =>
                         setLightbox((current) =>
                           current
@@ -421,7 +421,7 @@ export function ListingRatingPanel({
                     </button>
                     <button
                       type="button"
-                      aria-label="Next photo"
+                      aria-label="Ảnh tiếp theo"
                       onClick={() =>
                         setLightbox((current) =>
                           current
@@ -460,7 +460,7 @@ export function ListingRatingPanel({
                     >
                       <Image
                         src={photo.imageUrl}
-                        alt={`Thumbnail ${idx + 1}`}
+                        alt={`Ảnh thu nhỏ ${idx + 1}`}
                         fill
                         sizes="56px"
                         className="object-cover"

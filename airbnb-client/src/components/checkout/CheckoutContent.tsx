@@ -41,6 +41,7 @@ import {
   isFlakyImageHost,
   resolveListingImageUrl,
 } from "@/lib/safe-image-url";
+import { enumLabel, placeText } from "@/lib/labels";
 
 // ────────────────────────────────────────────────────────────
 // Types — khớp với response của listingAPI.getRoomById
@@ -781,7 +782,7 @@ export default function CheckoutContent({
                   {room.title}
                 </p>
                 <p className="mt-1 text-sm text-zinc-500">
-                  {room.city}, {room.country}
+                  {placeText(room.city, room.country)}
                 </p>
               </div>
             </div>
@@ -791,7 +792,7 @@ export default function CheckoutContent({
               {cancellationPolicy ? (
                 <>
                   <p className="font-semibold text-zinc-900">
-                    {cancellationPolicy.label} cancellation
+                    Chính sách hủy: {cancellationPolicy.label}
                   </p>
                   <p className="mt-1 text-zinc-600">
                     {cancellationPolicy.summary}
@@ -880,7 +881,7 @@ export default function CheckoutContent({
               {discount > 0 && (
                 <div className="flex justify-between gap-5 py-1.5 text-[15px] text-emerald-700">
                   <span className="underline">
-                    {discountType ? `Giảm giá (${discountType})` : "Giảm giá"}
+                    {discountType ? `Giảm giá (${enumLabel(discountType)})` : "Giảm giá"}
                   </span>
                   <span>-{formatPrice(discount, currency)}</span>
                 </div>

@@ -55,9 +55,9 @@ const mapRoomToCard = (room: RoomResult): HomeListingCardResponse | null => {
 
   return {
     listingId: room.listingId,
-    title: room.title || "Listing",
-    city: room.city || "Unknown",
-    country: room.country || "Unknown",
+    title: room.title || "Chỗ ở",
+    city: room.city || "Không rõ",
+    country: room.country || "Không rõ",
     coverImageUrl:
       cover ||
       "https://images.unsplash.com/photo-1505693416388-ac5ce068fe85?q=80&w=1200&auto=format&fit=crop",
@@ -181,7 +181,7 @@ export default function WishlistCollectionDetailPage() {
     } else if (result === "failed") {
       toast.error(
         useWishlistStore.getState().error ??
-          "Could not remove this listing. Please try again.",
+          "Không thể xóa chỗ ở này khỏi danh sách. Vui lòng thử lại.",
       );
     }
   };
@@ -189,7 +189,7 @@ export default function WishlistCollectionDetailPage() {
   if (authStatus !== "ready") {
     return (
       <div className="mx-auto w-full max-w-7xl px-4 pb-10 sm:px-8">
-        <p className="text-neutral-600">Loading collection...</p>
+        <p className="text-neutral-600">Đang tải bộ sưu tập...</p>
       </div>
     );
   }
@@ -198,7 +198,7 @@ export default function WishlistCollectionDetailPage() {
     return (
       <div className="mx-auto w-full max-w-7xl px-4 pb-10 sm:px-8">
         <p className="text-neutral-600">
-          Please log in to view your collection.
+          Vui lòng đăng nhập để xem bộ sưu tập của bạn.
         </p>
       </div>
     );
@@ -211,23 +211,21 @@ export default function WishlistCollectionDetailPage() {
         className="inline-flex items-center gap-2 text-sm text-neutral-600 hover:text-neutral-900"
       >
         <ChevronLeft className="size-4" />
-        Back to wishlists
+        Quay lại danh sách yêu thích
       </Link>
 
       <h1 className="mt-4 text-4xl font-semibold tracking-tight text-neutral-900">
-        {collection?.name || "Collection"}
+        {collection?.name || "Bộ sưu tập"}
       </h1>
       <p className="mt-2 text-neutral-500">
-        {(items[categoryId] || []).length} saved
+        {(items[categoryId] || []).length} mục đã lưu
       </p>
 
       {loading ? (
-        <p className="mt-8 text-neutral-600">Loading item...</p>
+        <p className="mt-8 text-neutral-600">Đang tải...</p>
       ) : entries.length === 0 ? (
         <div className="mt-8 rounded-2xl border border-neutral-200 bg-white p-8">
-          <p className="text-neutral-700">
-            Collection doesn&apos;t have any items.
-          </p>
+          <p className="text-neutral-700">Bộ sưu tập chưa có mục nào.</p>
         </div>
       ) : (
         <section className="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
@@ -249,11 +247,10 @@ export default function WishlistCollectionDetailPage() {
               >
                 <div>
                   <p className="text-base font-semibold text-neutral-900">
-                    Listing unavailable
+                    Chỗ ở không khả dụng
                   </p>
                   <p className="mt-2 text-sm text-neutral-600">
-                    This listing is no longer available or has been removed by
-                    the host.
+                    Chỗ ở này không còn hoạt động hoặc đã bị chủ nhà gỡ.
                   </p>
                 </div>
                 <button
@@ -266,8 +263,8 @@ export default function WishlistCollectionDetailPage() {
                 >
                   <Trash2 className="size-4" />
                   {pendingByListingId[entry.listingId]
-                    ? "Removing..."
-                    : "Remove from wishlist"}
+                    ? "Đang xóa..."
+                    : "Xóa khỏi danh sách yêu thích"}
                 </button>
               </div>
             ),

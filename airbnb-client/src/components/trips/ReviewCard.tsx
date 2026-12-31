@@ -15,6 +15,7 @@ import { useEffect, useState } from "react";
 import { ratingAPI } from "@/api/endpoints/rating";
 import { uploadAPI } from "@/api/endpoints/upload";
 import { authStorage } from "@/lib/auth-storage";
+import { backendMessage } from "@/lib/backend-messages";
 
 const MAX_REVIEW_PHOTOS = 5;
 const MAX_REVIEW_PHOTO_SIZE = 5 * 1024 * 1024;
@@ -39,10 +40,12 @@ type ReviewPhotoDraft = {
 
 function getRequestErrorMessage(error: unknown, fallback: string) {
   if (isAxiosError<{ message?: string }>(error)) {
-    return error.response?.data?.message ?? error.message ?? fallback;
+    return (
+      backendMessage(error.response?.data?.message ?? error.message) ?? fallback
+    );
   }
   if (error instanceof Error) {
-    return error.message;
+    return backendMessage(error.message) ?? fallback;
   }
   return fallback;
 }
@@ -61,12 +64,12 @@ function isAlreadyReviewedError(error: unknown) {
 }
 
 const SUB_RATING_FIELDS = [
-  { key: "cleanliness", label: "Cleanliness" },
-  { key: "accuracy", label: "Accuracy" },
-  { key: "checkIn", label: "Check-in" },
-  { key: "communication", label: "Communication" },
-  { key: "location", label: "Location" },
-  { key: "value", label: "Value" },
+  { key: "cleanliness", label: "Mức độ sạch sẽ" },
+  { key: "accuracy", label: "Độ chính xác" },
+  { key: "checkIn", label: "Nhận phòng" },
+  { key: "communication", label: "Giao tiếp" },
+  { key: "location", label: "Vị trí" },
+  { key: "value", label: "Giá trị" },
 ] as const;
 
 type SubRatingKey = (typeof SUB_RATING_FIELDS)[number]["key"];
@@ -128,7 +131,7 @@ export function ReviewCard({
           setError(
             getRequestErrorMessage(
               lookupError,
-              "Unable to check review status.",
+              "Không thể kiểm tra trạng thái đánh giá.",
             ),
           );
         }
@@ -153,7 +156,7 @@ export function ReviewCard({
 
     const nextFiles = Array.from(files);
     if (photos.length + nextFiles.length > MAX_REVIEW_PHOTOS) {
-      setError(`You can attach up to ${MAX_REVIEW_PHOTOS} photos.`);
+      setError(`Bạn có thể đính kèm tối đa ${MAX_REVIEW_PHOTOS} ảnh.`);
       return;
     }
 
@@ -163,7 +166,9 @@ export function ReviewCard({
         file.size > MAX_REVIEW_PHOTO_SIZE,
     );
     if (invalidFile) {
-      setError("Photos must be JPG, PNG, or WebP and no larger than 5MB each.");
+      setError(
+        "Ảnh phải có định dạng JPG, PNG hoặc WebP và không quá 5MB mỗi ảnh.",
+      );
       return;
     }
 
@@ -194,7 +199,7 @@ export function ReviewCard({
       ]);
     } catch (uploadError: unknown) {
       setError(
-        getRequestErrorMessage(uploadError, "Unable to upload review photos."),
+        getRequestErrorMessage(uploadError, "Không thể tải ảnh đánh giá lên."),
       );
     } finally {
       setUploadingPhotos(false);
@@ -213,17 +218,17 @@ export function ReviewCard({
     setError(null);
 
     if (!authStorage.getAccessToken()) {
-      setError("Please sign in before submitting a review.");
+      setError("Vui lòng đăng nhập trước khi gửi đánh giá.");
       return;
     }
 
     if (!bookingId) {
-      setError("Booking information is missing for this review.");
+      setError("Thiếu thông tin đặt phòng cho đánh giá này.");
       return;
     }
 
     if (!canSubmit) {
-      setError("Choose a rating and write at least 10 characters.");
+      setError("Hãy chọn số sao và viết ít nhất 10 ký tự.");
       return;
     }
 
@@ -255,7 +260,7 @@ export function ReviewCard({
         return;
       }
 
-      setError(getRequestErrorMessage(submitError, "Failed to submit review."));
+      setError(getRequestErrorMessage(submitError, "Gửi đánh giá thất bại."));
     } finally {
       setSubmitting(false);
     }
@@ -269,9 +274,9 @@ export function ReviewCard({
             <Check className="h-5 w-5 text-emerald-600" />
           </div>
           <div>
-            <p className="font-medium text-emerald-800">Review submitted</p>
+            <p className="font-medium text-emerald-800">Đã gửi đánh giá</p>
             <p className="text-sm text-emerald-600">
-              Thanks for sharing your experience.
+              Cảm ơn bạn đã chia sẻ trải nghiệm.
             </p>
           </div>
         </div>
@@ -284,7 +289,7 @@ export function ReviewCard({
       <div className="rounded-2xl border border-slate-100 bg-white p-6 shadow-sm">
         <div className="flex items-center gap-3 text-sm text-slate-500">
           <Loader2 className="h-4 w-4 animate-spin" />
-          <span>Checking review status...</span>
+          <span>Đang kiểm tra trạng thái đánh giá...</span>
         </div>
       </div>
     );
@@ -293,10 +298,10 @@ export function ReviewCard({
   return (
     <div className="rounded-2xl border border-slate-100 bg-white p-6 shadow-sm">
       <h3 className="font-display mb-2 font-semibold text-slate-900">
-        How was your stay?
+        Kỳ nghỉ của bạn thế nào?
       </h3>
       <p className="mb-5 text-sm text-slate-500">
-        Leave a review for <strong>{hostName}</strong> and future guests.
+        Viết đánh giá cho <strong>{hostName}</strong> và những khách sau này.
       </p>
 
       <div className="mb-4 flex gap-1">
@@ -318,7 +323,7 @@ export function ReviewCard({
             onMouseEnter={() => setHover(star)}
             onMouseLeave={() => setHover(0)}
             className="transition-transform hover:scale-110"
-            aria-label={`Rate ${star} stars`}
+            aria-label={`Chấm ${star} sao`}
           >
             <Star
               className={`h-8 w-8 transition-colors ${
@@ -350,7 +355,7 @@ export function ReviewCard({
                         onClick={() =>
                           setSubRatings((prev) => ({ ...prev, [key]: star }))
                         }
-                        aria-label={`${label} ${star} stars`}
+                        aria-label={`${label} ${star} sao`}
                         className="p-0.5"
                       >
                         <Star
@@ -370,7 +375,7 @@ export function ReviewCard({
           <textarea
             value={review}
             onChange={(event) => setReview(event.target.value)}
-            placeholder="Share your experience with future guests..."
+            placeholder="Chia sẻ trải nghiệm của bạn với những khách sau này..."
             className="mb-4 h-24 w-full resize-none rounded-xl border border-slate-200 p-3 text-sm text-slate-700 transition-all focus:border-rose-300 focus:outline-none focus:ring-2 focus:ring-rose-200"
           />
 
@@ -378,7 +383,7 @@ export function ReviewCard({
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 text-sm font-medium text-slate-700">
                 <ImageIcon className="h-4 w-4" />
-                Photos
+                Ảnh
               </div>
               <label
                 htmlFor="trip-review-photos"
@@ -393,7 +398,7 @@ export function ReviewCard({
                 ) : (
                   <Upload className="h-3.5 w-3.5" />
                 )}
-                {uploadingPhotos ? "Uploading" : "Add"}
+                {uploadingPhotos ? "Đang tải lên" : "Thêm"}
               </label>
               <input
                 id="trip-review-photos"
@@ -418,7 +423,7 @@ export function ReviewCard({
                   >
                     <Image
                       src={photo.imageUrl}
-                      alt={`Stay upload ${index + 1}`}
+                      alt={`Ảnh lưu trú ${index + 1}`}
                       fill
                       sizes="80px"
                       className="h-full w-full object-cover"
@@ -427,7 +432,7 @@ export function ReviewCard({
                       type="button"
                       onClick={() => removePhoto(photo.imageUrl)}
                       className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-white/90 text-slate-800 shadow-sm hover:bg-white"
-                      aria-label="Remove photo"
+                      aria-label="Xóa ảnh"
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
@@ -448,12 +453,12 @@ export function ReviewCard({
         className="w-full rounded-xl bg-rose-500 py-3 text-sm font-medium text-white transition-all hover:bg-rose-600 disabled:cursor-not-allowed disabled:opacity-40"
       >
         {checkingExistingReview
-          ? "Checking review..."
+          ? "Đang kiểm tra đánh giá..."
           : submitting
-            ? "Submitting..."
+            ? "Đang gửi..."
             : uploadingPhotos
-              ? "Uploading photos..."
-              : "Submit review"}
+              ? "Đang tải ảnh lên..."
+              : "Gửi đánh giá"}
       </button>
     </div>
   );

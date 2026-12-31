@@ -18,7 +18,7 @@ export default function RegisterPage() {
   return (
     <AuthPageShell>
       <AuthCard
-        title="Sign up"
+        title="Đăng ký"
         className="max-w-[540px]"
         contentClassName="sm:p-8"
       >

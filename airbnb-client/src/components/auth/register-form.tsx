@@ -86,10 +86,10 @@ export function RegisterForm({
     <div className="mx-auto w-full">
       <div className="mb-5 text-center">
         <h2 className="text-2xl font-semibold tracking-normal text-[#222222] sm:text-3xl">
-          Welcome to AIRSTAY
+          Chào mừng bạn đến với AIRSTAY
         </h2>
         <p className="mt-1.5 text-sm leading-5 text-[#6a6a6a]">
-          Create an account to book unique places and experiences.
+          Tạo tài khoản để đặt những chỗ ở và trải nghiệm độc đáo.
         </p>
       </div>
 
@@ -98,9 +98,9 @@ export function RegisterForm({
           <div>
             <input
               type="text"
-              placeholder="First Name"
+              placeholder="Tên"
               {...register("firstName", {
-                required: "First name is required",
+                required: "Vui lòng nhập tên",
               })}
               className="h-12 w-full rounded-xl border border-[#b0b0b0] px-4 text-[15px] text-[#222222] placeholder:text-[#717171] focus:border-[#222222] focus:outline-none focus:ring-1 focus:ring-[#222222]"
             />
@@ -114,9 +114,9 @@ export function RegisterForm({
           <div>
             <input
               type="text"
-              placeholder="Last Name"
+              placeholder="Họ"
               {...register("lastName", {
-                required: "Last name is required",
+                required: "Vui lòng nhập họ",
               })}
               className="h-12 w-full rounded-xl border border-[#b0b0b0] px-4 text-[15px] text-[#222222] placeholder:text-[#717171] focus:border-[#222222] focus:outline-none focus:ring-1 focus:ring-[#222222]"
             />
@@ -130,25 +130,26 @@ export function RegisterForm({
 
         <div>
           <label htmlFor="dateOfBirth" className="ml-1 text-xs text-[#717171]">
-            Date of Birth
+            Ngày sinh
           </label>
           <input
             id="dateOfBirth"
             type="date"
             {...register("dateOfBirth", {
-              required: "Birthday is required",
+              required: "Vui lòng nhập ngày sinh",
               validate: (value) => {
-                if (!value) return "Birthday is required";
+                if (!value) return "Vui lòng nhập ngày sinh";
                 const dob = new Date(value);
-                if (Number.isNaN(dob.getTime())) return "Invalid date of birth";
+                if (Number.isNaN(dob.getTime()))
+                  return "Ngày sinh không hợp lệ";
                 const today = new Date();
                 let age = today.getFullYear() - dob.getFullYear();
                 const m = today.getMonth() - dob.getMonth();
                 if (m < 0 || (m === 0 && today.getDate() < dob.getDate())) {
                   age--;
                 }
-                if (age < 18) return "You must be at least 18 years old";
-                if (age > 120) return "Please enter a valid date of birth";
+                if (age < 18) return "Bạn phải từ 18 tuổi trở lên";
+                if (age > 120) return "Vui lòng nhập ngày sinh hợp lệ";
                 return true;
               },
             })}
@@ -164,16 +165,16 @@ export function RegisterForm({
         <div>
           <input
             type="text"
-            placeholder="Username"
+            placeholder="Tên đăng nhập"
             {...register("username", {
-              required: "Username is required",
+              required: "Vui lòng nhập tên đăng nhập",
               minLength: {
                 value: 4,
-                message: "Username must be at least 4 characters",
+                message: "Tên đăng nhập phải có ít nhất 4 ký tự",
               },
               maxLength: {
                 value: 50,
-                message: "Username must be at most 50 characters",
+                message: "Tên đăng nhập không được quá 50 ký tự",
               },
             })}
             className="h-12 w-full rounded-xl border border-[#b0b0b0] px-4 text-[15px] text-[#222222] placeholder:text-[#717171] focus:border-[#222222] focus:outline-none focus:ring-1 focus:ring-[#222222]"
@@ -190,10 +191,10 @@ export function RegisterForm({
             type="email"
             placeholder="Email"
             {...register("email", {
-              required: "Email is required",
+              required: "Vui lòng nhập email",
               pattern: {
                 value: /\S+@\S+\.\S+/,
-                message: "Invalid email format",
+                message: "Email không đúng định dạng",
               },
             })}
             className="h-12 w-full rounded-xl border border-[#b0b0b0] px-4 text-[15px] text-[#222222] placeholder:text-[#717171] focus:border-[#222222] focus:outline-none focus:ring-1 focus:ring-[#222222]"
@@ -207,16 +208,16 @@ export function RegisterForm({
           <div className="relative">
             <input
               type={showPassword ? "text" : "password"}
-              placeholder="Password"
+              placeholder="Mật khẩu"
               {...register("password", {
-                required: "Password is required",
+                required: "Vui lòng nhập mật khẩu",
                 minLength: {
                   value: 8,
-                  message: "Minimum 8 characters",
+                  message: "Tối thiểu 8 ký tự",
                 },
                 maxLength: {
                   value: 128,
-                  message: "Maximum 128 characters",
+                  message: "Tối đa 128 ký tự",
                 },
               })}
               className="h-12 w-full rounded-xl border border-[#b0b0b0] px-4 pr-12 text-[15px] text-[#222222] transition placeholder:text-[#717171] focus:border-[#222222] focus:outline-none focus:ring-1 focus:ring-[#222222]"
@@ -225,7 +226,7 @@ export function RegisterForm({
               type="button"
               onClick={() => setShowPassword((current) => !current)}
               className="absolute right-3 top-3.5 cursor-pointer text-[#717171] transition-colors hover:text-[#222222]"
-              aria-label={showPassword ? "Hide password" : "Show password"}
+              aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
             >
               {showPassword ? <Eye size={20} /> : <EyeClosed size={20} />}
             </button>
@@ -247,32 +248,32 @@ export function RegisterForm({
           disabled={isBusy}
           className="h-12 w-full cursor-pointer rounded-xl bg-[#ff385c] font-semibold text-white transition hover:bg-[#e31c5f] disabled:cursor-not-allowed disabled:bg-[#dddddd] disabled:text-[#717171]"
         >
-          {isBusy ? "Creating account..." : "Continue"}
+          {isBusy ? "Đang tạo tài khoản..." : "Tiếp tục"}
         </button>
       </form>
 
       <div className="my-5 flex items-center">
         <div className="flex-1 border-t border-[#dddddd]" />
-        <span className="px-4 text-sm text-[#717171]">or</span>
+        <span className="px-4 text-sm text-[#717171]">hoặc</span>
         <div className="flex-1 border-t border-[#dddddd]" />
       </div>
 
       <p className="text-center text-sm text-[#717171]">
-        Already have an account?{" "}
+        Đã có tài khoản?{" "}
         {mode === "modal" ? (
           <button
             type="button"
             className="cursor-pointer font-semibold text-[#222222] hover:underline"
             onClick={onSwitchToLogin}
           >
-            Log in
+            Đăng nhập
           </button>
         ) : (
           <Link
             href={loginHref}
             className="font-semibold text-[#222222] hover:underline"
           >
-            Log in
+            Đăng nhập
           </Link>
         )}
       </p>

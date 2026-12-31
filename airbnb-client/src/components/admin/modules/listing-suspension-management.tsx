@@ -42,6 +42,7 @@ import {
   isFutureDatetimeLocal,
   toDatetimeLocalValue,
 } from "@/lib/backend-local-datetime";
+import { enumLabel, placeLabel } from "@/lib/labels";
 
 function listingStatusTone(status?: string | null) {
   const normalized = status?.toUpperCase();
@@ -96,12 +97,7 @@ export function ListingSuspensionManagementModule() {
         if (!active) return;
         setItems([]);
         setPageData(null);
-        setError(
-          getAdminErrorMessage(
-            err,
-            "Unable to load listings. Backend should expose an admin listing search endpoint when public /listings is insufficient.",
-          ),
-        );
+        setError(getAdminErrorMessage(err, "Không thể tải danh sách chỗ ở."));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -145,7 +141,7 @@ export function ListingSuspensionManagementModule() {
 
   function formatListingPrice(item: AdminListingItemRecord) {
     const amount = item.basePrice;
-    if (amount == null) return "No price";
+    if (amount == null) return "Chưa có giá";
 
     return new Intl.NumberFormat("vi-VN", {
       style: "currency",
@@ -155,16 +151,14 @@ export function ListingSuspensionManagementModule() {
   }
 
   function formatListingType(item: AdminListingItemRecord) {
-    return item.propertyType
-      ? item.propertyType.toLowerCase().replaceAll("_", " ")
-      : "Unknown";
+    return item.propertyType ? enumLabel(item.propertyType) : "Không rõ";
   }
 
   async function submitSuspend() {
     if (!canSuspend || !selectedListing) return;
     // Re-check at submit time: the dialog may have stayed open past the chosen time.
     if (suspendedUntil && !isFutureDatetimeLocal(suspendedUntil)) {
-      setActionMessage("Suspended until must be in the future.");
+      setActionMessage("Thời điểm hết đình chỉ phải ở tương lai.");
       return;
     }
     setSubmitting("suspend");
@@ -174,7 +168,7 @@ export function ListingSuspensionManagementModule() {
         reason: reason.trim(),
         suspendedUntil: datetimeLocalToBackend(suspendedUntil) ?? undefined,
       });
-      setActionMessage("Listing suspended.");
+      setActionMessage("Đã đình chỉ chỗ ở.");
       setReason("");
       setSuspendedUntil("");
       setItems((current) =>
@@ -185,7 +179,7 @@ export function ListingSuspensionManagementModule() {
         ),
       );
     } catch (err) {
-      setActionMessage(getAdminErrorMessage(err, "Suspend listing failed."));
+      setActionMessage(getAdminErrorMessage(err, "Đình chỉ chỗ ở thất bại."));
     } finally {
       setSubmitting(null);
     }
@@ -197,7 +191,7 @@ export function ListingSuspensionManagementModule() {
     setActionMessage(null);
     try {
       await unsuspendAdminListing(token, selectedListing.id, reason.trim());
-      setActionMessage("Listing unsuspended.");
+      setActionMessage("Đã gỡ đình chỉ chỗ ở.");
       setReason("");
       setSuspendedUntil("");
       try {
@@ -214,7 +208,9 @@ export function ListingSuspensionManagementModule() {
         // Keep current list if refresh fails; status will sync on next load.
       }
     } catch (err) {
-      setActionMessage(getAdminErrorMessage(err, "Unsuspend listing failed."));
+      setActionMessage(
+        getAdminErrorMessage(err, "Gỡ đình chỉ chỗ ở thất bại."),
+      );
     } finally {
       setSubmitting(null);
     }
@@ -223,30 +219,30 @@ export function ListingSuspensionManagementModule() {
   return (
     <>
       <AdminPageHeader
-        eyebrow="Listing operations"
-        title="Listing management"
-        description="Review listing inventory, status, location and bookability controls from listing-service."
+        eyebrow="Vận hành chỗ ở"
+        title="Quản lý chỗ ở"
+        description="Xem danh mục chỗ ở, trạng thái, vị trí và quyền nhận đặt phòng."
       />
       <div className="mx-auto max-w-7xl space-y-6 p-5 sm:p-8">
         <div className="grid gap-4 md:grid-cols-3">
           <AdminMetricCard
-            label="Listings"
+            label="Chỗ ở"
             value={pageData?.totalElements ?? metrics.total}
-            note="Total listing records."
+            note="Tổng số chỗ ở."
             accent="brand"
             icon={Home}
           />
           <AdminMetricCard
-            label="Active (this page)"
+            label="Đang hoạt động (trang này)"
             value={metrics.active}
-            note="Bookable listings on current page."
+            note="Chỗ ở có thể đặt trên trang hiện tại."
             accent="success"
             icon={ListChecks}
           />
           <AdminMetricCard
-            label="Suspended (this page)"
+            label="Bị đình chỉ (trang này)"
             value={metrics.suspended}
-            note="Not bookable on current page."
+            note="Không thể đặt trên trang hiện tại."
             accent="danger"
             icon={Ban}
           />
@@ -255,8 +251,8 @@ export function ListingSuspensionManagementModule() {
         <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_420px]">
           <AdminCard className="p-0">
             <AdminSectionHeader
-              title="Listing inventory"
-              description="Select a listing to manage bookability. Existing reservations remain governed by their booking lifecycle."
+              title="Danh mục chỗ ở"
+              description="Chọn một chỗ ở để quản lý việc nhận đặt phòng. Các lượt đặt phòng hiện có vẫn diễn ra bình thường."
             />
             <div className="p-5">
               {loading ? <AdminLoadingRows /> : null}
@@ -265,8 +261,8 @@ export function ListingSuspensionManagementModule() {
               ) : null}
               {!loading && !error && items.length === 0 ? (
                 <AdminEmptyState
-                  title="No listings"
-                  description="No listing records were returned."
+                  title="Không có chỗ ở"
+                  description="Không có dữ liệu chỗ ở nào."
                 />
               ) : null}
               {!loading && !error && items.length > 0 ? (
@@ -284,15 +280,15 @@ export function ListingSuspensionManagementModule() {
                             {item.title}
                           </p>
                           <p className="mt-1 text-sm text-[#6a6a6a]">
-                            {item.city}, {item.country}
+                            {item.city}, {placeLabel(item.country)}
                           </p>
                         </div>
                         <TextStatusPill tone={listingStatusTone(item.status)}>
-                          {item.status}
+                          {enumLabel(item.status)}
                         </TextStatusPill>
                       </div>
                       <div className="mt-4 flex items-center justify-between gap-3 text-xs text-[#6a6a6a]">
-                        <span className="truncate capitalize">
+                        <span className="truncate">
                           {formatListingType(item)}
                         </span>
                         <span className="shrink-0 font-semibold text-[#222222]">
@@ -306,7 +302,8 @@ export function ListingSuspensionManagementModule() {
               {!loading && !error && pageData && pageData.totalElements > 0 ? (
                 <div className="mt-4 flex flex-col gap-3 border-t border-[#eeeeee] pt-4 sm:flex-row sm:items-center sm:justify-between">
                   <p className="text-sm text-[#6a6a6a]">
-                    Showing {firstItem}-{lastItem} of {pageData.totalElements}
+                    Hiển thị {firstItem}-{lastItem} trên{" "}
+                    {pageData.totalElements}
                   </p>
                   <div className="flex items-center gap-2">
                     <Button
@@ -314,7 +311,7 @@ export function ListingSuspensionManagementModule() {
                       variant="outline"
                       size="icon"
                       disabled={page <= 0 || loading}
-                      aria-label="Previous listings page"
+                      aria-label="Trang chỗ ở trước"
                       onClick={() =>
                         setPage((current) => Math.max(0, current - 1))
                       }
@@ -329,7 +326,7 @@ export function ListingSuspensionManagementModule() {
                       variant="outline"
                       size="icon"
                       disabled={page >= totalPages - 1 || loading}
-                      aria-label="Next listings page"
+                      aria-label="Trang chỗ ở sau"
                       onClick={() =>
                         setPage((current) =>
                           Math.min(totalPages - 1, current + 1),
@@ -347,11 +344,11 @@ export function ListingSuspensionManagementModule() {
           <AdminCard className="h-fit">
             <div className="rounded-[14px] border border-[#ebebeb] bg-[#f7f7f7] p-5">
               <h2 className="text-base font-semibold text-[#222222]">
-                Selected listing
+                Chỗ ở đã chọn
               </h2>
               <p className="mt-2 text-sm leading-6 text-[#6a6a6a]">
-                Choose a listing from the inventory, then update its bookability
-                status.
+                Chọn một chỗ ở trong danh mục rồi cập nhật trạng thái nhận đặt
+                phòng.
               </p>
             </div>
             <div className="mt-5 space-y-4">
@@ -363,30 +360,31 @@ export function ListingSuspensionManagementModule() {
                         {selectedListing.title}
                       </p>
                       <p className="mt-1 text-sm text-[#6a6a6a]">
-                        {selectedListing.city}, {selectedListing.country}
+                        {selectedListing.city},{" "}
+                        {placeLabel(selectedListing.country)}
                       </p>
                     </div>
                     <TextStatusPill
                       tone={listingStatusTone(selectedListing.status)}
                     >
-                      {selectedListing.status}
+                      {enumLabel(selectedListing.status)}
                     </TextStatusPill>
                   </div>
                   <div className="mt-4 grid gap-3 text-sm text-[#6a6a6a]">
                     <div className="flex items-center justify-between gap-3">
-                      <span>Type</span>
-                      <span className="text-right capitalize text-[#222222]">
+                      <span>Loại</span>
+                      <span className="text-right text-[#222222]">
                         {formatListingType(selectedListing)}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-3">
-                      <span>Price</span>
+                      <span>Giá</span>
                       <span className="text-right font-semibold text-[#222222]">
                         {formatListingPrice(selectedListing)}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-3">
-                      <span>Created</span>
+                      <span>Ngày tạo</span>
                       <span className="text-right text-[#222222]">
                         {formatAdminDate(selectedListing.createdAt)}
                       </span>
@@ -395,11 +393,11 @@ export function ListingSuspensionManagementModule() {
                 </div>
               ) : (
                 <AdminEmptyState
-                  title="No listing selected"
-                  description="Select a listing from the inventory to suspend or restore it."
+                  title="Chưa chọn chỗ ở"
+                  description="Chọn một chỗ ở trong danh mục để đình chỉ hoặc khôi phục."
                 />
               )}
-              <FieldLabel label="Suspended until">
+              <FieldLabel label="Đình chỉ đến">
                 <Input
                   value={suspendedUntil}
                   onChange={(event) => setSuspendedUntil(event.target.value)}
@@ -411,14 +409,14 @@ export function ListingSuspensionManagementModule() {
               </FieldLabel>
               {suspendedUntilInvalid ? (
                 <p className="text-sm text-[#c13515]">
-                  Suspended until must be in the future.
+                  Thời điểm hết đình chỉ phải ở tương lai.
                 </p>
               ) : null}
-              <FieldLabel label="Reason">
+              <FieldLabel label="Lý do">
                 <Textarea
                   value={reason}
                   onChange={(event) => setReason(event.target.value)}
-                  placeholder="Required admin reason"
+                  placeholder="Lý do của quản trị viên (bắt buộc)"
                   className="min-h-28 rounded-[8px]"
                 />
               </FieldLabel>
@@ -428,7 +426,7 @@ export function ListingSuspensionManagementModule() {
                   disabled={!canSuspend || !!submitting || actionPending}
                   className="h-12 rounded-[8px] bg-[#ff385c] text-white hover:bg-[#e00b41]"
                 >
-                  {submitting === "suspend" ? "Suspending..." : "Suspend"}
+                  {submitting === "suspend" ? "Đang đình chỉ..." : "Đình chỉ"}
                 </Button>
                 <Button
                   onClick={() => setConfirmAction("unsuspend")}
@@ -436,7 +434,9 @@ export function ListingSuspensionManagementModule() {
                   variant="outline"
                   className="h-12 rounded-[8px]"
                 >
-                  {submitting === "unsuspend" ? "Restoring..." : "Unsuspend"}
+                  {submitting === "unsuspend"
+                    ? "Đang khôi phục..."
+                    : "Gỡ đình chỉ"}
                 </Button>
               </div>
               {actionMessage ? (
@@ -457,24 +457,18 @@ export function ListingSuspensionManagementModule() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {confirmAction === "suspend" ? "Suspend" : "Unsuspend"}{" "}
-              {selectedListing?.title || "this listing"}?
+              {confirmAction === "suspend" ? "Đình chỉ" : "Gỡ đình chỉ"}{" "}
+              {selectedListing?.title || "chỗ ở này"}?
             </AlertDialogTitle>
             <AlertDialogDescription>
               {confirmAction === "suspend"
-                ? `The listing will stop accepting new bookings ${
-                    suspendedUntil
-                      ? `until ${new Date(suspendedUntil).toLocaleString("vi-VN")} (your local time)`
-                      : "until an admin unsuspends it"
-                  }. Existing reservations keep their booking lifecycle.`
-                : "The listing will become bookable again."}{" "}
-              Reason: {reason.trim()}
+                ? `Chỗ ở sẽ ngừng nhận lượt đặt phòng mới ${suspendedUntil ? `đến ${new Date(suspendedUntil).toLocaleString("vi-VN")} (giờ địa phương của bạn)` : "cho đến khi quản trị viên gỡ đình chỉ"}. Các lượt đặt phòng hiện có vẫn diễn ra bình thường.`
+                : "Chỗ ở sẽ có thể được đặt trở lại."}{" "}
+              Lý do: {reason.trim()}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={actionPending}>
-              Cancel
-            </AlertDialogCancel>
+            <AlertDialogCancel disabled={actionPending}>Hủy</AlertDialogCancel>
             <AlertDialogAction
               variant={confirmAction === "suspend" ? "destructive" : "default"}
               disabled={actionPending}
@@ -492,8 +486,8 @@ export function ListingSuspensionManagementModule() {
               }}
             >
               {confirmAction === "suspend"
-                ? "Suspend listing"
-                : "Unsuspend listing"}
+                ? "Đình chỉ chỗ ở"
+                : "Gỡ đình chỉ chỗ ở"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

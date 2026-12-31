@@ -9,6 +9,7 @@ import {
   isFlakyImageHost,
   resolveListingImageUrl,
 } from "@/lib/safe-image-url";
+import { placeText } from "@/lib/labels";
 
 declare global {
   interface Window {
@@ -161,7 +162,7 @@ function loadGoogleMaps() {
       // Don't cache a failed load: drop the promise and the dead tag so a later mount retries.
       window.googleMapsPromise = undefined;
       script.remove();
-      reject(new Error("Google Maps failed to load"));
+      reject(new Error("Không thể tải Google Maps"));
     };
     document.head.appendChild(script);
   });
@@ -430,14 +431,14 @@ export default function SearchMap({ destination, listings }: SearchMapProps) {
     return (
       <div className="relative h-full w-full overflow-hidden">
         <iframe
-          title="Google Map"
+          title="Bản đồ Google"
           src={`https://www.google.com/maps?q=${query}&output=embed`}
           className="h-full w-full border-0"
           loading="lazy"
           referrerPolicy="no-referrer-when-downgrade"
         />
         <div className="absolute left-4 top-4 rounded-lg bg-white px-4 py-3 text-sm font-medium text-neutral-700 shadow-md">
-          Interactive price pins are currently unavailable.
+          Hiện không thể hiển thị ghim giá trên bản đồ.
         </div>
       </div>
     );
@@ -466,7 +467,7 @@ export default function SearchMap({ destination, listings }: SearchMapProps) {
               <div className="min-w-0 p-3">
                 <div className="flex items-start justify-between gap-2">
                   <p className="line-clamp-1 text-sm font-bold text-neutral-950">
-                    {selectedListing.city}, {selectedListing.country}
+                    {placeText(selectedListing.city, selectedListing.country)}
                   </p>
                 </div>
                 <Link
@@ -476,8 +477,8 @@ export default function SearchMap({ destination, listings }: SearchMapProps) {
                   {selectedListing.title}
                 </Link>
                 <p className="mt-2 text-sm text-neutral-500">
-                  {selectedListing.maxGuests} guests · {selectedListing.numBeds}{" "}
-                  beds
+                  {selectedListing.maxGuests} khách · {selectedListing.numBeds}{" "}
+                  giường
                 </p>
                 <p className="mt-3 text-sm text-neutral-950">
                   <span className="font-bold">
@@ -486,7 +487,7 @@ export default function SearchMap({ destination, listings }: SearchMapProps) {
                       selectedListing.pricing?.currency ?? "VND",
                     )}
                   </span>{" "}
-                  night
+                  / đêm
                 </p>
               </div>
             </div>
@@ -495,7 +496,7 @@ export default function SearchMap({ destination, listings }: SearchMapProps) {
             type="button"
             onClick={() => setSelectedListingId(null)}
             className="absolute -right-2 -top-2 flex size-8 items-center justify-center rounded-full bg-white text-sm font-bold text-neutral-900 shadow-lg ring-1 ring-black/10"
-            aria-label="Close listing preview"
+            aria-label="Đóng xem trước chỗ ở"
           >
             x
           </button>

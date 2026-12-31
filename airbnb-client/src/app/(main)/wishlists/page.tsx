@@ -158,7 +158,7 @@ export default function WishlistsPage() {
           );
           return {
             listingId: item.listingId,
-            title: listing?.title || "Listing",
+            title: listing?.title || "Chỗ ở",
             coverImageUrl: imageFromRoom,
           };
         });
@@ -202,11 +202,11 @@ export default function WishlistsPage() {
       if (!created) {
         toast.error(
           useWishlistStore.getState().error ??
-            "Could not create collection. Please try again.",
+            "Không thể tạo bộ sưu tập. Vui lòng thử lại.",
         );
         return;
       }
-      toast.success(`Created "${created.name}".`);
+      toast.success(`Đã tạo "${created.name}".`);
       setCreateName("");
       setCreateDescription("");
       setCreateOpen(false);
@@ -233,13 +233,13 @@ export default function WishlistsPage() {
         description: renameDescription.trim() || undefined,
       });
       await hydrateWishlist(token);
-      toast.success("Collection renamed.");
+      toast.success("Đã đổi tên bộ sưu tập.");
       setRenameTarget(null);
     } catch (err) {
       toast.error(
         extractApiErrorMessage(
           err,
-          "Could not rename collection. Please try again.",
+          "Không thể đổi tên bộ sưu tập. Vui lòng thử lại.",
         ),
       );
     } finally {
@@ -258,7 +258,7 @@ export default function WishlistsPage() {
         toast.error(storeError);
         return;
       }
-      toast.success(`Deleted "${deleteTarget.name}".`);
+      toast.success(`Đã xóa "${deleteTarget.name}".`);
       setDeleteTarget(null);
     } finally {
       setDeleting(false);
@@ -269,9 +269,9 @@ export default function WishlistsPage() {
     return (
       <div className="mx-auto w-full max-w-7xl px-4 pb-10 sm:px-8">
         <h1 className="text-4xl font-semibold tracking-tight text-neutral-900">
-          Wishlists
+          Danh sách yêu thích
         </h1>
-        <p className="mt-4 text-neutral-600">Loading collections...</p>
+        <p className="mt-4 text-neutral-600">Đang tải bộ sưu tập...</p>
       </div>
     );
   }
@@ -280,10 +280,10 @@ export default function WishlistsPage() {
     return (
       <div className="mx-auto w-full max-w-7xl px-4 pb-10 sm:px-8">
         <h1 className="text-4xl font-semibold tracking-tight text-neutral-900">
-          Wishlists
+          Danh sách yêu thích
         </h1>
         <p className="mt-4 text-neutral-600">
-          Please log in to view your collection.
+          Vui lòng đăng nhập để xem bộ sưu tập của bạn.
         </p>
       </div>
     );
@@ -293,7 +293,7 @@ export default function WishlistsPage() {
     return (
       <div className="mx-auto w-full max-w-7xl px-4 pb-10 sm:px-8">
         <h1 className="text-4xl font-semibold tracking-tight text-neutral-900">
-          Wishlists
+          Danh sách yêu thích
         </h1>
         <p className="mt-4 text-red-500">{error}</p>
       </div>
@@ -304,7 +304,7 @@ export default function WishlistsPage() {
     <div className="mx-auto w-full max-w-7xl px-4 pb-10 sm:px-8">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-5xl font-semibold tracking-tight text-neutral-900">
-          Wishlists
+          Danh sách yêu thích
         </h1>
         <Button
           type="button"
@@ -312,14 +312,14 @@ export default function WishlistsPage() {
           className="rounded-full"
         >
           <Plus className="mr-2 size-4" />
-          Create collection
+          Tạo bộ sưu tập
         </Button>
       </div>
 
       {collectionsWithPreview.length === 0 ? (
         <div className="mt-10 rounded-2xl border border-neutral-200 bg-white p-8">
           <p className="text-neutral-700">
-            You don&apos;t have any collections.
+            Bạn chưa có bộ sưu tập nào.
           </p>
           <Button
             type="button"
@@ -328,7 +328,7 @@ export default function WishlistsPage() {
             className="mt-4 rounded-full"
           >
             <Plus className="mr-2 size-4" />
-            Create your first collection
+            Tạo bộ sưu tập đầu tiên
           </Button>
         </div>
       ) : (
@@ -377,14 +377,14 @@ export default function WishlistsPage() {
                     {collection.name}
                   </p>
                   <p className="text-sm text-neutral-500">
-                    {collection.itemCount} saved
+                    {collection.itemCount} mục đã lưu
                   </p>
                 </Link>
                 <div className="flex shrink-0 items-center gap-1 pt-1">
                   <button
                     type="button"
                     onClick={() => openRenameDialog(collection)}
-                    aria-label={`Rename ${collection.name}`}
+                    aria-label={`Đổi tên ${collection.name}`}
                     className="rounded-full p-2 text-neutral-500 transition hover:bg-neutral-100 hover:text-neutral-900"
                   >
                     <Pencil className="size-4" />
@@ -392,14 +392,14 @@ export default function WishlistsPage() {
                   <button
                     type="button"
                     onClick={() => setDeleteTarget(collection)}
-                    aria-label={`Delete ${collection.name}`}
+                    aria-label={`Xóa ${collection.name}`}
                     className="rounded-full p-2 text-neutral-500 transition hover:bg-red-50 hover:text-red-600"
                   >
                     <Trash2 className="size-4" />
                   </button>
                   <Link
                     href={`/wishlists/${encodeURIComponent(collection.categoryId)}`}
-                    aria-label={`Open ${collection.name}`}
+                    aria-label={`Mở ${collection.name}`}
                     className="rounded-full p-2 text-neutral-500 transition hover:bg-neutral-100 hover:text-neutral-900"
                   >
                     <ChevronRight className="size-5 transition group-hover:translate-x-0.5" />
@@ -420,9 +420,9 @@ export default function WishlistsPage() {
         <DialogContent className="sm:max-w-md">
           <form onSubmit={handleCreateCollection}>
             <DialogHeader>
-              <DialogTitle>Create collection</DialogTitle>
+              <DialogTitle>Tạo bộ sưu tập</DialogTitle>
               <DialogDescription>
-                Organize your favorite stays into a custom wishlist.
+                Sắp xếp những chỗ ở bạn thích vào danh sách riêng.
               </DialogDescription>
             </DialogHeader>
             <div className="mt-4 space-y-4">
@@ -431,13 +431,13 @@ export default function WishlistsPage() {
                   htmlFor="create-collection-name"
                   className="text-sm font-medium"
                 >
-                  Name
+                  Tên
                 </label>
                 <Input
                   id="create-collection-name"
                   value={createName}
                   onChange={(e) => setCreateName(e.target.value)}
-                  placeholder="Summer getaway"
+                  placeholder="Kỳ nghỉ hè"
                   maxLength={50}
                   required
                 />
@@ -447,13 +447,13 @@ export default function WishlistsPage() {
                   htmlFor="create-collection-description"
                   className="text-sm font-medium"
                 >
-                  Description (optional)
+                  Mô tả (không bắt buộc)
                 </label>
                 <Input
                   id="create-collection-description"
                   value={createDescription}
                   onChange={(e) => setCreateDescription(e.target.value)}
-                  placeholder="Beachfront villas and cozy cabins"
+                  placeholder="Biệt thự ven biển và nhà gỗ ấm cúng"
                   maxLength={120}
                 />
               </div>
@@ -465,13 +465,13 @@ export default function WishlistsPage() {
                 disabled={creating}
                 onClick={() => setCreateOpen(false)}
               >
-                Cancel
+                Hủy
               </Button>
               <Button
                 type="submit"
                 disabled={creating || !createName.trim()}
               >
-                {creating ? "Creating..." : "Create"}
+                {creating ? "Đang tạo..." : "Tạo"}
               </Button>
             </DialogFooter>
           </form>
@@ -487,9 +487,9 @@ export default function WishlistsPage() {
         <DialogContent className="sm:max-w-md">
           <form onSubmit={handleRenameCollection}>
             <DialogHeader>
-              <DialogTitle>Rename collection</DialogTitle>
+              <DialogTitle>Đổi tên bộ sưu tập</DialogTitle>
               <DialogDescription>
-                Update the name or description for this wishlist collection.
+                Cập nhật tên hoặc mô tả của bộ sưu tập này.
               </DialogDescription>
             </DialogHeader>
             <div className="mt-4 space-y-4">
@@ -498,7 +498,7 @@ export default function WishlistsPage() {
                   htmlFor="rename-collection-name"
                   className="text-sm font-medium"
                 >
-                  Name
+                  Tên
                 </label>
                 <Input
                   id="rename-collection-name"
@@ -513,7 +513,7 @@ export default function WishlistsPage() {
                   htmlFor="rename-collection-description"
                   className="text-sm font-medium"
                 >
-                  Description (optional)
+                  Mô tả (không bắt buộc)
                 </label>
                 <Input
                   id="rename-collection-description"
@@ -530,13 +530,13 @@ export default function WishlistsPage() {
                 disabled={renaming}
                 onClick={() => setRenameTarget(null)}
               >
-                Cancel
+                Hủy
               </Button>
               <Button
                 type="submit"
                 disabled={renaming || !renameName.trim()}
               >
-                {renaming ? "Saving..." : "Save"}
+                {renaming ? "Đang lưu..." : "Lưu"}
               </Button>
             </DialogFooter>
           </form>
@@ -551,14 +551,13 @@ export default function WishlistsPage() {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete collection?</AlertDialogTitle>
+            <AlertDialogTitle>Xóa bộ sưu tập?</AlertDialogTitle>
             <AlertDialogDescription>
-              &ldquo;{deleteTarget?.name}&rdquo; and its saved items in this
-              collection will be permanently removed.
+              Bộ sưu tập &ldquo;{deleteTarget?.name}&rdquo; và các mục đã lưu trong đó sẽ bị xóa vĩnh viễn.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={deleting}>Hủy</AlertDialogCancel>
             <AlertDialogAction
               disabled={deleting}
               onClick={(event) => {
@@ -566,7 +565,7 @@ export default function WishlistsPage() {
                 void handleDeleteCollection();
               }}
             >
-              {deleting ? "Deleting..." : "Delete"}
+              {deleting ? "Đang xóa..." : "Xóa"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

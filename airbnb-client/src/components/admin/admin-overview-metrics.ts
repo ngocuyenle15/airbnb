@@ -18,10 +18,10 @@ const BOOKED_STATUSES = new Set([
  */
 export function buildTransactionTypes(summary: AdminPaymentOverviewSummary) {
   const rows = [
-    { name: "Payments", count: summary.paymentCount },
-    { name: "Refunds completed", count: summary.refundCompletedCount ?? 0 },
-    { name: "Refunds to process", count: summary.refundQueueCount ?? 0 },
-    { name: "Pending payouts", count: summary.pendingPayoutCount },
+    { name: "Thanh toán", count: summary.paymentCount },
+    { name: "Hoàn tiền đã xong", count: summary.refundCompletedCount ?? 0 },
+    { name: "Hoàn tiền cần xử lý", count: summary.refundQueueCount ?? 0 },
+    { name: "Chi trả đang chờ", count: summary.pendingPayoutCount },
   ].filter((item) => item.count > 0);
   const total = Math.max(
     rows.reduce((sum, item) => sum + item.count, 0),
@@ -60,10 +60,7 @@ export function buildTopBookedListings(
 
     counts.set(reservation.listingId, {
       listingId: reservation.listingId,
-      title:
-        reservation.listingTitle ??
-        listing?.title ??
-        "Listing title unavailable",
+      title: reservation.listingTitle ?? listing?.title ?? "Chưa có tên chỗ ở",
       city: listing?.city,
       country: listing?.country,
       coverImageUrl: listing?.thumbnailUrl ?? undefined,

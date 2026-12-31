@@ -99,7 +99,7 @@ describe("HostRouteGuard with an expired access token", () => {
       createStore(jwt(-60, ["HOST"])),
       <HostRouteGuard>Reservations</HostRouteGuard>,
     );
-    expect(page.textContent).not.toContain("sign-in required");
+    expect(page.textContent).not.toContain("Cần đăng nhập");
     expect(page.querySelector("[aria-busy]")).not.toBeNull();
 
     await act(async () => finish(jwt(900, ["HOST"])));
@@ -112,7 +112,7 @@ describe("HostRouteGuard with an expired access token", () => {
       createStore(jwt(-60, ["HOST"])),
       <HostRouteGuard>Reservations</HostRouteGuard>,
     );
-    expect(page.textContent).toContain("Host sign-in required");
+    expect(page.textContent).toContain("Cần đăng nhập tài khoản chủ nhà");
     expect(refreshOnce).toHaveBeenCalledTimes(1);
   });
 
@@ -208,10 +208,10 @@ describe("admin refunds page", () => {
       <AdminRefundsPage />,
     );
     expect(page.textContent).toContain("HTTP 422");
-    expect(buttonWith(page, "Mark completed")).toBeTruthy();
+    expect(buttonWith(page, "Đánh dấu hoàn tất")).toBeTruthy();
 
-    await act(async () => buttonWith(page, "Send again").click());
-    await act(async () => buttonWith(page, "Retry VNPAY").click());
+    await act(async () => buttonWith(page, "Gửi lại").click());
+    await act(async () => buttonWith(page, "Thử lại VNPAY").click());
     expect(api.post.mock.calls.map(([url]) => url)).toEqual([
       expect.stringContaining("/bookings/admin/refund-outbox/outbox-1/retry"),
       expect.stringContaining("/payments/admin/refunds/refund-1/retry"),
@@ -252,10 +252,10 @@ describe("admin transactions", () => {
       createStore(jwt(900, ["ADMIN"])),
       <TransactionsManagementModule />,
     );
-    expect(page.textContent).toContain("of 250 records");
-    expect(page.textContent).toContain("Page 1 of 25");
+    expect(page.textContent).toContain("trên 250 bản ghi");
+    expect(page.textContent).toContain("Trang 1 trên 25");
 
-    await act(async () => buttonWith(page, "Next").click());
+    await act(async () => buttonWith(page, "Tiếp").click());
     const input = page.querySelector("input") as HTMLInputElement;
     await act(async () => {
       Object.getOwnPropertyDescriptor(

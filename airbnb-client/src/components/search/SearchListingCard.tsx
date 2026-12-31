@@ -16,6 +16,7 @@ import {
   resolveListingImageUrl,
 } from "@/lib/safe-image-url";
 import type { RootState } from "@/store";
+import { enumLabel, placeText } from "@/lib/labels";
 
 const fallbackImage = "/header/home.png";
 
@@ -28,10 +29,10 @@ function resolveCoverImage(listing: ListingResponse) {
 
 function formatStayDetails(listing: ListingResponse) {
   return [
-    listing.roomType?.replace("_", " ").toLowerCase(),
-    `${listing.maxGuests} guests`,
-    `${listing.numBedrooms} bedrooms`,
-    `${listing.numBeds} beds`,
+    enumLabel(listing.roomType),
+    `${listing.maxGuests} khách`,
+    `${listing.numBedrooms} phòng ngủ`,
+    `${listing.numBeds} giường`,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -105,7 +106,7 @@ export default function SearchListingCard({ listing }: SearchListingCardProps) {
 
           {listing.instantBook ? (
             <span className="absolute left-3 top-3 rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-neutral-950 shadow-sm">
-              Instant Book
+              Đặt ngay
             </span>
           ) : null}
         </div>
@@ -113,7 +114,7 @@ export default function SearchListingCard({ listing }: SearchListingCardProps) {
         <div className="mt-3 space-y-0.5">
           <div className="flex items-start justify-between gap-2">
             <h2 className="line-clamp-1 text-sm font-semibold text-neutral-950">
-              {listing.city}, {listing.country}
+              {placeText(listing.city, listing.country)}
             </h2>
           </div>
 
@@ -127,7 +128,7 @@ export default function SearchListingCard({ listing }: SearchListingCardProps) {
             <span className="font-semibold underline">
               {formatPrice(basePrice, currency)}
             </span>
-            <span className="text-neutral-500"> / night</span>
+            <span className="text-neutral-500"> / đêm</span>
           </p>
         </div>
       </Link>
@@ -135,7 +136,7 @@ export default function SearchListingCard({ listing }: SearchListingCardProps) {
       <button
         type="button"
         disabled={wishlistLoading}
-        aria-label={wished ? "Remove from wishlist" : "Save to wishlist"}
+        aria-label={wished ? "Xóa khỏi danh sách yêu thích" : "Lưu vào danh sách yêu thích"}
         aria-pressed={wished}
         className={`absolute right-3 top-3 z-20 flex size-8 items-center justify-center rounded-full transition hover:scale-110 ${
           wishlistLoading ? "cursor-not-allowed opacity-60" : ""

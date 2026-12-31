@@ -54,9 +54,10 @@ import {
 import { useSingleFlight } from "@/hooks/useSingleFlight";
 import { parseJwt } from "@/lib/jwt";
 import { hasRole } from "@/lib/route-access";
+import { enumLabel } from "@/lib/labels";
 
 function getInitials(name?: string | null) {
-  const source = name?.trim() || "User";
+  const source = name?.trim() || "Người dùng";
   const parts = source.split(/\s+/).filter(Boolean);
 
   if (parts.length >= 2) {
@@ -84,10 +85,10 @@ function roleLabel(user: AdminUserRecord) {
 type RoleFilter = "ALL" | "HOST" | "ADMIN" | "USER";
 
 const roleFilters: Array<{ label: string; value: RoleFilter }> = [
-  { label: "All", value: "ALL" },
-  { label: "Host", value: "HOST" },
-  { label: "Admin", value: "ADMIN" },
-  { label: "User", value: "USER" },
+  { label: "Tất cả", value: "ALL" },
+  { label: "Chủ nhà", value: "HOST" },
+  { label: "Quản trị viên", value: "ADMIN" },
+  { label: "Người dùng", value: "USER" },
 ];
 
 export function UsersManagementModule() {
@@ -133,10 +134,7 @@ export function UsersManagementModule() {
           setItems([]);
           setPageData(null);
           setError(
-            getAdminErrorMessage(
-              err,
-              "Unable to load users from /users/admin/users.",
-            ),
+            getAdminErrorMessage(err, "Không thể tải danh sách người dùng."),
           );
           return false;
         })
@@ -173,7 +171,7 @@ export function UsersManagementModule() {
 
   async function updateUserBlocked(item: AdminUserRecord, blocked: boolean) {
     if (blocked && item.keycloakUserId === currentAdminUserId) {
-      setActionMessage("You cannot block your own admin account.");
+      setActionMessage("Bạn không thể chặn tài khoản quản trị của chính mình.");
       return;
     }
 
@@ -195,14 +193,16 @@ export function UsersManagementModule() {
         );
         setActionMessage(
           blocked
-            ? `${item.fullName || "User"} has been blocked.`
-            : `${item.fullName || "User"} has been unblocked.`,
+            ? `Đã chặn ${item.fullName || "người dùng"}.`
+            : `Đã bỏ chặn ${item.fullName || "người dùng"}.`,
         );
       } catch (err) {
         setActionMessage(
           getAdminErrorMessage(
             err,
-            blocked ? "Block user failed." : "Unblock user failed.",
+            blocked
+              ? "Chặn người dùng thất bại."
+              : "Bỏ chặn người dùng thất bại.",
           ),
         );
       } finally {
@@ -219,16 +219,16 @@ export function UsersManagementModule() {
       const refreshed = await loadUsers();
       if (refreshed) {
         setActionMessage(
-          `${response.data ?? 0} user account${response.data === 1 ? "" : "s"} synced from Keycloak.`,
+          `Đã đồng bộ ${response.data ?? 0} tài khoản người dùng từ Keycloak.`,
         );
       } else {
         setActionMessage(
-          "Synced from Keycloak, but failed to refresh the user list.",
+          "Đã đồng bộ từ Keycloak nhưng không thể làm mới danh sách người dùng.",
         );
       }
     } catch (err) {
       setActionMessage(
-        getAdminErrorMessage(err, "Sync users from Keycloak failed."),
+        getAdminErrorMessage(err, "Đồng bộ người dùng từ Keycloak thất bại."),
       );
     } finally {
       setSyncing(false);
@@ -238,16 +238,16 @@ export function UsersManagementModule() {
   return (
     <>
       <AdminPageHeader
-        eyebrow="User operations"
-        title="User management"
-        description="Review registered users, host accounts and account access from user-service."
+        eyebrow="Vận hành người dùng"
+        title="Quản lý người dùng"
+        description="Xem người dùng đã đăng ký, tài khoản chủ nhà và quyền truy cập."
       />
       <div className="mx-auto max-w-[1280px] space-y-6 p-5 sm:p-8">
         <div className="grid gap-4">
           <AdminMetricCard
-            label="Users"
+            label="Người dùng"
             value={metrics.total}
-            note="Registered accounts."
+            note="Số tài khoản đã đăng ký."
             accent="brand"
             icon={UsersRound}
           />
@@ -255,8 +255,8 @@ export function UsersManagementModule() {
 
         <AdminCard className="p-0">
           <AdminSectionHeader
-            title="User directory"
-            description="Review accounts, roles and Keycloak account access."
+            title="Danh bạ người dùng"
+            description="Xem tài khoản, vai trò và quyền truy cập Keycloak."
           />
           <div className="overflow-x-auto p-5">
             <div className="mb-4 flex flex-wrap gap-2">
@@ -289,7 +289,7 @@ export function UsersManagementModule() {
                 <RefreshCw
                   className={`size-4 ${syncing ? "animate-spin" : ""}`}
                 />
-                Sync Keycloak
+                Đồng bộ Keycloak
               </Button>
             </div>
             {actionMessage ? (
@@ -301,19 +301,19 @@ export function UsersManagementModule() {
             {!loading && error ? <AdminErrorState description={error} /> : null}
             {!loading && !error && items.length === 0 ? (
               <AdminEmptyState
-                title="No users"
-                description="No user records were returned by user-service."
+                title="Không có người dùng"
+                description="Không có dữ liệu người dùng nào."
               />
             ) : null}
             {!loading && !error && items.length > 0 ? (
               <Table className="min-w-[980px]">
                 <TableHeader>
                   <TableRow className="hover:bg-transparent">
-                    <TableHead>User</TableHead>
-                    <TableHead>Role</TableHead>
-                    <TableHead>Account</TableHead>
-                    <TableHead>Joined</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
+                    <TableHead>Người dùng</TableHead>
+                    <TableHead>Vai trò</TableHead>
+                    <TableHead>Tài khoản</TableHead>
+                    <TableHead>Tham gia</TableHead>
+                    <TableHead className="text-right">Thao tác</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -336,10 +336,11 @@ export function UsersManagementModule() {
                             </Avatar>
                             <div className="min-w-0">
                               <p className="truncate font-semibold text-[#222222]">
-                                {item.fullName || "Unnamed user"}
+                                {item.fullName || "Người dùng chưa đặt tên"}
                               </p>
                               <p className="truncate text-xs text-[#6a6a6a]">
-                                {item.gender || "No gender set"}
+                                {enumLabel(item.gender) ||
+                                  "Chưa chọn giới tính"}
                               </p>
                             </div>
                           </div>
@@ -348,7 +349,7 @@ export function UsersManagementModule() {
                           <TextStatusPill tone={roleTone(item)}>
                             <span className="inline-flex items-center gap-1">
                               <ShieldCheck className="size-3.5" />
-                              {roleLabel(item)}
+                              {enumLabel(roleLabel(item))}
                             </span>
                           </TextStatusPill>
                         </TableCell>
@@ -356,14 +357,16 @@ export function UsersManagementModule() {
                           <TextStatusPill
                             tone={item.enabled === false ? "danger" : "success"}
                           >
-                            {item.enabled === false ? "BLOCKED" : "ACTIVE"}
+                            {item.enabled === false
+                              ? "Đã chặn"
+                              : "Đang hoạt động"}
                           </TextStatusPill>
                         </TableCell>
                         <TableCell>{formatAdminDate(item.createdAt)}</TableCell>
                         <TableCell className="text-right">
                           {isCurrentAdmin ? (
                             <TextStatusPill tone="neutral">
-                              Current admin
+                              Quản trị viên hiện tại
                             </TextStatusPill>
                           ) : (
                             <Button
@@ -391,7 +394,7 @@ export function UsersManagementModule() {
                               ) : (
                                 <Ban className="size-4" />
                               )}
-                              {item.enabled === false ? "Unblock" : "Block"}
+                              {item.enabled === false ? "Bỏ chặn" : "Chặn"}
                             </Button>
                           )}
                         </TableCell>
@@ -404,7 +407,7 @@ export function UsersManagementModule() {
             {!loading && !error && pageData && pageData.totalElements > 0 ? (
               <div className="mt-4 flex flex-col gap-3 border-t border-[#eeeeee] pt-4 sm:flex-row sm:items-center sm:justify-between">
                 <p className="text-sm text-[#6a6a6a]">
-                  Showing {firstItem}-{lastItem} of {pageData.totalElements}
+                  Hiển thị {firstItem}-{lastItem} trên {pageData.totalElements}
                 </p>
                 <div className="flex items-center gap-2">
                   <Button
@@ -412,7 +415,7 @@ export function UsersManagementModule() {
                     variant="outline"
                     size="icon"
                     disabled={page <= 0 || loading}
-                    aria-label="Previous users page"
+                    aria-label="Trang người dùng trước"
                     onClick={() =>
                       setPage((current) => Math.max(0, current - 1))
                     }
@@ -427,7 +430,7 @@ export function UsersManagementModule() {
                     variant="outline"
                     size="icon"
                     disabled={page >= totalPages - 1 || loading}
-                    aria-label="Next users page"
+                    aria-label="Trang người dùng sau"
                     onClick={() =>
                       setPage((current) =>
                         Math.min(totalPages - 1, current + 1),
@@ -451,19 +454,19 @@ export function UsersManagementModule() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {pendingBlock?.blocked ? "Block" : "Unblock"}{" "}
-              {pendingBlock?.item.fullName || "this user"}?
+              {pendingBlock?.blocked ? "Chặn" : "Bỏ chặn"}{" "}
+              {pendingBlock?.item.fullName || "người dùng này"}?
             </AlertDialogTitle>
             <AlertDialogDescription>
-              Keycloak account {pendingBlock?.item.keycloakUserId}.{" "}
+              Tài khoản Keycloak {pendingBlock?.item.keycloakUserId}.{" "}
               {pendingBlock?.blocked
-                ? "The account will be disabled in Keycloak and the user will not be able to sign in until an admin unblocks it."
-                : "The account will be re-enabled in Keycloak and the user will be able to log in again."}
+                ? "Tài khoản sẽ bị vô hiệu hóa trong Keycloak và người dùng không thể đăng nhập cho đến khi được quản trị viên bỏ chặn."
+                : "Tài khoản sẽ được kích hoạt lại trong Keycloak và người dùng có thể đăng nhập trở lại."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={blockActionPending}>
-              Cancel
+              Hủy
             </AlertDialogCancel>
             <AlertDialogAction
               variant={pendingBlock?.blocked ? "destructive" : "default"}
@@ -479,7 +482,7 @@ export function UsersManagementModule() {
                 );
               }}
             >
-              {pendingBlock?.blocked ? "Block user" : "Unblock user"}
+              {pendingBlock?.blocked ? "Chặn người dùng" : "Bỏ chặn người dùng"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

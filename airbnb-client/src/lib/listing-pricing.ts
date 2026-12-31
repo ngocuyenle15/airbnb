@@ -18,12 +18,12 @@ export function buildPricingPayload(
 ): PricingPayloadResult {
   const basePrice = Number(pricing.basePrice);
   if (!Number.isFinite(basePrice) || basePrice <= 0) {
-    return { ok: false, error: "Nightly price must be greater than 0." };
+    return { ok: false, error: "Giá mỗi đêm phải lớn hơn 0." };
   }
 
   const currency = (pricing.currency ?? "").trim().toUpperCase();
   if (currency.length !== 3) {
-    return { ok: false, error: "Currency must be a 3-letter code." };
+    return { ok: false, error: "Loại tiền tệ phải là mã gồm 3 chữ cái." };
   }
 
   const cleaningFee = isBlank(pricing.cleaningFee)
@@ -33,7 +33,7 @@ export function buildPricingPayload(
     cleaningFee !== undefined &&
     (!Number.isFinite(cleaningFee) || cleaningFee < 0)
   ) {
-    return { ok: false, error: "Cleaning fee cannot be negative." };
+    return { ok: false, error: "Phí dọn dẹp không được âm." };
   }
 
   // Empty means "no weekend price" and is sent as 0: the server treats <= 0 as unset, and an
@@ -45,13 +45,13 @@ export function buildPricingPayload(
   if (!Number.isFinite(weekendPrice) || weekendPrice < 0) {
     return {
       ok: false,
-      error: "Weekend price cannot be negative. Leave it empty for none.",
+      error: "Giá cuối tuần không được âm. Để trống nếu không áp dụng.",
     };
   }
 
   const discounts = [
-    ["weeklyDiscount", "Weekly discount"],
-    ["monthlyDiscount", "Monthly discount"],
+    ["weeklyDiscount", "Giảm giá theo tuần"],
+    ["monthlyDiscount", "Giảm giá theo tháng"],
   ] as const;
   const discountValues: Partial<Record<(typeof discounts)[number][0], number>> =
     {};
@@ -59,7 +59,7 @@ export function buildPricingPayload(
     const value = pricing[field];
     if (isBlank(value)) continue;
     if (Number(value) < 0 || Number(value) > 100) {
-      return { ok: false, error: `${label} must be between 0 and 100%.` };
+      return { ok: false, error: `${label} phải từ 0 đến 100%.` };
     }
     discountValues[field] = Number(value);
   }

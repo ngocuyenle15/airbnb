@@ -74,6 +74,9 @@ import {
 import { buildPricingPayload } from "@/lib/listing-pricing";
 import { settleWithConcurrency } from "@/lib/settle-with-concurrency";
 import type { RootState } from "@/store";
+import { enumLabel, placeText } from "@/lib/labels";
+import { extractApiErrorMessage } from "@/types/api.type";
+import { roomOptions } from "@/lib/room-options";
 
 type PanelKey =
   | "title"
@@ -86,48 +89,26 @@ type PanelKey =
   | "access"
   | "availability";
 
-const propertyOptions: Array<{ value: PropertyType; label: string }> = [
-  { value: "APARTMENT", label: "Apartment" },
-  { value: "HOUSE", label: "House" },
-  { value: "VILLA", label: "Villa" },
-  { value: "CONDO", label: "Condo" },
-  { value: "TOWNHOUSE", label: "Townhouse" },
-  { value: "COTTAGE", label: "Cottage" },
-  { value: "BUNGALOW", label: "Bungalow" },
-];
-
-const roomOptions: Array<{
-  value: RoomType;
-  label: string;
-  description: string;
-}> = [
-  {
-    value: "ENTIRE_PLACE",
-    label: "Entire place",
-    description: "Guests have the whole place to themselves.",
-  },
-  {
-    value: "PRIVATE_ROOM",
-    label: "Private room",
-    description: "Guests have a room and may share common spaces.",
-  },
-  {
-    value: "SHARED_ROOM",
-    label: "Shared room",
-    description: "Guests sleep in a shared area.",
-  },
+const propertyTypes: PropertyType[] = [
+  "APARTMENT",
+  "HOUSE",
+  "VILLA",
+  "CONDO",
+  "TOWNHOUSE",
+  "COTTAGE",
+  "BUNGALOW",
 ];
 
 const cancellationPolicyOptions = Object.values(CANCELLATION_POLICY_DETAILS);
 
 const houseRuleOptions = [
-  { field: "partiesAllowed", label: "Events allowed" },
+  { field: "partiesAllowed", label: "Cho phép tổ chức sự kiện" },
   {
     field: "smokingAllowed",
-    label: "Smoking, vaping, e-cigarettes allowed",
+    label: "Cho phép hút thuốc, thuốc lá điện tử",
   },
-  { field: "petsAllowed", label: "Pets allowed" },
-  { field: "childrenAllowed", label: "Children allowed" },
+  { field: "petsAllowed", label: "Cho phép thú cưng" },
+  { field: "childrenAllowed", label: "Cho phép trẻ em" },
 ] as const;
 
 const SETUP_STEP_HINTS: Record<
@@ -135,33 +116,33 @@ const SETUP_STEP_HINTS: Record<
   { label: string; hint: string; panel: PanelKey | null }
 > = {
   amenities: {
-    label: "Amenities",
-    hint: "Choose your amenities and save, then activate the listing.",
+    label: "Tiện nghi",
+    hint: "Chọn tiện nghi và lưu lại, sau đó kích hoạt chỗ ở.",
     panel: "amenities",
   },
   pricing: {
-    label: "Pricing",
-    hint: "Set a nightly price and save, then activate the listing.",
+    label: "Giá",
+    hint: "Đặt giá mỗi đêm và lưu lại, sau đó kích hoạt chỗ ở.",
     panel: "pricing",
   },
   photos: {
-    label: "Photos",
-    hint: "Add at least one photo, then activate the listing.",
+    label: "Ảnh",
+    hint: "Thêm ít nhất một ảnh, sau đó kích hoạt chỗ ở.",
     panel: "photos",
   },
   rules: {
-    label: "House rules",
-    hint: "Save your check-in times and house rules, then activate the listing.",
+    label: "Nội quy nhà",
+    hint: "Lưu giờ nhận phòng và nội quy nhà, sau đó kích hoạt chỗ ở.",
     panel: "rules",
   },
   activate: {
-    label: "Activation",
-    hint: "Everything was saved; use Activate to publish the listing.",
+    label: "Kích hoạt",
+    hint: "Mọi thông tin đã được lưu; hãy nhấn Kích hoạt để đăng chỗ ở.",
     panel: null,
   },
   unknown: {
-    label: "a setup step",
-    hint: "Review each section, then activate the listing.",
+    label: "chưa xác định",
+    hint: "Xem lại từng mục, sau đó kích hoạt chỗ ở.",
     panel: null,
   },
 };
@@ -169,15 +150,15 @@ const SETUP_STEP_HINTS: Record<
 // Tabs for screens below lg, where the aside navigation is hidden. Mirrors the aside entries;
 // the legacy "details" panel is not listed because it renders inside a hidden block.
 const panels: Array<{ key: PanelKey; label: string; icon: ElementType }> = [
-  { key: "photos", label: "Photo tour", icon: Camera },
-  { key: "title", label: "Title", icon: Pencil },
-  { key: "property", label: "Property type", icon: Home },
-  { key: "pricing", label: "Pricing", icon: CircleDollarSign },
-  { key: "availability", label: "Availability", icon: CalendarDays },
-  { key: "amenities", label: "Amenities", icon: Sparkles },
-  { key: "location", label: "Location", icon: MapPin },
-  { key: "rules", label: "House rules", icon: ShieldCheck },
-  { key: "access", label: "Access info", icon: KeyRound },
+  { key: "photos", label: "Ảnh chỗ ở", icon: Camera },
+  { key: "title", label: "Tiêu đề", icon: Pencil },
+  { key: "property", label: "Loại chỗ ở", icon: Home },
+  { key: "pricing", label: "Giá", icon: CircleDollarSign },
+  { key: "availability", label: "Lịch trống", icon: CalendarDays },
+  { key: "amenities", label: "Tiện nghi", icon: Sparkles },
+  { key: "location", label: "Vị trí", icon: MapPin },
+  { key: "rules", label: "Nội quy nhà", icon: ShieldCheck },
+  { key: "access", label: "Thông tin vào nhà", icon: KeyRound },
 ];
 
 const fallbackPreview =
@@ -204,25 +185,6 @@ function hasValidCheckInWindow(form: ListingMutationPayload) {
     !form.checkInEndTime ||
     (!!form.checkInStartTime && form.checkInStartTime < form.checkInEndTime)
   );
-}
-
-function getApiErrorMessage(error: unknown, fallback: string) {
-  if (
-    error &&
-    typeof error === "object" &&
-    "response" in error &&
-    error.response &&
-    typeof error.response === "object" &&
-    "data" in error.response &&
-    error.response.data &&
-    typeof error.response.data === "object" &&
-    "message" in error.response.data &&
-    typeof error.response.data.message === "string"
-  ) {
-    return error.response.data.message;
-  }
-
-  return fallback;
 }
 
 const defaultPricing: ListingPricingPayload = {
@@ -520,10 +482,7 @@ function EditListingPageContent() {
       setPhotos(nextListing.photos ?? []);
     } catch (fetchError: unknown) {
       if (seq !== loadSeqRef.current) return;
-      const message = isAxiosError<{ message?: string }>(fetchError)
-        ? fetchError.response?.data?.message
-        : undefined;
-      setError(message ?? "Unable to load listing.");
+      setError(extractApiErrorMessage(fetchError, "Không thể tải chỗ ở."));
     } finally {
       if (seq === loadSeqRef.current) setLoading(false);
     }
@@ -677,7 +636,7 @@ function EditListingPageContent() {
     if (!token || !form) return;
 
     if (!hasValidCheckInWindow(form)) {
-      setError("Check-in start time must be before check-in end time.");
+      setError("Giờ bắt đầu nhận phòng phải trước giờ kết thúc nhận phòng.");
       return;
     }
 
@@ -688,9 +647,9 @@ function EditListingPageContent() {
       const nextListing = unwrapApiData(response.data);
       setListing(nextListing);
       setForm(toListingForm(nextListing));
-      flashSuccess("Listing details saved.");
-    } catch (error: any) {
-      setError(error?.response?.data?.message ?? "Unable to update listing.");
+      flashSuccess("Đã lưu thông tin chỗ ở.");
+    } catch (error) {
+      setError(extractApiErrorMessage(error, "Không thể cập nhật chỗ ở."));
     } finally {
       endSave();
     }
@@ -725,9 +684,9 @@ function EditListingPageContent() {
       setListing((current) =>
         current ? { ...current, pricing: savedPricing } : current,
       );
-      flashSuccess("Pricing saved.");
-    } catch (error: any) {
-      setError(error?.response?.data?.message ?? "Unable to save pricing.");
+      flashSuccess("Đã lưu giá.");
+    } catch (error) {
+      setError(extractApiErrorMessage(error, "Không thể lưu giá."));
     } finally {
       endSave();
     }
@@ -739,13 +698,13 @@ function EditListingPageContent() {
 
     if (!rules.checkInFrom || !rules.checkInTo || !rules.checkOutTime) {
       setError(
-        "Check-in from, check-in until, and checkout times are required.",
+        "Cần nhập đủ giờ bắt đầu nhận phòng, giờ kết thúc nhận phòng và giờ trả phòng.",
       );
       return;
     }
 
     if (rules.checkInFrom >= rules.checkInTo) {
-      setError("Check-in from time must be before check-in until time.");
+      setError("Giờ bắt đầu nhận phòng phải trước giờ kết thúc nhận phòng.");
       return;
     }
 
@@ -791,9 +750,9 @@ function EditListingPageContent() {
             : current,
         );
       }
-      flashSuccess("House rules saved.");
-    } catch (error: any) {
-      setError(error?.response?.data?.message ?? "Unable to save rules.");
+      flashSuccess("Đã lưu nội quy nhà.");
+    } catch (error) {
+      setError(extractApiErrorMessage(error, "Không thể lưu nội quy."));
     } finally {
       endSave();
     }
@@ -804,7 +763,7 @@ function EditListingPageContent() {
     if (!token) return;
     if (accessInfoStatus !== "ready") {
       setError(
-        "Access info has not loaded yet. Reload it before saving so existing details are not erased.",
+        "Thông tin vào nhà chưa tải xong. Hãy tải lại trước khi lưu để không làm mất dữ liệu hiện có.",
       );
       return;
     }
@@ -822,9 +781,9 @@ function EditListingPageContent() {
         })),
       });
       setAccessInfo(toAccessInfoForm(unwrapApiData(response.data)));
-      flashSuccess("Access info saved.");
+      flashSuccess("Đã lưu thông tin vào nhà.");
     } catch (error: unknown) {
-      setError(getApiErrorMessage(error, "Unable to save access info."));
+      setError(extractApiErrorMessage(error, "Không thể lưu thông tin vào nhà."));
     } finally {
       endSave();
     }
@@ -881,14 +840,14 @@ function EditListingPageContent() {
         listingId,
         selectedAmenityNames,
       );
-      flashSuccess("Amenities saved.");
+      flashSuccess("Đã lưu tiện nghi.");
       void refreshListingSilently((nextListing) =>
         setSelectedAmenityNames(
           nextListing.amenities?.map((amenity) => amenity.name) ?? [],
         ),
       );
-    } catch (error: any) {
-      setError(error?.response?.data?.message ?? "Unable to save amenities.");
+    } catch (error) {
+      setError(extractApiErrorMessage(error, "Không thể lưu tiện nghi."));
     } finally {
       endSave();
     }
@@ -904,7 +863,7 @@ function EditListingPageContent() {
     );
     const failures: PhotoRejection[] = [...rejected];
     if (selectedFiles.length === 0) {
-      setError(`No photos uploaded. ${describePhotoFailures(failures)}`);
+      setError(`Chưa tải được ảnh nào lên. ${describePhotoFailures(failures)}`);
       return;
     }
 
@@ -916,8 +875,8 @@ function EditListingPageContent() {
     setUploadProgress(1);
     setUploadLabel(
       selectedFiles.length === 1
-        ? `Uploading ${selectedFiles[0].name}`
-        : `Uploading ${selectedFiles.length} photos`,
+        ? `Đang tải lên ${selectedFiles[0].name}`
+        : `Đang tải lên ${selectedFiles.length} ảnh`,
     );
     setError("");
     try {
@@ -952,7 +911,7 @@ function EditListingPageContent() {
         if (result.status === "rejected") {
           failures.push({
             file,
-            reason: getApiErrorMessage(result.reason, "upload failed"),
+            reason: extractApiErrorMessage(result.reason, "tải lên thất bại"),
           });
           continue;
         }
@@ -965,7 +924,7 @@ function EditListingPageContent() {
         } catch (addError: unknown) {
           failures.push({
             file,
-            reason: getApiErrorMessage(addError, "could not be added"),
+            reason: extractApiErrorMessage(addError, "không thể thêm"),
           });
         }
       }
@@ -975,15 +934,13 @@ function EditListingPageContent() {
         setPhotos((current) => [...current, ...uploadedPhotos]);
         flashSuccess(
           uploadedPhotos.length === 1
-            ? "Photo uploaded."
-            : `${uploadedPhotos.length} photos uploaded.`,
+            ? "Đã tải ảnh lên."
+            : `Đã tải lên ${uploadedPhotos.length} ảnh.`,
         );
       }
       if (failures.length > 0) {
         setError(
-          `${failures.length} photo${failures.length === 1 ? "" : "s"} not uploaded${
-            uploadedPhotos.length > 0 ? " (successful uploads were kept)" : ""
-          }. ${describePhotoFailures(failures)}`,
+          `${failures.length} ảnh chưa tải lên được${uploadedPhotos.length > 0 ? " (ảnh tải lên thành công vẫn được giữ lại)" : ""}. ${describePhotoFailures(failures)}`,
         );
       }
     } finally {
@@ -997,7 +954,7 @@ function EditListingPageContent() {
   const handleDeletePhoto = async (photoId: string) => {
     if (!token) return;
     if (savingRef.current) return;
-    if (!window.confirm("Delete this photo?")) return;
+    if (!window.confirm("Xóa ảnh này?")) return;
 
     if (!tryBeginSave(`delete-photo-${photoId}`)) return;
     setError("");
@@ -1010,9 +967,9 @@ function EditListingPageContent() {
       await refreshListingSilently((nextListing) =>
         setPhotos(nextListing.photos ?? []),
       );
-      flashSuccess("Photo removed.");
-    } catch (error: any) {
-      setError(error?.response?.data?.message ?? "Unable to delete photo.");
+      flashSuccess("Đã xóa ảnh.");
+    } catch (error) {
+      setError(extractApiErrorMessage(error, "Không thể xóa ảnh."));
     } finally {
       endSave();
     }
@@ -1034,10 +991,10 @@ function EditListingPageContent() {
       void refreshListingSilently((nextListing) =>
         setPhotos(nextListing.photos ?? []),
       );
-      flashSuccess("Cover photo updated.");
-    } catch (error: any) {
+      flashSuccess("Đã cập nhật ảnh bìa.");
+    } catch (error) {
       setError(
-        error?.response?.data?.message ?? "Unable to update cover photo.",
+        extractApiErrorMessage(error, "Không thể cập nhật ảnh bìa.")
       );
     } finally {
       endSave();
@@ -1049,13 +1006,13 @@ function EditListingPageContent() {
     if (!token) return;
 
     if (!availability.date?.trim()) {
-      setError("Please select a date.");
+      setError("Vui lòng chọn ngày.");
       return;
     }
     const minNights = availability.minNights ?? 1;
     const maxNights = availability.maxNights;
     if (!Number.isFinite(minNights) || minNights < 1) {
-      setError("Minimum nights must be at least 1.");
+      setError("Số đêm tối thiểu phải từ 1 trở lên.");
       return;
     }
     if (
@@ -1063,7 +1020,7 @@ function EditListingPageContent() {
       (!Number.isFinite(maxNights) || maxNights < minNights)
     ) {
       setError(
-        "Maximum nights must be greater than or equal to minimum nights.",
+        "Số đêm tối đa phải lớn hơn hoặc bằng số đêm tối thiểu.",
       );
       return;
     }
@@ -1079,10 +1036,10 @@ function EditListingPageContent() {
           maxNightsKnownFor === availability.date,
         ),
       );
-      flashSuccess("Availability saved.");
-    } catch (error: any) {
+      flashSuccess("Đã lưu lịch trống.");
+    } catch (error) {
       setError(
-        error?.response?.data?.message ?? "Unable to save availability.",
+        extractApiErrorMessage(error, "Không thể lưu lịch trống.")
       );
     } finally {
       endSave();
@@ -1101,7 +1058,7 @@ function EditListingPageContent() {
     if (
       next === "deactivate" &&
       !window.confirm(
-        "Deactivate this listing? Guests will no longer be able to find or book it.",
+        "Tạm ngừng chỗ ở này? Khách sẽ không thể tìm thấy hoặc đặt chỗ ở này nữa.",
       )
     ) {
       return;
@@ -1116,12 +1073,12 @@ function EditListingPageContent() {
         await listingAPI.deactivateListing(token, listingId);
       }
       flashSuccess(
-        next === "activate" ? "Listing activated." : "Listing deactivated.",
+        next === "activate" ? "Đã kích hoạt chỗ ở." : "Đã tạm ngừng chỗ ở.",
       );
       // Only the status changed; refresh `listing` without touching any panel's form state.
       void refreshListingSilently();
-    } catch (error: any) {
-      setError(error?.response?.data?.message ?? "Unable to update status.");
+    } catch (error) {
+      setError(extractApiErrorMessage(error, "Không thể cập nhật trạng thái."));
     } finally {
       endSave();
     }
@@ -1132,7 +1089,7 @@ function EditListingPageContent() {
       <main className="mx-auto max-w-6xl px-6 pb-12">
         <div className="flex min-h-[360px] items-center justify-center text-neutral-500">
           <Loader2 className="mr-3 size-5 animate-spin" />
-          Loading listing
+          Đang tải chỗ ở
         </div>
       </main>
     );
@@ -1142,7 +1099,7 @@ function EditListingPageContent() {
     return (
       <main className="mx-auto max-w-4xl px-6 pb-12">
         <div className="rounded-[14px] border border-[#dddddd] bg-white p-8">
-          Please log in to manage this listing.
+          Vui lòng đăng nhập để quản lý chỗ ở này.
         </div>
       </main>
     );
@@ -1153,17 +1110,17 @@ function EditListingPageContent() {
       <main className="mx-auto max-w-4xl px-6 pb-12">
         <div className="rounded-[14px] border border-[#dddddd] bg-white p-8">
           <p className="text-[22px] font-medium text-[#222222]">
-            Only hosts can edit listings
+            Chỉ chủ nhà mới có thể chỉnh sửa chỗ ở
           </p>
           <p className="mt-2 text-[#6a6a6a]">
-            Complete host onboarding before managing places.
+            Hoàn tất đăng ký chủ nhà trước khi quản lý chỗ ở.
           </p>
           <button
             type="button"
             onClick={() => router.push("/host/become")}
             className="mt-6 inline-flex h-12 items-center justify-center rounded-lg bg-[#ff385c] px-6 text-sm font-medium text-white transition hover:bg-[#e00b41]"
           >
-            Become a host
+            Trở thành chủ nhà
           </button>
         </div>
       </main>
@@ -1175,7 +1132,7 @@ function EditListingPageContent() {
       <main className="mx-auto max-w-6xl px-6 pb-12">
         <div className="flex min-h-[360px] items-center justify-center text-neutral-500">
           <Loader2 className="mr-3 size-5 animate-spin" />
-          Loading listing
+          Đang tải chỗ ở
         </div>
       </main>
     );
@@ -1186,10 +1143,10 @@ function EditListingPageContent() {
       <main className="mx-auto max-w-4xl px-6 pb-12">
         <div className="rounded-[14px] border border-[#dddddd] bg-white p-8">
           <p className="text-[22px] font-medium text-[#222222]">
-            Unable to load listing
+            Không thể tải chỗ ở
           </p>
           <p className="mt-2 text-[#6a6a6a]">
-            {error || "This listing could not be loaded right now."}
+            {error || "Hiện không thể tải chỗ ở này."}
           </p>
           <div className="mt-6 flex flex-wrap gap-3">
             <button
@@ -1197,14 +1154,14 @@ function EditListingPageContent() {
               onClick={() => void loadListing()}
               className="inline-flex h-11 items-center justify-center rounded-lg bg-[#ff385c] px-5 text-sm font-medium text-white transition hover:bg-[#e00b41]"
             >
-              Try again
+              Thử lại
             </button>
             <button
               type="button"
               onClick={() => router.push("/host/listings")}
               className="inline-flex h-11 items-center justify-center rounded-lg border border-[#dddddd] px-5 text-sm font-medium text-[#222222] transition hover:bg-neutral-50"
             >
-              Back to listings
+              Quay lại danh sách chỗ ở
             </button>
           </div>
         </div>
@@ -1225,10 +1182,10 @@ function EditListingPageContent() {
     return (
       <main className="mx-auto max-w-xl px-6 py-20 text-center">
         <h1 className="text-2xl font-semibold">
-          You can&apos;t edit this listing
+          Bạn không thể chỉnh sửa chỗ ở này
         </h1>
         <p className="mt-3 text-neutral-600">
-          It belongs to another host account.
+          Chỗ ở này thuộc về tài khoản chủ nhà khác.
         </p>
       </main>
     );
@@ -1264,12 +1221,12 @@ function EditListingPageContent() {
           <StatusIcon className="size-4" />
         )}
         {isListingSuspended
-          ? "Suspended"
+          ? "Bị đình chỉ"
           : isListingPendingApproval
-            ? "Pending approval"
+            ? "Chờ duyệt"
             : isListingActive
-              ? "Deactivate"
-              : "Activate"}
+              ? "Tạm ngừng"
+              : "Kích hoạt"}
       </button>
     </>
   );
@@ -1284,7 +1241,7 @@ function EditListingPageContent() {
             className="inline-flex items-center gap-2 text-sm font-medium text-[#6a6a6a] hover:text-[#222222]"
           >
             <ArrowLeft className="size-4" />
-            Listings
+            Chỗ ở
           </button>
 
           <div className="flex items-center gap-3">{statusControls}</div>
@@ -1297,7 +1254,7 @@ function EditListingPageContent() {
             >
               <Image
                 src={coverPhoto}
-                alt={form.title || "Listing cover"}
+                alt={form.title || "Ảnh bìa chỗ ở"}
                 width={1400}
                 height={780}
                 className="aspect-[16/7] w-full object-cover"
@@ -1309,16 +1266,16 @@ function EditListingPageContent() {
                     {listing?.status ?? "DRAFT"}
                   </span>
                   <span className="rounded-full bg-black/35 px-3 py-1 text-xs font-medium backdrop-blur">
-                    {photos.length} photos
+                    {photos.length} ảnh
                   </span>
                 </div>
                 <h1 className="mt-4 max-w-3xl text-[28px] font-semibold leading-[1.3] tracking-normal md:text-[28px]">
-                  {form.title || "Untitled listing"}
+                  {form.title || "Chỗ ở chưa đặt tên"}
                 </h1>
                 <p className="mt-3 flex items-center gap-2 text-sm font-medium text-white/90">
                   <MapPin className="size-4" />
                   {form.address ? `${form.address}, ` : ""}
-                  {form.city}, {form.country}
+                  {placeText(form.city, form.country)}
                 </p>
               </div>
             </div>
@@ -1330,10 +1287,10 @@ function EditListingPageContent() {
               >
                 <div>
                   <p className="font-semibold">
-                    Your listing was created but is not published yet.
+                    Chỗ ở của bạn đã được tạo nhưng chưa được đăng.
                   </p>
                   <p className="mt-1">
-                    Setup stopped at <strong>{setupIssue.label}</strong>.{" "}
+                    Quá trình thiết lập dừng ở bước <strong>{setupIssue.label}</strong>.{" "}
                     {setupIssue.hint}
                   </p>
                   {setupIssue.panel ? (
@@ -1344,14 +1301,14 @@ function EditListingPageContent() {
                       }
                       className="mt-2 font-semibold underline underline-offset-2"
                     >
-                      Open {setupIssue.label}
+                      Mở mục {setupIssue.label}
                     </button>
                   ) : null}
                 </div>
                 <button
                   type="button"
                   onClick={() => setSetupIssueDismissed(true)}
-                  aria-label="Dismiss"
+                  aria-label="Đóng"
                   className="shrink-0 rounded-full p-1 hover:bg-amber-100"
                 >
                   <X className="size-4" />
@@ -1402,10 +1359,10 @@ function EditListingPageContent() {
                   <div className="flex items-start justify-between gap-6">
                     <div>
                       <h2 className="text-[28px] font-semibold leading-tight text-[#222222]">
-                        Photo tour
+                        Ảnh chỗ ở
                       </h2>
                       <p className="mt-5 max-w-xl text-base leading-6 text-[#6a6a6a]">
-                        Manage all photos guests can see on this listing.
+                        Quản lý tất cả ảnh mà khách có thể xem của chỗ ở này.
                       </p>
                     </div>
                     <div className="flex items-center gap-3">
@@ -1440,7 +1397,7 @@ function EditListingPageContent() {
                   {uploadingPhoto ? (
                     <div className="mt-8 rounded-[14px] border border-[#dddddd] bg-[#f7f7f7] p-4">
                       <div className="flex items-center justify-between gap-4 text-sm font-medium text-[#222222]">
-                        <span>{uploadLabel || "Uploading photos"}</span>
+                        <span>{uploadLabel || "Đang tải ảnh lên"}</span>
                         <span>{uploadProgress}%</span>
                       </div>
                       <div className="mt-3 h-2 overflow-hidden rounded-full bg-[#dddddd]">
@@ -1460,7 +1417,7 @@ function EditListingPageContent() {
                             <Image
                               src={photo.photoUrl}
                               alt={
-                                photo.caption || `Listing photo ${index + 1}`
+                                photo.caption || `Ảnh chỗ ở ${index + 1}`
                               }
                               fill
                               className="object-cover"
@@ -1471,7 +1428,7 @@ function EditListingPageContent() {
                               {photo.isCover ? (
                                 <span className="inline-flex h-9 items-center gap-2 rounded-full bg-white px-3 text-xs font-semibold text-[#222222] shadow-sm">
                                   <Check className="size-4" />
-                                  Cover
+                                  Ảnh bìa
                                 </span>
                               ) : (
                                 <button
@@ -1489,7 +1446,7 @@ function EditListingPageContent() {
                                   ) : (
                                     <Camera className="size-4" />
                                   )}
-                                  Set cover
+                                  Đặt làm ảnh bìa
                                 </button>
                               )}
 
@@ -1502,7 +1459,7 @@ function EditListingPageContent() {
                                   saving === `delete-photo-${photo.photoId}`
                                 }
                                 className="flex size-9 items-center justify-center rounded-full bg-white text-[#222222] shadow-sm transition hover:bg-[#f7f7f7] disabled:opacity-60"
-                                aria-label={`Delete photo ${index + 1}`}
+                                aria-label={`Xóa ảnh ${index + 1}`}
                               >
                                 {saving === `delete-photo-${photo.photoId}` ? (
                                   <Loader2 className="size-4 animate-spin" />
@@ -1513,10 +1470,10 @@ function EditListingPageContent() {
                             </div>
                           </div>
                           <p className="mt-4 text-base font-semibold text-[#222222]">
-                            Photo {index + 1}
+                            Ảnh {index + 1}
                           </p>
                           <p className="mt-1 text-sm text-[#6a6a6a]">
-                            {photo.caption || "Listing photo"}
+                            {photo.caption || "Ảnh chỗ ở"}
                           </p>
                         </div>
                       ))}
@@ -1536,13 +1493,13 @@ function EditListingPageContent() {
                       )}
                       <span className="mt-4 text-base font-semibold text-[#222222]">
                         {uploadingPhoto
-                          ? "Uploading photos"
-                          : "Add listing photos"}
+                          ? "Đang tải ảnh lên"
+                          : "Thêm ảnh chỗ ở"}
                       </span>
                       <span className="mt-1 text-sm text-[#6a6a6a]">
                         {uploadingPhoto
-                          ? `${uploadProgress}% complete`
-                          : "Upload photos to show them here."}
+                          ? `Hoàn tất ${uploadProgress}%`
+                          : "Tải ảnh lên để hiển thị tại đây."}
                       </span>
                       <input
                         type="file"
@@ -1564,13 +1521,13 @@ function EditListingPageContent() {
               {activePanel === "title" ? (
                 <form onSubmit={handleSaveListing}>
                   <h2 className="text-[28px] font-semibold leading-tight text-[#222222]">
-                    Title &amp; description
+                    Tiêu đề và mô tả
                   </h2>
                   <div className="mt-10 space-y-8">
                     <div>
                       <div className="flex items-center justify-between">
                         <span className="text-sm font-medium text-[#222222]">
-                          Listing title
+                          Tên chỗ ở
                         </span>
                         <span className="text-sm text-[#6a6a6a]">
                           {form.title.length}/255
@@ -1583,24 +1540,24 @@ function EditListingPageContent() {
                         }
                         maxLength={255}
                         rows={2}
-                        placeholder="Give your place a clear, memorable title"
+                        placeholder="Đặt cho chỗ ở một tiêu đề rõ ràng, dễ nhớ"
                         className="mt-3 w-full resize-none rounded-xl border border-[#dddddd] px-4 py-3 text-2xl font-semibold leading-tight text-[#222222] outline-none transition focus:border-2 focus:border-[#222222]"
                       />
                     </div>
-                    <Field label="Description" wide>
+                    <Field label="Mô tả" wide>
                       <textarea
                         value={form.description}
                         onChange={(event) =>
                           updateForm("description", event.target.value)
                         }
                         rows={6}
-                        placeholder="Tell guests what makes your place comfortable and memorable."
+                        placeholder="Hãy cho khách biết điều gì khiến chỗ ở của bạn thoải mái và đáng nhớ."
                         className={textareaClass}
                       />
                     </Field>
                   </div>
                   <div className="sticky bottom-0 -mx-6 mt-12 flex justify-end border-t border-[#dddddd] bg-white px-6 py-5">
-                    <SaveButton loading={saving === "listing"}>Save</SaveButton>
+                    <SaveButton loading={saving === "listing"}>Lưu</SaveButton>
                   </div>
                 </form>
               ) : null}
@@ -1608,10 +1565,10 @@ function EditListingPageContent() {
               {activePanel === "property" ? (
                 <form onSubmit={handleSaveListing}>
                   <h2 className="text-[28px] font-semibold leading-tight text-[#222222]">
-                    Property type
+                    Loại chỗ ở
                   </h2>
                   <div className="mt-12 space-y-8">
-                    <Field label="Which is most like your place?" wide>
+                    <Field label="Loại nào giống chỗ ở của bạn nhất?" wide>
                       <select
                         value={form.propertyType}
                         onChange={(event) =>
@@ -1622,14 +1579,14 @@ function EditListingPageContent() {
                         }
                         className={inputClass}
                       >
-                        {propertyOptions.map((option) => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
+                        {propertyTypes.map((type) => (
+<option key={type} value={type}>
+{enumLabel(type)}
                           </option>
                         ))}
                       </select>
                     </Field>
-                    <Field label="Listing type" wide>
+                    <Field label="Hình thức cho thuê" wide>
                       <select
                         value={form.roomType}
                         onChange={(event) =>
@@ -1646,10 +1603,11 @@ function EditListingPageContent() {
                     </Field>
                     <div className="md:col-span-2">
                       <h3 className="text-lg font-semibold text-[#222222]">
-                        Cancellation policy
+                        Chính sách hủy
                       </h3>
                       <p className="mt-1 text-sm text-[#6a6a6a]">
-                        Choose the refund rule guests see before booking.
+                        Chọn quy định hoàn tiền mà khách sẽ thấy trước khi đặt
+                        phòng.
                       </p>
                       <div className="mt-4 grid gap-3">
                         {cancellationPolicyOptions.map((option) => {
@@ -1689,28 +1647,28 @@ function EditListingPageContent() {
                     </div>
                     <div className="rounded-[14px] border border-[#dddddd] px-5">
                       <Stepper
-                        label="Guests"
+                        label="Khách"
                         value={form.maxGuests}
                         min={1}
                         icon={Users}
                         onChange={(value) => updateForm("maxGuests", value)}
                       />
                       <Stepper
-                        label="Bedrooms"
+                        label="Phòng ngủ"
                         value={form.numBedrooms}
                         min={0}
                         icon={Home}
                         onChange={(value) => updateForm("numBedrooms", value)}
                       />
                       <Stepper
-                        label="Beds"
+                        label="Giường"
                         value={form.numBeds}
                         min={1}
                         icon={BedDouble}
                         onChange={(value) => updateForm("numBeds", value)}
                       />
                       <Stepper
-                        label="Bathrooms"
+                        label="Phòng tắm"
                         value={form.numBathrooms}
                         min={0.5}
                         step={0.5}
@@ -1721,18 +1679,18 @@ function EditListingPageContent() {
                     <div className="flex w-full items-center justify-between rounded-[14px] border border-[#222222] bg-[#f7f7f7] px-4 py-4">
                       <span>
                         <span className="block font-semibold text-[#222222]">
-                          Instant book (always on)
+                          Đặt ngay (luôn bật)
                         </span>
                         <span className="mt-1 block text-sm text-[#6a6a6a]">
-                          All listings use Instant Book so guests confirm
-                          immediately upon payment.
+                          Mọi chỗ ở đều dùng tính năng Đặt ngay, khách được xác
+                          nhận ngay khi thanh toán.
                         </span>
                       </span>
                       <Check className="size-5 text-[#222222]" />
                     </div>
                   </div>
                   <div className="sticky bottom-0 -mx-6 mt-12 flex justify-end border-t border-[#dddddd] bg-white px-6 py-5">
-                    <SaveButton loading={saving === "listing"}>Save</SaveButton>
+                    <SaveButton loading={saving === "listing"}>Lưu</SaveButton>
                   </div>
                 </form>
               ) : null}
@@ -1740,15 +1698,15 @@ function EditListingPageContent() {
               {activePanel === "pricing" ? (
                 <form onSubmit={handleSavePricing}>
                   <h2 className="text-[28px] font-semibold leading-tight text-[#222222]">
-                    Pricing
+                    Giá
                   </h2>
                   <p className="mt-6 max-w-xl text-base leading-6 text-[#6a6a6a]">
-                    These settings apply to all nights, unless you customize
-                    them by date.
+                    Các cài đặt này áp dụng cho mọi đêm, trừ khi bạn tùy chỉnh
+                    theo ngày.
                   </p>
                   <div className="mt-14">
                     <h3 className="text-lg font-semibold text-[#222222]">
-                      Nightly price
+                      Giá mỗi đêm
                     </h3>
                   </div>
                   <input
@@ -1765,12 +1723,12 @@ function EditListingPageContent() {
                   />
                   <div className="mt-5 rounded-[14px] border border-[#dddddd] p-6">
                     <p className="font-semibold text-[#222222]">
-                      Weekend adjustment
+                      Giá cuối tuần
                     </p>
                     <input
                       type="number"
                       min="0"
-                      placeholder="Same as nightly price"
+                      placeholder="Giống giá mỗi đêm"
                       value={pricing.weekendPrice || ""}
                       onChange={(event) =>
                         setPricing((current) => ({
@@ -1787,7 +1745,7 @@ function EditListingPageContent() {
                     />
                   </div>
                   <div className="mt-6">
-                    <Field label="Cleaning fee">
+                    <Field label="Phí dọn dẹp">
                       <input
                         type="number"
                         min="0"
@@ -1803,10 +1761,10 @@ function EditListingPageContent() {
                     </Field>
                   </div>
                   <h3 className="mt-12 text-xl font-semibold text-[#222222]">
-                    Discounts
+                    Giảm giá
                   </h3>
                   <div className="mt-6 grid gap-5">
-                    <Field label="Weekly · For 7 nights or more">
+                    <Field label="Theo tuần · Từ 7 đêm trở lên">
                       <input
                         type="number"
                         min="0"
@@ -1821,7 +1779,7 @@ function EditListingPageContent() {
                         className={inputClass}
                       />
                     </Field>
-                    <Field label="Monthly · For 28 nights or more">
+                    <Field label="Theo tháng · Từ 28 đêm trở lên">
                       <input
                         type="number"
                         min="0"
@@ -1838,7 +1796,7 @@ function EditListingPageContent() {
                     </Field>
                   </div>
                   <div className="sticky bottom-0 -mx-6 mt-12 flex justify-end border-t border-[#dddddd] bg-white px-6 py-5">
-                    <SaveButton loading={saving === "pricing"}>Save</SaveButton>
+                    <SaveButton loading={saving === "pricing"}>Lưu</SaveButton>
                   </div>
                 </form>
               ) : null}
@@ -1846,13 +1804,13 @@ function EditListingPageContent() {
               {activePanel === "availability" ? (
                 <form onSubmit={handleSaveAvailability}>
                   <h2 className="text-[28px] font-semibold leading-tight text-[#222222]">
-                    Availability
+                    Lịch trống
                   </h2>
                   <p className="mt-6 max-w-xl text-base text-[#6a6a6a]">
-                    Open or block individual dates and set stay length.
+                    Mở hoặc chặn từng ngày và đặt thời gian lưu trú.
                   </p>
                   <div className="mt-12 grid gap-6 md:grid-cols-2">
-                    <Field label="Date">
+                    <Field label="Ngày">
                       <input
                         type="date"
                         value={availability.date}
@@ -1879,7 +1837,7 @@ function EditListingPageContent() {
                       className={`mt-7 flex h-14 items-center justify-between rounded-lg px-4 ${optionClass(availability.isAvailable)}`}
                     >
                       <span className="font-medium text-[#222222]">
-                        {availability.isAvailable ? "Available" : "Blocked"}
+                        {availability.isAvailable ? "Còn trống" : "Đã chặn"}
                       </span>
                       {availability.isAvailable ? (
                         <Check className="size-5" />
@@ -1887,7 +1845,7 @@ function EditListingPageContent() {
                         <X className="size-5" />
                       )}
                     </button>
-                    <Field label="Minimum nights">
+                    <Field label="Số đêm tối thiểu">
                       <input
                         type="number"
                         min="1"
@@ -1901,12 +1859,12 @@ function EditListingPageContent() {
                         className={inputClass}
                       />
                     </Field>
-                    <Field label="Maximum nights">
+                    <Field label="Số đêm tối đa">
                       <input
                         type="number"
                         min="1"
                         value={availability.maxNights ?? ""}
-                        placeholder="No limit"
+                        placeholder="Không giới hạn"
                         onChange={(event) => {
                           const value = event.target.value;
                           setMaxNightsKnownFor(availability.date);
@@ -1921,7 +1879,7 @@ function EditListingPageContent() {
                   </div>
                   <div className="sticky bottom-0 -mx-6 mt-12 flex justify-end border-t border-[#dddddd] bg-white px-6 py-5">
                     <SaveButton loading={saving === "availability"}>
-                      Save
+                      Lưu
                     </SaveButton>
                   </div>
                 </form>
@@ -1930,7 +1888,7 @@ function EditListingPageContent() {
               {activePanel === "location" ? (
                 <form onSubmit={handleSaveListing}>
                   <h2 className="text-[28px] font-semibold leading-tight text-[#222222]">
-                    Location
+                    Vị trí
                   </h2>
                   <div className="mt-10">
                     <LocationPickerMap
@@ -1953,7 +1911,7 @@ function EditListingPageContent() {
                     />
                   </div>
                   <div className="mt-8 grid gap-5 md:grid-cols-2">
-                    <Field label="Street address" wide>
+                    <Field label="Địa chỉ" wide>
                       <input
                         value={form.address}
                         onChange={(event) =>
@@ -1962,7 +1920,7 @@ function EditListingPageContent() {
                         className={inputClass}
                       />
                     </Field>
-                    <Field label="City">
+                    <Field label="Thành phố">
                       <input
                         value={form.city}
                         onChange={(event) =>
@@ -1971,7 +1929,7 @@ function EditListingPageContent() {
                         className={inputClass}
                       />
                     </Field>
-                    <Field label="Country">
+                    <Field label="Quốc gia">
                       <input
                         value={form.country}
                         onChange={(event) =>
@@ -1982,7 +1940,7 @@ function EditListingPageContent() {
                     </Field>
                   </div>
                   <div className="sticky bottom-0 -mx-6 mt-12 flex justify-end border-t border-[#dddddd] bg-white px-6 py-5">
-                    <SaveButton loading={saving === "listing"}>Save</SaveButton>
+                    <SaveButton loading={saving === "listing"}>Lưu</SaveButton>
                   </div>
                 </form>
               ) : null}
@@ -1992,14 +1950,15 @@ function EditListingPageContent() {
                   <div className="mb-8 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
                     <div>
                       <h2 className="text-[28px] font-semibold leading-tight text-[#222222]">
-                        Amenities
+                        Tiện nghi
                       </h2>
                       <p className="mt-5 text-[#6a6a6a]">
-                        Select everything guests can use during their stay.
+                        Chọn mọi thứ khách có thể sử dụng trong thời gian lưu
+                        trú.
                       </p>
                     </div>
                     <p className="text-sm font-medium text-[#6a6a6a]">
-                      {selectedAmenityNames.length} selected
+                      Đã chọn {selectedAmenityNames.length}
                     </p>
                   </div>
                   <AmenityPicker
@@ -2009,7 +1968,7 @@ function EditListingPageContent() {
                   />
                   <div className="sticky bottom-0 -mx-6 mt-12 flex justify-end border-t border-[#dddddd] bg-white px-6 py-5">
                     <SaveButton loading={saving === "amenities"}>
-                      Save
+                      Lưu
                     </SaveButton>
                   </div>
                 </form>
@@ -2018,11 +1977,10 @@ function EditListingPageContent() {
               {activePanel === "rules" ? (
                 <form onSubmit={handleSaveRules}>
                   <h2 className="text-[28px] font-semibold leading-tight text-[#222222]">
-                    House rules
+                    Nội quy nhà
                   </h2>
                   <p className="mt-5 max-w-xl text-base text-[#6a6a6a]">
-                    Set clear expectations before guests book. These settings
-                    use the rule fields currently supported by this project.
+                    Đặt ra quy định rõ ràng trước khi khách đặt phòng.
                   </p>
 
                   <section className="mt-10 max-w-3xl">
@@ -2046,7 +2004,7 @@ function EditListingPageContent() {
                                   [field]: false,
                                 }))
                               }
-                              aria-label={`Do not allow ${label}`}
+                              aria-label={`Tắt: ${label}`}
                               aria-pressed={!allowed}
                               className={`flex size-10 items-center justify-center rounded-full transition ${
                                 !allowed
@@ -2064,7 +2022,7 @@ function EditListingPageContent() {
                                   [field]: true,
                                 }))
                               }
-                              aria-label={`Allow ${label}`}
+                              aria-label={`Bật: ${label}`}
                               aria-pressed={allowed}
                               className={`flex size-10 items-center justify-center rounded-full transition ${
                                 allowed
@@ -2081,7 +2039,7 @@ function EditListingPageContent() {
 
                     <div className="flex min-h-20 items-center justify-between gap-6 border-b border-[#dddddd] py-5">
                       <span className="text-base font-medium text-[#222222]">
-                        Number of guests
+                        Số lượng khách
                       </span>
                       <div className="flex shrink-0 items-center gap-4">
                         <button
@@ -2094,7 +2052,7 @@ function EditListingPageContent() {
                           }
                           disabled={form.maxGuests <= 1}
                           className="flex size-10 items-center justify-center rounded-full bg-[#f2f2f2] text-[#222222] transition hover:bg-[#e8e8e8] disabled:cursor-not-allowed disabled:text-[#c4c4c4]"
-                          aria-label="Decrease maximum guests"
+                          aria-label="Giảm số khách tối đa"
                         >
                           <Minus className="size-4" />
                         </button>
@@ -2107,7 +2065,7 @@ function EditListingPageContent() {
                             updateForm("maxGuests", form.maxGuests + 1)
                           }
                           className="flex size-10 items-center justify-center rounded-full bg-[#f2f2f2] text-[#222222] transition hover:bg-[#e8e8e8]"
-                          aria-label="Increase maximum guests"
+                          aria-label="Tăng số khách tối đa"
                         >
                           <Plus className="size-4" />
                         </button>
@@ -2117,10 +2075,10 @@ function EditListingPageContent() {
 
                   <section className="mt-10 max-w-3xl">
                     <h3 className="text-base font-semibold text-[#222222]">
-                      Check-in and checkout
+                      Nhận phòng và trả phòng
                     </h3>
                     <div className="mt-5 grid gap-4 md:grid-cols-3">
-                      <Field label="Check-in from">
+                      <Field label="Nhận phòng từ">
                         <input
                           type="time"
                           value={rules.checkInFrom}
@@ -2133,7 +2091,7 @@ function EditListingPageContent() {
                           className={inputClass}
                         />
                       </Field>
-                      <Field label="Check-in until">
+                      <Field label="Nhận phòng đến">
                         <input
                           type="time"
                           value={rules.checkInTo}
@@ -2146,7 +2104,7 @@ function EditListingPageContent() {
                           className={inputClass}
                         />
                       </Field>
-                      <Field label="Checkout">
+                      <Field label="Trả phòng">
                         <input
                           type="time"
                           value={rules.checkOutTime}
@@ -2163,7 +2121,7 @@ function EditListingPageContent() {
                   </section>
 
                   <section className="mt-10 max-w-3xl">
-                    <Field label="Additional rules" wide>
+                    <Field label="Nội quy bổ sung" wide>
                       <textarea
                         value={rules.additionalRules ?? ""}
                         onChange={(event) =>
@@ -2174,12 +2132,12 @@ function EditListingPageContent() {
                         }
                         rows={5}
                         className={textareaClass}
-                        placeholder="Add anything else guests should know."
+                        placeholder="Thêm những điều khác khách nên biết."
                       />
                     </Field>
                   </section>
                   <div className="sticky bottom-0 -mx-6 mt-12 flex justify-end border-t border-[#dddddd] bg-white px-6 py-5">
-                    <SaveButton loading={saving === "rules"}>Save</SaveButton>
+                    <SaveButton loading={saving === "rules"}>Lưu</SaveButton>
                   </div>
                 </form>
               ) : null}
@@ -2187,17 +2145,17 @@ function EditListingPageContent() {
               {activePanel === "access" ? (
                 <form onSubmit={handleSaveAccessInfo}>
                   <h2 className="text-[28px] font-semibold leading-tight text-[#222222]">
-                    Access info
+                    Thông tin vào nhà
                   </h2>
                   <p className="mt-5 max-w-xl text-base text-[#6a6a6a]">
-                    Save private check-in details guests need for confirmed
-                    reservations.
+                    Lưu thông tin nhận phòng riêng tư dành cho khách đã được xác
+                    nhận đặt phòng.
                   </p>
 
                   {accessInfoStatus === "loading" ? (
                     <p className="mt-6 flex max-w-3xl items-center gap-2 text-sm text-[#6a6a6a]">
                       <Loader2 className="size-4 animate-spin" />
-                      Loading saved access info...
+                      Đang tải thông tin vào nhà đã lưu...
                     </p>
                   ) : null}
                   {accessInfoStatus === "error" ? (
@@ -2206,23 +2164,23 @@ function EditListingPageContent() {
                       className="mt-6 flex max-w-3xl flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700"
                     >
                       <span>
-                        Could not load the saved access info. Saving is disabled
-                        so existing wifi, entry code and check-in steps are not
-                        erased.
+                        Không thể tải thông tin vào nhà đã lưu. Tính năng lưu đã
+                        bị tắt để không làm mất wifi, mã vào cửa và các bước
+                        nhận phòng hiện có.
                       </span>
                       <button
                         type="button"
                         onClick={() => void loadAccessInfo()}
                         className="rounded-full border border-red-300 px-4 py-1.5 font-medium hover:bg-red-100"
                       >
-                        Retry
+                        Thử lại
                       </button>
                     </div>
                   ) : null}
 
                   <section className="mt-10 max-w-3xl">
                     <div className="grid gap-4 md:grid-cols-2">
-                      <Field label="WiFi password">
+                      <Field label="Mật khẩu wifi">
                         <input
                           value={accessInfo.wifiPassword ?? ""}
                           onChange={(event) =>
@@ -2233,10 +2191,10 @@ function EditListingPageContent() {
                           }
                           maxLength={255}
                           className={inputClass}
-                          placeholder="Shared after booking"
+                          placeholder="Chia sẻ sau khi đặt phòng"
                         />
                       </Field>
-                      <Field label="Entry code">
+                      <Field label="Mã vào cửa">
                         <input
                           value={accessInfo.entryCode ?? ""}
                           onChange={(event) =>
@@ -2247,7 +2205,7 @@ function EditListingPageContent() {
                           }
                           maxLength={100}
                           className={inputClass}
-                          placeholder="Door, gate, or lockbox code"
+                          placeholder="Mã cửa, cổng hoặc hộp khóa"
                         />
                       </Field>
                     </div>
@@ -2255,7 +2213,7 @@ function EditListingPageContent() {
 
                   <section className="mt-10 max-w-3xl">
                     <div className="grid gap-4 md:grid-cols-2">
-                      <Field label="Smart lock instructions">
+                      <Field label="Hướng dẫn khóa thông minh">
                         <textarea
                           value={accessInfo.smartLockInstructions ?? ""}
                           onChange={(event) =>
@@ -2266,10 +2224,10 @@ function EditListingPageContent() {
                           }
                           rows={5}
                           className={textareaClass}
-                          placeholder="Explain how to wake the keypad or unlock the door."
+                          placeholder="Giải thích cách bật bàn phím hoặc mở khóa cửa."
                         />
                       </Field>
-                      <Field label="Key pickup instructions">
+                      <Field label="Hướng dẫn nhận chìa khóa">
                         <textarea
                           value={accessInfo.keyPickupInstructions ?? ""}
                           onChange={(event) =>
@@ -2280,7 +2238,7 @@ function EditListingPageContent() {
                           }
                           rows={5}
                           className={textareaClass}
-                          placeholder="Tell guests where to collect keys if needed."
+                          placeholder="Cho khách biết nơi nhận chìa khóa nếu cần."
                         />
                       </Field>
                     </div>
@@ -2290,10 +2248,10 @@ function EditListingPageContent() {
                     <div className="mb-5 flex items-center justify-between gap-4">
                       <div>
                         <h3 className="text-base font-semibold text-[#222222]">
-                          Arrival guide
+                          Hướng dẫn khi đến
                         </h3>
                         <p className="mt-1 text-sm text-[#6a6a6a]">
-                          Add ordered steps guests can follow on arrival.
+                          Thêm các bước theo thứ tự để khách làm theo khi đến.
                         </p>
                       </div>
                       <button
@@ -2302,7 +2260,7 @@ function EditListingPageContent() {
                         className="inline-flex h-11 items-center gap-2 rounded-lg border border-[#222222] px-4 text-sm font-medium text-[#222222]"
                       >
                         <Plus className="size-4" />
-                        Add step
+                        Thêm bước
                       </button>
                     </div>
 
@@ -2320,13 +2278,13 @@ function EditListingPageContent() {
                               type="button"
                               onClick={() => removeGuideStep(index)}
                               className="inline-flex size-9 items-center justify-center rounded-full text-[#c13515] hover:bg-red-50"
-                              aria-label="Remove guide step"
+                              aria-label="Xóa bước hướng dẫn"
                             >
                               <Trash2 className="size-4" />
                             </button>
                           </div>
                           <div className="grid gap-4">
-                            <Field label="Title">
+                            <Field label="Tiêu đề">
                               <input
                                 value={step.title}
                                 onChange={(event) =>
@@ -2338,10 +2296,10 @@ function EditListingPageContent() {
                                 }
                                 maxLength={150}
                                 className={inputClass}
-                                placeholder="Find the entrance"
+                                placeholder="Tìm lối vào"
                               />
                             </Field>
-                            <Field label="Description" wide>
+                            <Field label="Mô tả" wide>
                               <textarea
                                 value={step.description}
                                 onChange={(event) =>
@@ -2353,10 +2311,10 @@ function EditListingPageContent() {
                                 }
                                 rows={3}
                                 className={textareaClass}
-                                placeholder="Describe this step clearly."
+                                placeholder="Mô tả rõ bước này."
                               />
                             </Field>
-                            <Field label="Image URL" wide>
+                            <Field label="URL hình ảnh" wide>
                               <input
                                 value={step.imageUrl ?? ""}
                                 onChange={(event) =>
@@ -2367,7 +2325,7 @@ function EditListingPageContent() {
                                   )
                                 }
                                 className={inputClass}
-                                placeholder="Optional"
+                                placeholder="Không bắt buộc"
                               />
                             </Field>
                           </div>
@@ -2381,7 +2339,7 @@ function EditListingPageContent() {
                       loading={saving === "access"}
                       disabled={accessInfoStatus !== "ready"}
                     >
-                      Save
+                      Lưu
                     </SaveButton>
                   </div>
                 </form>
@@ -2396,12 +2354,12 @@ function EditListingPageContent() {
                 type="button"
                 onClick={() => router.push("/host/listings")}
                 className="flex size-12 items-center justify-center rounded-full bg-[#f7f7f7] text-[#222222] transition hover:bg-[#f2f2f2]"
-                aria-label="Back to listings"
+                aria-label="Quay lại danh sách chỗ ở"
               >
                 <ArrowLeft className="size-5" />
               </button>
               <h1 className="text-[26px] font-semibold leading-tight text-[#222222]">
-                Listing editor
+                Chỉnh sửa chỗ ở
               </h1>
             </div>
             <div className="mt-6 flex items-center gap-3">{statusControls}</div>
@@ -2415,7 +2373,7 @@ function EditListingPageContent() {
                 <div className="relative aspect-[16/7] bg-[#f7f7f7]">
                   <Image
                     src={coverPhoto}
-                    alt={form.title || "Listing cover"}
+                    alt={form.title || "Ảnh bìa chỗ ở"}
                     fill
                     className="object-cover"
                     unoptimized
@@ -2424,10 +2382,10 @@ function EditListingPageContent() {
                 </div>
                 <div className="p-5">
                   <p className="text-base font-semibold text-[#222222]">
-                    Photo tour
+                    Ảnh chỗ ở
                   </p>
                   <p className="mt-1 text-sm text-[#6a6a6a]">
-                    {photos.length} photos
+                    {photos.length} ảnh
                   </p>
                 </div>
               </button>
@@ -2437,9 +2395,9 @@ function EditListingPageContent() {
                 onClick={() => setActivePanel("title")}
                 className={`block w-full rounded-[14px] bg-white p-5 text-left transition ${activePanel === "title" ? "ring-2 ring-[#222222]" : softShadow}`}
               >
-                <p className="text-base font-semibold text-[#222222]">Title</p>
+                <p className="text-base font-semibold text-[#222222]">Tiêu đề</p>
                 <p className="mt-3 line-clamp-2 text-xl text-[#6a6a6a]">
-                  {form.title || "Add title"}
+                  {form.title || "Thêm tiêu đề"}
                 </p>
               </button>
 
@@ -2449,15 +2407,12 @@ function EditListingPageContent() {
                 className={`block w-full rounded-[14px] bg-white p-5 text-left transition ${activePanel === "property" ? "ring-2 ring-[#222222]" : "hover:bg-[#f7f7f7]"}`}
               >
                 <p className="text-base font-semibold text-[#222222]">
-                  Property type
+                  Loại chỗ ở
                 </p>
                 <p className="mt-3 text-base text-[#6a6a6a]">
-                  {roomOptions.find((item) => item.value === form.roomType)
-                    ?.label ?? "Entire place"}{" "}
+                  {enumLabel(form.roomType) ?? "Toàn bộ chỗ ở"}{" "}
                   ·{" "}
-                  {propertyOptions.find(
-                    (item) => item.value === form.propertyType,
-                  )?.label ?? "Apartment"}
+                  {enumLabel(form.propertyType) ?? "Căn hộ"}
                 </p>
               </button>
 
@@ -2467,17 +2422,17 @@ function EditListingPageContent() {
                 className={`block w-full rounded-[14px] bg-white p-5 text-left transition ${activePanel === "pricing" ? "ring-2 ring-[#222222]" : softShadow}`}
               >
                 <p className="text-base font-semibold text-[#222222]">
-                  Pricing
+                  Giá
                 </p>
                 <p className="mt-3 text-base text-[#6a6a6a]">
                   {formatPrice(
                     pricing.basePrice ?? 0,
                     pricing.currency ?? "VND",
                   )}{" "}
-                  per night
+                  mỗi đêm
                 </p>
                 <p className="mt-1 text-base text-[#6a6a6a]">
-                  {pricing.weeklyDiscount ?? 0}% weekly discount
+                  Giảm {pricing.weeklyDiscount ?? 0}% khi ở theo tuần
                 </p>
               </button>
 
@@ -2487,15 +2442,15 @@ function EditListingPageContent() {
                 className={`block w-full rounded-[14px] bg-white p-5 text-left transition ${activePanel === "availability" ? "ring-2 ring-[#222222]" : softShadow}`}
               >
                 <p className="text-base font-semibold text-[#222222]">
-                  Availability
+                  Lịch trống
                 </p>
                 <p className="mt-3 text-base text-[#6a6a6a]">
                   {availability.maxNights
-                    ? `${availability.minNights ?? 1} - ${availability.maxNights} nights`
-                    : `From ${availability.minNights ?? 1} nights, no maximum`}
+                    ? `${availability.minNights ?? 1} - ${availability.maxNights} đêm`
+                    : `Từ ${availability.minNights ?? 1} đêm, không giới hạn tối đa`}
                 </p>
                 <p className="mt-1 text-base text-[#6a6a6a]">
-                  {availability.isAvailable ? "Open date" : "Blocked date"}
+                  {availability.isAvailable ? "Ngày đang mở" : "Ngày bị chặn"}
                 </p>
               </button>
 
@@ -2505,10 +2460,10 @@ function EditListingPageContent() {
                 className={`block w-full rounded-[14px] bg-white p-5 text-left transition ${activePanel === "property" ? "ring-2 ring-[#222222]" : "hover:bg-[#f7f7f7]"}`}
               >
                 <p className="text-base font-semibold text-[#222222]">
-                  Number of guests
+                  Số lượng khách
                 </p>
                 <p className="mt-3 text-base text-[#6a6a6a]">
-                  {form.maxGuests} guests
+                  {form.maxGuests} khách
                 </p>
               </button>
 
@@ -2518,12 +2473,12 @@ function EditListingPageContent() {
                 className={`block w-full rounded-[14px] bg-white p-5 text-left transition ${activePanel === "amenities" ? "ring-2 ring-[#222222]" : softShadow}`}
               >
                 <p className="text-base font-semibold text-[#222222]">
-                  Amenities
+                  Tiện nghi
                 </p>
                 <p className="mt-3 text-base text-[#6a6a6a]">
                   {selectedAmenityNames.length
-                    ? `${selectedAmenityNames.length} selected`
-                    : "Add details"}
+                    ? `Đã chọn ${selectedAmenityNames.length}`
+                    : "Thêm chi tiết"}
                 </p>
               </button>
 
@@ -2533,7 +2488,7 @@ function EditListingPageContent() {
                 className={`block w-full rounded-[14px] bg-white p-5 text-left transition ${activePanel === "location" ? "ring-2 ring-[#222222]" : "hover:bg-[#f7f7f7]"}`}
               >
                 <p className="text-base font-semibold text-[#222222]">
-                  Location
+                  Vị trí
                 </p>
                 <div className="mt-4 flex items-center gap-3 rounded-lg border border-[#ebebeb] bg-[#f7f7f7] p-4">
                   <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-white text-[#222222] shadow-sm">
@@ -2541,15 +2496,15 @@ function EditListingPageContent() {
                   </span>
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium text-[#222222]">
-                      {[form.address, form.city, form.country]
+                      {[form.address, placeText(form.city, form.country)]
                         .filter(Boolean)
-                        .join(", ") || "Set listing address"}
+                        .join(", ") || "Thêm địa chỉ chỗ ở"}
                     </p>
                     <p className="mt-0.5 text-xs text-[#6a6a6a]">
                       {Number.isFinite(form.latitude) &&
                       Number.isFinite(form.longitude)
                         ? `${form.latitude.toFixed(5)}, ${form.longitude.toFixed(5)}`
-                        : "Coordinates not set"}
+                        : "Chưa có tọa độ"}
                     </p>
                   </div>
                 </div>
@@ -2561,16 +2516,16 @@ function EditListingPageContent() {
                 className={`block w-full rounded-[14px] bg-white p-5 text-left transition ${activePanel === "rules" ? "ring-2 ring-[#222222]" : softShadow}`}
               >
                 <p className="text-base font-semibold text-[#222222]">
-                  House rules
+                  Nội quy nhà
                 </p>
                 <div className="mt-4 space-y-3 text-base text-[#222222]">
                   <p className="flex items-center gap-3">
                     <Clock className="size-5" />
-                    Check-in after {rules.checkInFrom || "3:00 PM"}
+                    Nhận phòng sau {rules.checkInFrom || "15:00"}
                   </p>
                   <p className="flex items-center gap-3">
                     <Users className="size-5" />
-                    {form.maxGuests} guests maximum
+                    Tối đa {form.maxGuests} khách
                   </p>
                 </div>
               </button>
@@ -2581,16 +2536,16 @@ function EditListingPageContent() {
                 className={`block w-full rounded-[14px] bg-white p-5 text-left transition ${activePanel === "access" ? "ring-2 ring-[#222222]" : softShadow}`}
               >
                 <p className="text-base font-semibold text-[#222222]">
-                  Access info
+                  Thông tin vào nhà
                 </p>
                 <div className="mt-4 space-y-3 text-base text-[#222222]">
                   <p className="flex items-center gap-3">
                     <Wifi className="size-5" />
-                    {accessInfo.wifiPassword ? "WiFi added" : "Add WiFi"}
+                    {accessInfo.wifiPassword ? "Đã thêm wifi" : "Thêm wifi"}
                   </p>
                   <p className="flex items-center gap-3">
                     <ListChecks className="size-5" />
-                    {(accessInfo.checkInGuide ?? []).length} arrival steps
+                    {(accessInfo.checkInGuide ?? []).length} bước hướng dẫn khi đến
                   </p>
                 </div>
               </button>
@@ -2603,13 +2558,13 @@ function EditListingPageContent() {
                 disabled={listing?.status !== "ACTIVE"}
                 title={
                   listing?.status !== "ACTIVE"
-                    ? "Activate listing to preview it publicly"
+                    ? "Kích hoạt chỗ ở để xem trang công khai"
                     : undefined
                 }
                 className="pointer-events-auto inline-flex h-14 items-center gap-3 rounded-full bg-[#222222] px-8 text-base font-semibold text-white shadow-lg disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Camera className="size-5" />
-                View
+                Xem
               </button>
             </div>
           </aside>
@@ -2626,7 +2581,7 @@ export default function EditListingPage() {
         <main className="mx-auto max-w-6xl px-6 pb-12">
           <div className="flex min-h-[360px] items-center justify-center text-neutral-500">
             <Loader2 className="mr-3 size-5 animate-spin" />
-            Loading listing
+            Đang tải chỗ ở
           </div>
         </main>
       }

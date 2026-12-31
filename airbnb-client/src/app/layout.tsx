@@ -1,25 +1,25 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
-import { Figtree, Geist, Geist_Mono } from "next/font/google";
+import { Geist, Geist_Mono } from "next/font/google";
 import { cn } from "@/lib/utils";
 import ModalProvider from "@/providers/ModalProvider";
 import Providers from "@/providers/provider";
 import "./globals.css";
 
-const figtree = Figtree({ subsets: ["latin"], variable: "--font-sans" });
-
 const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
+  variable: "--font-sans",
+  subsets: ["latin", "vietnamese"],
 });
 
 const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
-  subsets: ["latin"],
+  subsets: ["latin", "vietnamese"],
+  preload: false,
 });
 
 const siteName = "Airstay";
-const siteDescription = "Airstay - Find and book stays for your next trip.";
+const siteDescription =
+  "Airstay - Tìm và đặt chỗ ở cho chuyến đi tiếp theo của bạn.";
 
 export const metadata: Metadata = {
   title: {
@@ -53,10 +53,8 @@ export default async function RootLayout({
   // its scripts; a statically prerendered page would carry no nonce and be blocked.
   await connection();
   return (
-    <html lang="vi" className={cn("font-sans", figtree.variable)}>
-      <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased`}
-      >
+    <html lang="vi" className={cn("font-sans", geistSans.variable)}>
+      <body className={`${geistMono.variable} antialiased`}>
         <Providers>
           <ModalProvider />
           {children}

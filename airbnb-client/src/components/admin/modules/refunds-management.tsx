@@ -44,6 +44,8 @@ import {
 } from "@/components/ui/table";
 import { useSingleFlight } from "@/hooks/useSingleFlight";
 import { formatCurrency } from "@/lib/utils";
+import { enumLabel } from "@/lib/labels";
+import { backendMessage } from "@/lib/backend-messages";
 
 function refundTone(status: AdminRefundRecord["status"]) {
   if (status === "COMPLETED") return "success";
@@ -87,7 +89,7 @@ export function RefundsManagementModule() {
       setItems(response.data ?? []);
     } catch (err) {
       setItems([]);
-      setError(getAdminErrorMessage(err, "Unable to load refunds."));
+      setError(getAdminErrorMessage(err, "Không thể tải danh sách hoàn tiền."));
     } finally {
       setLoading(false);
     }
@@ -102,7 +104,10 @@ export function RefundsManagementModule() {
     } catch (err) {
       setUnsent([]);
       setUnsentError(
-        getAdminErrorMessage(err, "Unable to load refunds waiting to be sent."),
+        getAdminErrorMessage(
+          err,
+          "Không thể tải các khoản hoàn tiền đang chờ gửi.",
+        ),
       );
     } finally {
       setUnsentLoading(false);
@@ -145,9 +150,9 @@ export function RefundsManagementModule() {
         );
         await loadRefunds();
         const status = (response.data as { status?: string } | null)?.status;
-        return `Refund ${shortCode(item.refundId)} sent to VNPAY again${status ? ` (now ${status})` : ""}.`;
+        return `Đã gửi lại khoản hoàn tiền ${shortCode(item.refundId)} tới VNPAY${status ? ` (hiện tại: ${enumLabel(status)})` : ""}.`;
       },
-      "Unable to retry VNPAY refund.",
+      "Không thể thử lại hoàn tiền qua VNPAY.",
     );
   }
 
@@ -157,9 +162,9 @@ export function RefundsManagementModule() {
       async () => {
         await retryAdminRefundOutbox(tokenRef.current, item.id);
         await loadUnsent();
-        return `Refund for reservation ${shortCode(item.bookingId)} is queued to be sent again.`;
+        return `Khoản hoàn tiền của lượt đặt phòng ${shortCode(item.bookingId)} đã được đưa vào hàng đợi gửi lại.`;
       },
-      "Unable to queue the refund again.",
+      "Không thể đưa khoản hoàn tiền vào hàng đợi lại.",
     );
   }
 
@@ -178,9 +183,9 @@ export function RefundsManagementModule() {
         setExternalReference("");
         setManualNote("");
         await loadRefunds();
-        return `Refund ${shortCode(target.refundId)} marked as completed manually.`;
+        return `Đã đánh dấu hoàn tất thủ công khoản hoàn tiền ${shortCode(target.refundId)}.`;
       },
-      "Unable to mark refund as completed.",
+      "Không thể đánh dấu hoàn tiền đã hoàn tất.",
     );
   }
 
@@ -197,14 +202,14 @@ export function RefundsManagementModule() {
   return (
     <>
       <AdminPageHeader
-        eyebrow="Refund operations"
-        title="Refund management"
-        description="Monitor refund records and recover failed or stuck refunds via VNPAY retry or manual completion."
+        eyebrow="Vận hành hoàn tiền"
+        title="Quản lý hoàn tiền"
+        description="Theo dõi các khoản hoàn tiền và xử lý khoản thất bại hoặc bị kẹt bằng cách thử lại VNPAY hoặc hoàn tất thủ công."
       />
       <div className="mx-auto max-w-[1280px] space-y-6 p-5 sm:p-8">
         <div className="grid gap-4 md:grid-cols-3">
           <AdminMetricCard
-            label="Not sent"
+            label="Chưa gửi"
             value={
               unsentLoading
                 ? "..."
@@ -214,21 +219,21 @@ export function RefundsManagementModule() {
                     ? "100+"
                     : unsent.length
             }
-            note="Never reached payment-service."
+            note="Chưa đến được hệ thống thanh toán."
             accent="danger"
             icon={Send}
           />
           <AdminMetricCard
-            label="Pending work"
+            label="Đang chờ xử lý"
             value={metrics.pending}
-            note="PENDING or PROCESSING."
+            note="Đang chờ hoặc đang xử lý."
             accent="warning"
             icon={Clock3}
           />
           <AdminMetricCard
-            label="Failed"
+            label="Thất bại"
             value={metrics.failed}
-            note="Requires provider/admin recovery."
+            note="Cần cổng thanh toán hoặc quản trị viên xử lý."
             accent="danger"
             icon={AlertTriangle}
           />
@@ -248,8 +253,8 @@ export function RefundsManagementModule() {
         ) : null}
         <AdminCard className="p-0">
           <AdminSectionHeader
-            title="Refunds not sent to payment-service"
-            description="booking-service gave up handing over these refunds. The guest gets nothing until they are sent again."
+            title="Hoàn tiền chưa gửi tới hệ thống thanh toán"
+            description="Hệ thống đã ngừng gửi các khoản hoàn tiền này. Khách sẽ không nhận được tiền cho đến khi chúng được gửi lại."
           />
           <div className="p-5">
             {unsentLoading ? <AdminLoadingRows /> : null}
@@ -258,21 +263,21 @@ export function RefundsManagementModule() {
             ) : null}
             {!unsentLoading && !unsentError && unsent.length === 0 ? (
               <AdminEmptyState
-                title="Nothing to resend"
-                description="Every refund request reached payment-service or is still being retried automatically."
+                title="Không có gì cần gửi lại"
+                description="Mọi yêu cầu hoàn tiền đã được gửi hoặc đang tự động thử lại."
               />
             ) : null}
             {!unsentLoading && !unsentError && unsent.length > 0 ? (
               <Table className="min-w-[880px]">
                 <TableHeader>
                   <TableRow className="hover:bg-transparent">
-                    <TableHead>Reservation</TableHead>
-                    <TableHead>Cause</TableHead>
-                    <TableHead>Amount</TableHead>
-                    <TableHead>Attempts</TableHead>
-                    <TableHead>Last error</TableHead>
-                    <TableHead>Created</TableHead>
-                    <TableHead className="text-right">Action</TableHead>
+                    <TableHead>Đặt phòng</TableHead>
+                    <TableHead>Nguyên nhân</TableHead>
+                    <TableHead>Số tiền</TableHead>
+                    <TableHead>Số lần thử</TableHead>
+                    <TableHead>Lỗi gần nhất</TableHead>
+                    <TableHead>Ngày tạo</TableHead>
+                    <TableHead className="text-right">Thao tác</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -281,9 +286,7 @@ export function RefundsManagementModule() {
                       <TableCell className="font-semibold">
                         {shortCode(item.bookingId)}
                       </TableCell>
-                      <TableCell>
-                        {item.businessCause.replaceAll("_", " ")}
-                      </TableCell>
+                      <TableCell>{enumLabel(item.businessCause)}</TableCell>
                       <TableCell>
                         {formatCurrency(item.amount, "VND")}
                       </TableCell>
@@ -291,9 +294,9 @@ export function RefundsManagementModule() {
                       <TableCell>
                         <p
                           className="max-w-[260px] truncate text-xs text-red-600"
-                          title={item.lastError ?? undefined}
+                          title={backendMessage(item.lastError)}
                         >
-                          {item.lastError ?? "Unknown"}
+                          {backendMessage(item.lastError) ?? "Không rõ"}
                         </p>
                       </TableCell>
                       <TableCell>{formatAdminDate(item.createdAt)}</TableCell>
@@ -306,9 +309,7 @@ export function RefundsManagementModule() {
                           disabled={actionBusyId !== null}
                           onClick={() => void handleRetryUnsent(item)}
                         >
-                          {actionBusyId === item.id
-                            ? "Sending..."
-                            : "Send again"}
+                          {actionBusyId === item.id ? "Đang gửi..." : "Gửi lại"}
                         </Button>
                       </TableCell>
                     </TableRow>
@@ -320,28 +321,28 @@ export function RefundsManagementModule() {
         </AdminCard>
         <AdminCard className="p-0">
           <AdminSectionHeader
-            title="Refund operations queue"
-            description="Failed refunds can be retried on VNPAY or confirmed after manual bank refund."
+            title="Hàng đợi xử lý hoàn tiền"
+            description="Khoản hoàn tiền thất bại có thể thử lại qua VNPAY hoặc xác nhận sau khi chuyển khoản thủ công."
           />
           <div className="p-5">
             {loading ? <AdminLoadingRows /> : null}
             {!loading && error ? <AdminErrorState description={error} /> : null}
             {!loading && !error && items.length === 0 ? (
               <AdminEmptyState
-                title="No refund records"
-                description="Refund records will appear here after cancellation quotes, complaint decisions, or admin force cancellation create them."
+                title="Không có khoản hoàn tiền nào"
+                description="Các khoản hoàn tiền sẽ hiển thị tại đây khi phát sinh từ việc hủy phòng, quyết định khiếu nại hoặc quản trị viên buộc hủy."
               />
             ) : null}
             {!loading && !error && items.length > 0 ? (
               <Table className="min-w-[880px]">
                 <TableHeader>
                   <TableRow className="hover:bg-transparent">
-                    <TableHead>Refund</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Cause</TableHead>
-                    <TableHead>Amount</TableHead>
-                    <TableHead>Created</TableHead>
-                    <TableHead className="text-right">Action</TableHead>
+                    <TableHead>Hoàn tiền</TableHead>
+                    <TableHead>Trạng thái</TableHead>
+                    <TableHead>Nguyên nhân</TableHead>
+                    <TableHead>Số tiền</TableHead>
+                    <TableHead>Ngày tạo</TableHead>
+                    <TableHead className="text-right">Thao tác</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -359,28 +360,26 @@ export function RefundsManagementModule() {
                       >
                         <TableCell>
                           <p className="font-semibold">
-                            Refund {shortCode(item.refundId)}
+                            Hoàn tiền {shortCode(item.refundId)}
                           </p>
                           <p className="text-xs text-[#6a6a6a]">
-                            Reservation {shortCode(item.bookingId)}
+                            Đặt phòng {shortCode(item.bookingId)}
                           </p>
                         </TableCell>
                         <TableCell>
                           <TextStatusPill tone={refundTone(item.status)}>
-                            {item.status}
+                            {enumLabel(item.status)}
                           </TextStatusPill>
                           {item.failureReason ? (
                             <p
                               className="mt-1 max-w-[260px] text-xs text-red-600"
-                              title={item.failureReason}
+                              title={backendMessage(item.failureReason)}
                             >
-                              {item.failureReason}
+                              {backendMessage(item.failureReason)}
                             </p>
                           ) : null}
                         </TableCell>
-                        <TableCell>
-                          {item.businessCause.replaceAll("_", " ")}
-                        </TableCell>
+                        <TableCell>{enumLabel(item.businessCause)}</TableCell>
                         <TableCell>
                           {formatCurrency(item.amount, item.currency)}
                         </TableCell>
@@ -396,7 +395,7 @@ export function RefundsManagementModule() {
                                 disabled={actionBusyId !== null}
                                 onClick={() => void handleRetry(item)}
                               >
-                                {busy ? "Retrying..." : "Retry VNPAY"}
+                                {busy ? "Đang thử lại..." : "Thử lại VNPAY"}
                               </Button>
                             ) : null}
                             {canManualComplete ? (
@@ -415,7 +414,7 @@ export function RefundsManagementModule() {
                                   setActionError(null);
                                 }}
                               >
-                                Mark completed
+                                Đánh dấu hoàn tất
                               </Button>
                             ) : (
                               <span className="text-xs text-[#6a6a6a]">—</span>
@@ -443,10 +442,10 @@ export function RefundsManagementModule() {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Mark refund as manually completed</DialogTitle>
+            <DialogTitle>Đánh dấu hoàn tiền thủ công đã hoàn tất</DialogTitle>
             <DialogDescription>
               {manualRefund
-                ? `Confirm manual refund of ${formatCurrency(manualRefund.amount, manualRefund.currency)} for reservation ${shortCode(manualRefund.bookingId)}.`
+                ? `Xác nhận hoàn tiền thủ công ${formatCurrency(manualRefund.amount, manualRefund.currency)} cho lượt đặt phòng ${shortCode(manualRefund.bookingId)}.`
                 : ""}
             </DialogDescription>
           </DialogHeader>
@@ -456,14 +455,14 @@ export function RefundsManagementModule() {
                 htmlFor="manual-refund-ref"
                 className="block text-sm font-medium text-[#172033]"
               >
-                External / Bank refund reference *
+                Mã tham chiếu hoàn tiền bên ngoài / ngân hàng *
               </label>
               <Input
                 id="manual-refund-ref"
                 required
                 value={externalReference}
                 onChange={(e) => setExternalReference(e.target.value)}
-                placeholder="e.g. VNPAY-REF-123456 or FT..."
+                placeholder="VD: VNPAY-REF-123456 hoặc FT..."
                 disabled={Boolean(actionBusyId)}
               />
             </div>
@@ -472,13 +471,13 @@ export function RefundsManagementModule() {
                 htmlFor="manual-refund-note"
                 className="block text-sm font-medium text-[#172033]"
               >
-                Admin note (optional)
+                Ghi chú của quản trị viên (không bắt buộc)
               </label>
               <Input
                 id="manual-refund-note"
                 value={manualNote}
                 onChange={(e) => setManualNote(e.target.value)}
-                placeholder="Optional note"
+                placeholder="Ghi chú không bắt buộc"
                 disabled={Boolean(actionBusyId)}
               />
             </div>
@@ -499,14 +498,14 @@ export function RefundsManagementModule() {
                 setManualNote("");
               }}
             >
-              Cancel
+              Hủy
             </Button>
             <Button
               type="button"
               disabled={!externalReference.trim() || Boolean(actionBusyId)}
               onClick={() => void handleConfirmManualComplete()}
             >
-              {actionBusyId ? "Saving..." : "Confirm completed"}
+              {actionBusyId ? "Đang lưu..." : "Xác nhận hoàn tất"}
             </Button>
           </DialogFooter>
         </DialogContent>

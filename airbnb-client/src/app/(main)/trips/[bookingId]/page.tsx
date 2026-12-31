@@ -70,6 +70,9 @@ import type {
   BookingStatus,
   GuestCancellationQuoteResponse,
 } from "@/types/booking.type";
+import { findCancellationPolicyDetail } from "@/lib/cancellation-policy";
+import { amenityLabel, placeLabel } from "@/lib/labels";
+import { backendMessage } from "@/lib/backend-messages";
 
 const fallbackImage = "/header/home.png";
 
@@ -103,7 +106,7 @@ function asNumber(value: number | string | null | undefined) {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-function formatTime(value?: string | null, fallback = "Time not provided") {
+function formatTime(value?: string | null, fallback = "Chưa có giờ") {
   if (!value) return fallback;
   return value.slice(0, 5);
 }
@@ -142,8 +145,8 @@ function isPaidStayStatus(status: BookingStatus) {
 }
 
 function yesNo(value?: boolean | null) {
-  if (value === null || value === undefined) return "Not provided";
-  return value ? "Allowed" : "Not allowed";
+  if (value === null || value === undefined) return "Chưa cung cấp";
+  return value ? "Được phép" : "Không được phép";
 }
 
 function getAddress(booking: BookingDetailResponse) {
@@ -152,9 +155,9 @@ function getAddress(booking: BookingDetailResponse) {
 
   return [
     listing.address,
-    listing.city,
-    listing.state,
-    listing.country,
+    placeLabel(listing.city),
+    placeLabel(listing.state),
+    placeLabel(listing.country),
     listing.postalCode,
   ]
     .filter(Boolean)
@@ -180,9 +183,15 @@ function DetailItem({ label, value }: { label: string; value: ReactNode }) {
   );
 }
 
-function RuleItem({ label, value }: { label: string; value: string }) {
-  const isBlocked = value === "Not allowed";
-  const isMissing = value === "Not provided";
+function RuleItem({
+  label,
+  allowed,
+}: {
+  label: string;
+  allowed?: boolean | null;
+}) {
+  const isBlocked = allowed === false;
+  const isMissing = allowed == null;
 
   return (
     <div className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-4 py-3">
@@ -197,7 +206,7 @@ function RuleItem({ label, value }: { label: string; value: string }) {
         ) : (
           <Check className="h-3.5 w-3.5" />
         )}
-        {value}
+        {yesNo(allowed)}
       </span>
     </div>
   );
@@ -258,7 +267,7 @@ export default function BookingDetailPage() {
           setErrorMessage(
             extractApiErrorMessage(
               err,
-              "This reservation does not exist or is not available for your account.",
+              "Lượt đặt phòng này không tồn tại hoặc tài khoản của bạn không có quyền xem.",
             ),
           );
         }
@@ -318,17 +327,17 @@ export default function BookingDetailPage() {
         <div className="mx-auto max-w-3xl px-4 py-12">
           <div className="rounded-2xl border border-slate-100 bg-white p-8 text-center shadow-sm">
             <h1 className="font-display text-2xl font-semibold text-slate-900">
-              Booking not found
+              Không tìm thấy lượt đặt phòng
             </h1>
             <p className="mt-3 text-sm text-slate-500">
               {errorMessage ??
-                "This reservation does not exist or is not available for your account."}
+                "Lượt đặt phòng này không tồn tại hoặc tài khoản của bạn không có quyền xem."}
             </p>
             <Link
               href="/trips"
               className="mt-6 inline-flex rounded-full bg-slate-900 px-5 py-2.5 text-sm font-medium text-white"
             >
-              Back to trips
+              Quay lại chuyến đi
             </Link>
           </div>
         </div>
@@ -337,7 +346,7 @@ export default function BookingDetailPage() {
   }
 
   const listing = booking.listing;
-  const hostName = booking.host?.fullName ?? "Host";
+  const hostName = booking.host?.fullName ?? "Chủ nhà";
   const nights = getNights(booking.checkInDate, booking.checkOutDate);
   const totalGuests =
     (booking.numAdults ?? 0) +
@@ -353,11 +362,11 @@ export default function BookingDetailPage() {
   const directionsUrl = `https://maps.google.com/?q=${encodeURIComponent(directionsQuery)}`;
   const checkInTime = formatTime(
     listing?.checkInStartTime ?? listing?.houseRules?.checkInFrom,
-    "After host check-in time",
+    "Sau giờ nhận phòng của chủ nhà",
   );
   const checkOutTime = formatTime(
     listing?.checkOutTime ?? listing?.houseRules?.checkOutTime,
-    "Before host check-out time",
+    "Trước giờ trả phòng của chủ nhà",
   );
   const amenities = listing?.amenities ?? [];
   const rawRating = Number(booking.reviewSummary?.averageRating);
@@ -367,12 +376,15 @@ export default function BookingDetailPage() {
   const rating = hasRating ? rawRating.toFixed(2) : null;
   const paymentStatus = mapPaymentStatus(booking);
   const guestBreakdown = [
-    { label: "Adults", value: booking.numAdults ?? 0 },
-    { label: "Children", value: booking.numChildren ?? 0 },
-    { label: "Infants", value: booking.numInfants ?? 0 },
-    { label: "Pets", value: booking.numPets ?? 0 },
+    { label: "Người lớn", value: booking.numAdults ?? 0 },
+    { label: "Trẻ em", value: booking.numChildren ?? 0 },
+    { label: "Em bé", value: booking.numInfants ?? 0 },
+    { label: "Thú cưng", value: booking.numPets ?? 0 },
   ];
   const houseRules = listing?.houseRules;
+  const cancellationPolicyDetail = findCancellationPolicyDetail(
+    booking.cancellationPolicy?.type,
+  );
   const guideSteps = booking.accessInfo?.checkInGuide ?? [];
 
   const openGallery = (index: number) => {
@@ -393,7 +405,7 @@ export default function BookingDetailPage() {
       setQuoteError(
         extractApiErrorMessage(
           err,
-          "Could not calculate the cancellation quote. Try again.",
+          "Không thể tính báo giá hủy phòng. Vui lòng thử lại.",
         ),
       );
       setCancellationQuote(null);
@@ -416,13 +428,13 @@ export default function BookingDetailPage() {
       // One cancel at a time: a double click used to send a second request that failed and
       // showed "Cancellation failed" although the hold was already released.
       await runCancel(async () => {
-        await cancelBooking(token, bookingId, "Guest abandoned unpaid hold");
+        await cancelBooking(token, bookingId, "Khách hủy giữ chỗ khi chưa thanh toán");
         setBooking((current) =>
           current
             ? {
                 ...current,
                 status: "EXPIRED",
-                statusDisplayName: "Expired",
+                statusDisplayName: "Đã hết hạn",
               }
             : current,
         );
@@ -432,7 +444,7 @@ export default function BookingDetailPage() {
     } catch (err) {
       console.error("Failed to expire pending booking", err);
       setQuoteError(
-        extractApiErrorMessage(err, "Cancellation failed. Please try again."),
+        extractApiErrorMessage(err, "Hủy không thành công. Vui lòng thử lại."),
       );
     }
   };
@@ -450,7 +462,7 @@ export default function BookingDetailPage() {
             ? {
                 ...current,
                 status: "CANCELLED_BY_GUEST",
-                statusDisplayName: "Cancelled by guest",
+                statusDisplayName: "Khách đã hủy",
                 payment: applyCancellationQuote(
                   current.payment,
                   cancellationQuote,
@@ -467,7 +479,7 @@ export default function BookingDetailPage() {
       setQuoteError(
         extractApiErrorMessage(
           err,
-          "Cancellation failed. Request a new quote and try again.",
+          "Hủy không thành công. Hãy lấy báo giá mới rồi thử lại.",
         ),
       );
     }
@@ -482,20 +494,20 @@ export default function BookingDetailPage() {
             className="group mb-5 inline-flex items-center gap-2 text-sm text-slate-500 transition-colors hover:text-slate-900"
           >
             <ArrowLeft className="h-4 w-4 transition-transform group-hover:-translate-x-1" />
-            Back to trips
+            Quay lại chuyến đi
           </Link>
 
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <div className="mb-2 flex items-center gap-3">
                 <h1 className="font-display text-3xl text-slate-900 sm:text-4xl">
-                  {listing?.title ?? "Trip details"}
+                  {listing?.title ?? "Chi tiết chuyến đi"}
                 </h1>
                 <ReservationStatusBadge status={effectiveStatus} />
               </div>
               <div className="flex flex-wrap items-center gap-2 text-slate-500">
                 <MapPin className="h-4 w-4 text-rose-400" />
-                <span>{address || "Address not available"}</span>
+                <span>{address || "Chưa có địa chỉ"}</span>
                 {rating ? (
                   <>
                     <span className="text-slate-300">-</span>
@@ -503,7 +515,7 @@ export default function BookingDetailPage() {
                       <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
                       <span>{rating}</span>
                       <span className="text-slate-400">
-                        ({reviewCount} review{reviewCount === 1 ? "" : "s"})
+                        ({reviewCount} đánh giá)
                       </span>
                     </div>
                   </>
@@ -518,7 +530,7 @@ export default function BookingDetailPage() {
                   className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 transition-all hover:border-slate-300 hover:bg-white hover:text-slate-900"
                 >
                   <Settings className="h-3.5 w-3.5" />
-                  Manage
+                  Quản lý
                 </Link>
               ) : null}
             </div>
@@ -564,7 +576,7 @@ export default function BookingDetailPage() {
           >
             <Image
               src={images[0]}
-              alt={listing?.title ?? "Property photo"}
+              alt={listing?.title ?? "Ảnh chỗ ở"}
               fill
               unoptimized={isFlakyImageHost(images[0])}
               className="object-cover transition-transform duration-300 group-hover:scale-105"
@@ -588,7 +600,7 @@ export default function BookingDetailPage() {
                 >
                   <Image
                     src={image}
-                    alt={`${listing?.title ?? "Property"} ${index + 2}`}
+                    alt={`${listing?.title ?? "Chỗ ở"} ${index + 2}`}
                     fill
                     unoptimized={isFlakyImageHost(image)}
                     className="object-cover transition-transform duration-300 group-hover:scale-105"
@@ -598,7 +610,7 @@ export default function BookingDetailPage() {
                   {index === 3 && images.length > 5 ? (
                     <div className="absolute inset-0 flex items-center justify-center bg-black/40">
                       <span className="flex items-center gap-1.5 font-semibold text-white">
-                        <Grid3X3 className="h-4 w-4" />+{images.length - 4} more
+                        <Grid3X3 className="h-4 w-4" />+{images.length - 4} ảnh khác
                       </span>
                     </div>
                   ) : null}
@@ -616,7 +628,7 @@ export default function BookingDetailPage() {
                   <Hash className="h-4 w-4 text-slate-700" />
                 </div>
                 <h2 className="font-display text-xl font-semibold text-slate-900">
-                  Reservation details
+                  Chi tiết đặt phòng
                 </h2>
               </div>
 
@@ -624,7 +636,7 @@ export default function BookingDetailPage() {
                 <div className="rounded-xl bg-slate-50 p-4">
                   <div className="mb-2 flex items-center gap-2 text-xs font-medium tracking-wider text-slate-500 uppercase">
                     <Calendar className="h-3.5 w-3.5" />
-                    Check-in
+                    Nhận phòng
                   </div>
                   <p className="text-base font-semibold text-slate-900">
                     {formatDate(booking.checkInDate)}
@@ -634,7 +646,7 @@ export default function BookingDetailPage() {
                 <div className="rounded-xl bg-slate-50 p-4">
                   <div className="mb-2 flex items-center gap-2 text-xs font-medium tracking-wider text-slate-500 uppercase">
                     <Calendar className="h-3.5 w-3.5" />
-                    Check-out
+                    Trả phòng
                   </div>
                   <p className="text-base font-semibold text-slate-900">
                     {formatDate(booking.checkOutDate)}
@@ -644,22 +656,22 @@ export default function BookingDetailPage() {
                 <div className="rounded-xl bg-slate-50 p-4">
                   <div className="mb-2 flex items-center gap-2 text-xs font-medium tracking-wider text-slate-500 uppercase">
                     <Users className="h-3.5 w-3.5" />
-                    Guests
+                    Khách
                   </div>
                   <p className="text-base font-semibold text-slate-900">
-                    {totalGuests} {totalGuests === 1 ? "guest" : "guests"}
+                    {totalGuests} khách
                     {numPets > 0
-                      ? `, ${numPets} ${numPets === 1 ? "pet" : "pets"}`
+                      ? `, ${numPets} thú cưng`
                       : ""}
                   </p>
-                  <p className="text-sm text-slate-500">{nights} nights</p>
+                  <p className="text-sm text-slate-500">{nights} đêm</p>
                 </div>
               </div>
 
               <div className="mt-6 border-t border-slate-100 pt-6">
                 <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-900">
                   <PawPrint className="h-4 w-4 text-rose-400" />
-                  Guest breakdown
+                  Chi tiết số khách
                 </div>
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                   {guestBreakdown.map((item) => (
@@ -678,7 +690,7 @@ export default function BookingDetailPage() {
                   <div className="mt-4 rounded-xl border border-slate-100 bg-white p-4">
                     <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-slate-900">
                       <FileText className="h-4 w-4 text-slate-500" />
-                      Guest notes
+                      Ghi chú của khách
                     </div>
                     <p className="whitespace-pre-line text-sm leading-relaxed text-slate-600">
                       {booking.guestNotes}
@@ -690,10 +702,10 @@ export default function BookingDetailPage() {
               <div className="mt-5 rounded-xl bg-slate-50 p-4">
                 <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-slate-900">
                   <Info className="h-4 w-4 text-slate-500" />
-                  Full address
+                  Địa chỉ đầy đủ
                 </div>
                 <p className="text-sm text-slate-600">
-                  {address || "Address not available"}
+                  {address || "Chưa có địa chỉ"}
                 </p>
               </div>
             </div>
@@ -709,7 +721,7 @@ export default function BookingDetailPage() {
                     <Key className="h-4 w-4 text-white" />
                   </div>
                   <h3 className="font-display font-semibold text-slate-900">
-                    Check-in instructions
+                    Hướng dẫn nhận phòng
                   </h3>
                 </div>
 
@@ -718,10 +730,10 @@ export default function BookingDetailPage() {
                     <Wifi className="mt-0.5 h-4 w-4 flex-shrink-0 text-slate-500" />
                     <div>
                       <p className="text-xs font-medium text-slate-500">
-                        WiFi password
+                        Mật khẩu wifi
                       </p>
                       <p className="font-mono text-sm font-semibold text-slate-800">
-                        {booking.accessInfo?.wifiPassword ?? "Not shared yet"}
+                        {booking.accessInfo?.wifiPassword ?? "Chưa được chia sẻ"}
                       </p>
                     </div>
                   </div>
@@ -729,10 +741,10 @@ export default function BookingDetailPage() {
                     <DoorOpen className="mt-0.5 h-4 w-4 flex-shrink-0 text-slate-500" />
                     <div>
                       <p className="text-xs font-medium text-slate-500">
-                        Entry code
+                        Mã vào cửa
                       </p>
                       <p className="font-mono text-sm font-semibold text-slate-800">
-                        {booking.accessInfo?.entryCode ?? "Not shared yet"}
+                        {booking.accessInfo?.entryCode ?? "Chưa được chia sẻ"}
                       </p>
                     </div>
                   </div>
@@ -742,7 +754,7 @@ export default function BookingDetailPage() {
                   {booking.accessInfo?.smartLockInstructions ? (
                     <div className="rounded-xl bg-white/70 p-4">
                       <p className="text-xs font-medium text-slate-500">
-                        Smart lock
+                        Khóa thông minh
                       </p>
                       <p className="mt-1 text-sm leading-relaxed text-slate-700">
                         {booking.accessInfo.smartLockInstructions}
@@ -752,7 +764,7 @@ export default function BookingDetailPage() {
                   {booking.accessInfo?.keyPickupInstructions ? (
                     <div className="rounded-xl bg-white/70 p-4">
                       <p className="text-xs font-medium text-slate-500">
-                        Key pickup
+                        Nhận chìa khóa
                       </p>
                       <p className="mt-1 text-sm leading-relaxed text-slate-700">
                         {booking.accessInfo.keyPickupInstructions}
@@ -762,7 +774,7 @@ export default function BookingDetailPage() {
                   {guideSteps.length > 0 ? (
                     <div className="rounded-xl bg-white/70 p-4">
                       <p className="mb-3 text-xs font-medium text-slate-500">
-                        Arrival guide
+                        Hướng dẫn khi đến
                       </p>
                       <div className="space-y-3">
                         {guideSteps.map((step) => (
@@ -775,15 +787,15 @@ export default function BookingDetailPage() {
                             </span>
                             <div>
                               <p className="text-sm font-semibold text-slate-900">
-                                {step.title}
+                                {backendMessage(step.title)}
                               </p>
                               <p className="mt-1 text-sm leading-relaxed text-slate-600">
-                                {step.description}
+                                {backendMessage(step.description)}
                               </p>
                               {step.imageUrl ? (
                                 <img
                                   src={step.imageUrl}
-                                  alt={step.title}
+                                  alt={backendMessage(step.title)}
                                   className="mt-2 max-h-48 w-full max-w-sm rounded-lg border border-slate-200 object-cover"
                                 />
                               ) : null}
@@ -794,8 +806,8 @@ export default function BookingDetailPage() {
                     </div>
                   ) : (
                     <p className="rounded-xl bg-white/70 p-4 text-sm text-slate-600">
-                      Your host will share detailed check-in instructions before
-                      arrival.
+                      Chủ nhà sẽ chia sẻ hướng dẫn nhận phòng chi tiết trước khi
+                      bạn đến.
                     </p>
                   )}
                 </div>
@@ -804,7 +816,7 @@ export default function BookingDetailPage() {
 
             <div className="animate-fade-in-up-delay-3 rounded-2xl border border-slate-100 bg-white p-6 shadow-sm">
               <h3 className="font-display mb-4 text-lg font-semibold text-slate-900">
-                What this place offers
+                Nơi này có những gì cho bạn
               </h3>
               {amenities.length > 0 ? (
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -816,57 +828,57 @@ export default function BookingDetailPage() {
                       <span className="text-lg">
                         {amenityIcons[amenity.name ?? ""] || "✓"}
                       </span>
-                      <span>{amenity.name}</span>
+                      <span>{amenityLabel(amenity.name)}</span>
                     </div>
                   ))}
                 </div>
               ) : (
                 <p className="text-sm text-slate-500">
-                  Amenities are not available for this listing yet.
+                  Chưa có thông tin tiện nghi cho chỗ ở này.
                 </p>
               )}
             </div>
 
             <div className="animate-fade-in-up-delay-3 rounded-2xl border border-slate-100 bg-white p-6 shadow-sm">
               <h3 className="font-display mb-4 text-lg font-semibold text-slate-900">
-                House rules
+                Nội quy nhà
               </h3>
               <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <DetailItem
-                  label="Check-in from"
+                  label="Nhận phòng từ"
                   value={formatTime(
                     houseRules?.checkInFrom ?? listing?.checkInStartTime,
-                    "Not provided",
+                    "Chưa cung cấp",
                   )}
                 />
                 <DetailItem
-                  label="Check-in until"
+                  label="Nhận phòng đến"
                   value={formatTime(
                     houseRules?.checkInTo ?? listing?.checkInEndTime,
-                    "Not provided",
+                    "Chưa cung cấp",
                   )}
                 />
                 <DetailItem
-                  label="Check-out"
+                  label="Trả phòng"
                   value={formatTime(
                     houseRules?.checkOutTime ?? listing?.checkOutTime,
-                    "Not provided",
+                    "Chưa cung cấp",
                   )}
                 />
               </div>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <RuleItem
-                  label="Smoking"
-                  value={yesNo(houseRules?.smokingAllowed)}
+                  label="Hút thuốc"
+                  allowed={houseRules?.smokingAllowed}
                 />
-                <RuleItem label="Pets" value={yesNo(houseRules?.petsAllowed)} />
+                <RuleItem label="Thú cưng" allowed={houseRules?.petsAllowed} />
                 <RuleItem
-                  label="Parties"
-                  value={yesNo(houseRules?.partiesAllowed)}
+                  label="Tiệc tùng"
+                  allowed={houseRules?.partiesAllowed}
                 />
                 <RuleItem
-                  label="Children"
-                  value={yesNo(houseRules?.childrenAllowed)}
+                  label="Trẻ em"
+                  allowed={houseRules?.childrenAllowed}
                 />
               </div>
               {houseRules?.additionalRules ? (
@@ -879,7 +891,7 @@ export default function BookingDetailPage() {
             <div className="animate-fade-in-up-delay-3 rounded-2xl border border-slate-100 bg-white p-6 shadow-sm">
               <div className="mb-4 flex items-center justify-between">
                 <h3 className="font-display text-lg font-semibold text-slate-900">
-                  Location
+                  Vị trí
                 </h3>
                 <a
                   href={directionsUrl}
@@ -888,13 +900,13 @@ export default function BookingDetailPage() {
                   className="inline-flex items-center gap-1.5 text-sm font-medium text-rose-500 hover:text-rose-600"
                 >
                   <Navigation className="h-3.5 w-3.5" />
-                  Get directions
+                  Chỉ đường
                   <ExternalLink className="h-3 w-3" />
                 </a>
               </div>
               <div className="relative flex h-52 w-full items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-slate-100 to-slate-200">
                 <iframe
-                  title="Trip location"
+                  title="Vị trí chuyến đi"
                   src={`https://www.google.com/maps?q=${encodeURIComponent(directionsQuery)}&output=embed`}
                   className="absolute inset-0 h-full w-full border-0 opacity-70"
                   loading="lazy"
@@ -905,7 +917,7 @@ export default function BookingDetailPage() {
                     <MapPin className="h-6 w-6 fill-white text-white" />
                   </div>
                   <p className="rounded-full bg-white/90 px-3 py-1 text-sm font-medium text-slate-700 shadow-sm">
-                    {address || "Location"}
+                    {address || "Vị trí"}
                   </p>
                 </div>
               </div>
@@ -913,7 +925,7 @@ export default function BookingDetailPage() {
 
             <div className="animate-fade-in-up-delay-4 rounded-2xl border border-slate-100 bg-white p-6 shadow-sm">
               <h3 className="font-display mb-3 text-lg font-semibold text-slate-900">
-                Cancellation policy
+                Chính sách hủy
               </h3>
               <div className="flex items-start gap-3">
                 <div
@@ -925,10 +937,16 @@ export default function BookingDetailPage() {
                 />
                 <div>
                   <p className="font-medium text-slate-800">
-                    {booking.cancellationPolicy?.type ?? "Policy unavailable"}
+                    {cancellationPolicyDetail?.label ??
+                      (booking.cancellationPolicy
+                        ? "Không được hoàn tiền"
+                        : "Chưa có chính sách")}
                   </p>
                   <p className="mt-1 text-sm text-slate-500">
-                    {booking.cancellationPolicy?.description}
+                    {cancellationPolicyDetail?.rules.join(" ") ??
+                      (booking.cancellationPolicy
+                        ? "Lượt đặt phòng này không còn đủ điều kiện hoàn tiền tự động."
+                        : null)}
                   </p>
                 </div>
               </div>
@@ -938,12 +956,12 @@ export default function BookingDetailPage() {
                   onClick={openCancellationModal}
                   className="mt-4 font-medium text-sm text-rose-500 underline underline-offset-2 transition-colors hover:text-rose-600"
                 >
-                  Cancel this reservation
+                  Hủy đặt phòng này
                 </button>
               ) : null}
               {cancelRequestSent ? (
                 <p className="mt-3 text-sm font-medium text-emerald-600">
-                  Reservation cancelled.
+                  Đã hủy đặt phòng.
                 </p>
               ) : null}
             </div>
@@ -985,7 +1003,7 @@ export default function BookingDetailPage() {
 
       <GalleryModal
         images={images}
-        title={listing?.title ?? "Property photos"}
+        title={listing?.title ?? "Ảnh chỗ ở"}
         isOpen={galleryOpen}
         initialIndex={galleryIndex}
         onClose={() => setGalleryOpen(false)}
@@ -1012,15 +1030,15 @@ export default function BookingDetailPage() {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Cancel this reservation?</AlertDialogTitle>
+            <AlertDialogTitle>Hủy đặt phòng này?</AlertDialogTitle>
             <AlertDialogDescription>
-              The dates held for you are released immediately and you
-              haven&apos;t been charged. This cannot be undone.
+              Các ngày đang giữ cho bạn sẽ được mở lại ngay và bạn chưa bị thu
+              tiền. Không thể hoàn tác thao tác này.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={cancelSubmitting}>
-              Keep reservation
+              Giữ đặt phòng
             </AlertDialogCancel>
             <AlertDialogAction
               disabled={cancelSubmitting}
@@ -1030,7 +1048,7 @@ export default function BookingDetailPage() {
                 void handleAbandonPendingHold();
               }}
             >
-              {cancelSubmitting ? "Cancelling..." : "Cancel reservation"}
+              {cancelSubmitting ? "Đang hủy..." : "Hủy đặt phòng"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

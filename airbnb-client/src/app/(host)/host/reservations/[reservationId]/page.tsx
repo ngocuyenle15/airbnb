@@ -55,6 +55,9 @@ import type {
   HostCancellationReasonCode,
   HostReservationDetailResponse,
 } from "@/types/booking.type";
+import { enumLabel, placeLabel } from "@/lib/labels";
+import { backendMessage } from "@/lib/backend-messages";
+import { extractApiErrorMessage } from "@/types/api.type";
 
 const fallbackImage = "/header/home.png";
 const overviewSkeletonKeys = [
@@ -81,15 +84,12 @@ const timelineSkeletonKeys = [
   "timeline-check-in",
   "timeline-final",
 ];
-const hostCancellationReasons: Array<{
-  code: HostCancellationReasonCode;
-  label: string;
-}> = [
-  { code: "PROPERTY_DAMAGE", label: "Property damage" },
-  { code: "PERSONAL_EMERGENCY", label: "Personal emergency" },
-  { code: "DOUBLE_BOOKING", label: "Double booking" },
-  { code: "UNAVAILABLE", label: "Unavailable" },
-  { code: "OTHER", label: "Other" },
+const hostCancellationReasons: HostCancellationReasonCode[] = [
+  "PROPERTY_DAMAGE",
+  "PERSONAL_EMERGENCY",
+  "DOUBLE_BOOKING",
+  "UNAVAILABLE",
+  "OTHER",
 ];
 
 /**
@@ -132,34 +132,12 @@ function ShimmerStyles() {
   );
 }
 
-/**
- * Trích message lỗi chuẩn từ Axios response nếu backend trả về message.
- * Output null nghĩa là lỗi không có format API quen thuộc, caller sẽ dùng fallback message an toàn.
- */
-function getApiErrorMessage(error: unknown) {
-  if (typeof error !== "object" || error === null || !("response" in error)) {
-    return null;
-  }
-
-  const response = (
-    error as {
-      response?: {
-        data?: {
-          message?: string;
-        };
-      };
-    }
-  ).response;
-
-  return response?.data?.message ?? null;
-}
-
-function formatDateTime(value?: string | null, fallback = "Not set") {
+function formatDateTime(value?: string | null, fallback = "Chưa có") {
   if (!value) return fallback;
   const ms = parseBackendInstant(value);
   if (Number.isNaN(ms)) return fallback;
 
-  return new Date(ms).toLocaleString("en-US", {
+  return new Date(ms).toLocaleString("vi-VN", {
     month: "short",
     day: "numeric",
     year: "numeric",
@@ -168,7 +146,7 @@ function formatDateTime(value?: string | null, fallback = "Not set") {
   });
 }
 
-function formatTime(value?: string | null, fallback = "Not set") {
+function formatTime(value?: string | null, fallback = "Chưa có") {
   if (!value) return fallback;
   return value.slice(0, 5);
 }
@@ -182,7 +160,7 @@ function totalGuests(reservation: HostReservationDetailResponse) {
 }
 
 function guestName(reservation: HostReservationDetailResponse) {
-  return reservation.guest?.fullName || "Guest";
+  return reservation.guest?.fullName || "Khách";
 }
 
 function guestInitial(reservation: HostReservationDetailResponse) {
@@ -191,13 +169,13 @@ function guestInitial(reservation: HostReservationDetailResponse) {
 
 function listingAddress(reservation: HostReservationDetailResponse) {
   const listing = reservation.listing;
-  if (!listing) return "Address not available";
+  if (!listing) return "Chưa có địa chỉ";
 
   return [
     listing.address,
-    listing.city,
-    listing.state,
-    listing.country,
+    placeLabel(listing.city),
+    placeLabel(listing.state),
+    placeLabel(listing.country),
     listing.postalCode,
   ]
     .filter(Boolean)
@@ -267,16 +245,16 @@ function canCancel(reservation: HostReservationDetailResponse) {
 function stayPhaseMeta(reservation: HostReservationDetailResponse) {
   if (reservation.status === "PENDING_PAYMENT") {
     return {
-      label: "Pending payment",
-      description: "Waiting for guest payment.",
+      label: "Chờ thanh toán",
+      description: "Đang chờ khách thanh toán.",
       className: "border-[#c13515]/20 bg-[#fff8f6] text-[#c13515]",
     };
   }
 
   if (reservation.status === "EXPIRED") {
     return {
-      label: "Expired",
-      description: "Payment window expired.",
+      label: "Đã hết hạn",
+      description: "Đã hết thời hạn thanh toán.",
       className: "border-[#dddddd] bg-[#f7f7f7] text-[#6a6a6a]",
     };
   }
@@ -287,8 +265,8 @@ function stayPhaseMeta(reservation: HostReservationDetailResponse) {
     reservation.status === "CANCELLED_BY_ADMIN"
   ) {
     return {
-      label: statusDisplayName(reservation.status),
-      description: "Reservation was cancelled.",
+      label: enumLabel(reservation.status),
+      description: "Lượt đặt phòng đã bị hủy.",
       className: "border-[#c13515]/20 bg-[#fff8f6] text-[#c13515]",
     };
   }
@@ -299,23 +277,23 @@ function stayPhaseMeta(reservation: HostReservationDetailResponse) {
 
   if (now < checkInAt) {
     return {
-      label: "Upcoming",
-      description: `Check-in opens ${formatDateTime(checkInAt.toISOString())}.`,
+      label: "Sắp tới",
+      description: `Bắt đầu nhận phòng: ${formatDateTime(checkInAt.toISOString())}.`,
       className: "border-[#dddddd] bg-white text-[#222222]",
     };
   }
 
   if (now < checkOutAt) {
     return {
-      label: "In stay",
-      description: `Checkout is scheduled for ${formatDateTime(checkOutAt.toISOString())}.`,
+      label: "Đang lưu trú",
+      description: `Trả phòng dự kiến: ${formatDateTime(checkOutAt.toISOString())}.`,
       className: "border-[#0f766e]/20 bg-[#f0fdfa] text-[#0f766e]",
     };
   }
 
   return {
-    label: "Past stay",
-    description: "Stay has passed checkout time.",
+    label: "Đã lưu trú",
+    description: "Lượt lưu trú đã qua giờ trả phòng.",
     className: "border-[#dddddd] bg-[#f7f7f7] text-[#3f3f3f]",
   };
 }
@@ -341,22 +319,6 @@ function StayPhaseBadge({
   );
 }
 
-function statusDisplayName(status: BookingStatus) {
-  const labels: Record<BookingStatus, string> = {
-    PENDING_PAYMENT: "Pending payment",
-    EXPIRED: "Expired",
-    CONFIRMED: "Confirmed",
-    CHECKED_IN: "Checked in",
-    CHECKED_OUT: "Checked out",
-    COMPLETED: "Completed",
-    CANCELLED_BY_GUEST: "Cancelled by guest",
-    CANCELLED_BY_HOST: "Cancelled by host",
-    CANCELLED_BY_ADMIN: "Cancelled by admin",
-  };
-
-  return labels[status];
-}
-
 function buildOptimisticReservation(
   reservation: HostReservationDetailResponse,
   status: BookingStatus,
@@ -368,7 +330,7 @@ function buildOptimisticReservation(
   return {
     ...reservation,
     status,
-    statusDisplayName: statusDisplayName(status),
+    statusDisplayName: enumLabel(status),
     cancelledAt:
       status === "CANCELLED_BY_HOST"
         ? (reservation.cancelledAt ?? now)
@@ -377,7 +339,7 @@ function buildOptimisticReservation(
       status === "CANCELLED_BY_HOST"
         ? (trimmedReason ??
           reservation.cancellationReason ??
-          "Cancelled by host")
+          "Chủ nhà đã hủy")
         : reservation.cancellationReason,
   };
 }
@@ -389,7 +351,7 @@ function buildOptimisticReservation(
 function paymentStatusMeta(reservation: HostReservationDetailResponse) {
   if (reservation.status === "PENDING_PAYMENT") {
     return {
-      label: "Awaiting payment",
+      label: "Chờ thanh toán",
       className: "border-[#c13515]/20 bg-[#fff8f6] text-[#c13515]",
     };
   }
@@ -400,7 +362,7 @@ function paymentStatusMeta(reservation: HostReservationDetailResponse) {
     )
   ) {
     return {
-      label: reservation.payment?.paymentStatus?.replaceAll("_", " ") || "Paid",
+      label: enumLabel(reservation.payment?.paymentStatus) || "Đã thanh toán",
       className: "border-[#dddddd] bg-white text-[#222222]",
     };
   }
@@ -411,13 +373,13 @@ function paymentStatusMeta(reservation: HostReservationDetailResponse) {
     reservation.status === "CANCELLED_BY_ADMIN"
   ) {
     return {
-      label: reservation.paidAt ? "Refund review" : "Not charged",
+      label: reservation.paidAt ? "Đang xét hoàn tiền" : "Chưa thu tiền",
       className: "border-[#dddddd] bg-[#f7f7f7] text-[#6a6a6a]",
     };
   }
 
   return {
-    label: "Expired",
+    label: "Đã hết hạn",
     className: "border-[#dddddd] bg-[#f7f7f7] text-[#6a6a6a]",
   };
 }
@@ -444,13 +406,13 @@ function timelineSteps(reservation: HostReservationDetailResponse) {
   return [
     {
       key: "booked",
-      label: "Booked",
+      label: "Đã đặt",
       value: formatDateTime(reservation.createdAt),
       done: true,
     },
     {
       key: "paid",
-      label: "Paid",
+      label: "Đã thanh toán",
       value: formatDateTime(reservation.paidAt),
       done:
         !!reservation.paidAt ||
@@ -460,20 +422,20 @@ function timelineSteps(reservation: HostReservationDetailResponse) {
     },
     {
       key: "checked-in",
-      label: "Check-in opens",
+      label: "Bắt đầu nhận phòng",
       value: formatDateTime(checkInAt.toISOString()),
       done: stayActiveOrPast && (now >= checkInAt || !!reservation.checkedInAt),
     },
     {
       key: "checked-out",
-      label: "Checkout",
+      label: "Trả phòng",
       value: formatDateTime(checkOutAt.toISOString()),
       done:
         stayActiveOrPast && (now >= checkOutAt || !!reservation.checkedOutAt),
     },
     {
       key: "final",
-      label: cancelled ? "Cancelled" : "Past stay",
+      label: cancelled ? "Đã hủy" : "Đã lưu trú",
       value: cancelled
         ? formatDateTime(reservation.cancelledAt)
         : formatDateTime(checkOutAt.toISOString()),
@@ -770,7 +732,7 @@ export default function HostReservationDetailPage() {
       const currentToken = tokenRef.current;
       if (!hasToken || !currentToken || !userSub) {
         setLoading(false);
-        setError("Please log in to view this reservation.");
+        setError("Vui lòng đăng nhập để xem lượt đặt phòng này.");
         return;
       }
 
@@ -791,7 +753,7 @@ export default function HostReservationDetailPage() {
         }
       } catch {
         if (!cancelled && reservationRequestId.current === requestId) {
-          setError("Reservation not found or you do not have access.");
+          setError("Không tìm thấy lượt đặt phòng hoặc bạn không có quyền truy cập.");
         }
       } finally {
         if (!cancelled && reservationRequestId.current === requestId) {
@@ -852,10 +814,10 @@ export default function HostReservationDetailPage() {
 
     // Chuẩn hóa số lượng guest thành list để render card thống kê mà không lặp markup.
     return [
-      { label: "Adults", value: reservation.numAdults ?? 0 },
-      { label: "Children", value: reservation.numChildren ?? 0 },
-      { label: "Infants", value: reservation.numInfants ?? 0 },
-      { label: "Pets", value: reservation.numPets ?? 0 },
+      { label: "Người lớn", value: reservation.numAdults ?? 0 },
+      { label: "Trẻ em", value: reservation.numChildren ?? 0 },
+      { label: "Em bé", value: reservation.numInfants ?? 0 },
+      { label: "Thú cưng", value: reservation.numPets ?? 0 },
     ];
   }, [reservation]);
 
@@ -879,7 +841,7 @@ export default function HostReservationDetailPage() {
       if (quoteRequestIdRef.current !== requestId) return;
       setCancellationQuote(null);
       setQuoteError(
-        getApiErrorMessage(err) ?? "Unable to calculate cancellation quote.",
+        extractApiErrorMessage(err, "Không thể tính báo giá hủy phòng.")
       );
     } finally {
       if (quoteRequestIdRef.current === requestId) {
@@ -903,10 +865,10 @@ export default function HostReservationDetailPage() {
       );
       setComplaint(response.data);
       setComplaintReply("");
-      setComplaintFeedback("Your response has been sent to the guest.");
+      setComplaintFeedback("Phản hồi của bạn đã được gửi cho khách.");
     } catch (err) {
       setComplaintError(
-        getApiErrorMessage(err) ?? "Unable to submit complaint response.",
+        extractApiErrorMessage(err, "Không thể gửi phản hồi khiếu nại.")
       );
     } finally {
       setComplaintSubmitting(false);
@@ -954,13 +916,13 @@ export default function HostReservationDetailPage() {
         cancelReason,
       );
       setReservation(response.data);
-      setSuccessMessage("Reservation cancelled and refund initiated.");
+      setSuccessMessage("Đã hủy đặt phòng và bắt đầu hoàn tiền.");
       setCancelOpen(false);
       setCancelReason("");
       setCancellationQuote(null);
     } catch (err) {
       setReservation(previousReservation);
-      setQuoteError(getApiErrorMessage(err) ?? "Unable to cancel reservation.");
+      setQuoteError(extractApiErrorMessage(err, "Không thể hủy đặt phòng."));
     } finally {
       setSavingStatus(null);
       setCancelSubmitting(false);
@@ -978,7 +940,7 @@ export default function HostReservationDetailPage() {
           <div className="rounded-[14px] border border-[#dddddd] bg-white p-8 text-center">
             <AlertTriangle className="mx-auto mb-4 size-10 text-[#c13515]" />
             <h1 className="text-[22px] font-medium leading-[1.18] tracking-[-0.44px] text-[#222222]">
-              Reservation unavailable
+              Không thể xem lượt đặt phòng
             </h1>
             <p className="mt-2 text-sm leading-[1.43] text-[#6a6a6a]">
               {error}
@@ -987,7 +949,7 @@ export default function HostReservationDetailPage() {
               href="/host/reservations"
               className="mt-6 inline-flex h-12 items-center justify-center rounded-lg bg-[#ff385c] px-6 text-base font-medium text-white"
             >
-              Back to reservations
+              Quay lại danh sách đặt phòng
             </Link>
           </div>
         </div>
@@ -1021,7 +983,7 @@ export default function HostReservationDetailPage() {
           className="mb-5 inline-flex items-center gap-2 text-sm font-medium leading-[1.43] text-[#222222] underline-offset-4 hover:underline"
         >
           <ArrowLeft className="size-4" />
-          Back to reservations
+          Quay lại danh sách đặt phòng
         </button>
 
         {error ? (
@@ -1039,10 +1001,10 @@ export default function HostReservationDetailPage() {
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div>
               <h1 className="text-[26px] font-medium leading-[1.18] tracking-[-0.44px] text-[#222222]">
-                {guestName(reservation)}'s reservation
+                Đặt phòng của {guestName(reservation)}
               </h1>
               <p className="mt-2 flex flex-wrap items-center gap-2 text-sm leading-[1.43] text-[#3f3f3f]">
-                <span>{listing?.title ?? "Listing"}</span>
+                <span>{listing?.title ?? "Chỗ ở"}</span>
                 <span aria-hidden="true">·</span>
                 <span>{listingAddress(reservation)}</span>
               </p>
@@ -1064,7 +1026,7 @@ export default function HostReservationDetailPage() {
             <div className="relative aspect-[16/9] min-h-[260px]">
               <Image
                 src={heroImageSrc}
-                alt={listing?.title ?? "Reservation"}
+                alt={listing?.title ?? "Đặt phòng"}
                 fill
                 unoptimized={
                   heroImageSrc !== fallbackImage &&
@@ -1080,11 +1042,11 @@ export default function HostReservationDetailPage() {
 
         <div className="mt-8 grid gap-10 lg:grid-cols-[minmax(0,1fr)_360px]">
           <div className="min-w-0">
-            <Section title="Reservation overview">
+            <Section title="Tổng quan đặt phòng">
               <div className="grid gap-6 sm:grid-cols-2">
                 <Fact
                   icon={<CalendarDays className="size-6" />}
-                  title="Check-in"
+                  title="Nhận phòng"
                   value={
                     <>
                       {formatDate(reservation.checkInDate)}
@@ -1098,7 +1060,7 @@ export default function HostReservationDetailPage() {
                 />
                 <Fact
                   icon={<CalendarDays className="size-6" />}
-                  title="Check-out"
+                  title="Trả phòng"
                   value={
                     <>
                       {formatDate(reservation.checkOutDate)}
@@ -1112,18 +1074,18 @@ export default function HostReservationDetailPage() {
                 />
                 <Fact
                   icon={<Users className="size-6" />}
-                  title="Guests"
-                  value={`${totalGuests(reservation)} guests · ${reservation.totalNights} nights`}
+                  title="Khách"
+                  value={`${totalGuests(reservation)} khách · ${reservation.totalNights} đêm`}
                 />
                 <Fact
                   icon={<Receipt className="size-6" />}
-                  title="Reservation code"
+                  title="Mã đặt phòng"
                   value={reservation.reservationCode}
                 />
               </div>
             </Section>
 
-            <Section title="Guest details">
+            <Section title="Thông tin khách">
               <div className="flex items-center gap-4">
                 <div className="relative size-16 overflow-hidden rounded-full bg-[#f2f2f2] text-lg font-semibold text-[#222222]">
                   {guestAvatarSrc ? (
@@ -1170,7 +1132,7 @@ export default function HostReservationDetailPage() {
                 <div className="mt-6 rounded-[14px] bg-[#f7f7f7] p-5">
                   <p className="mb-2 flex items-center gap-2 text-base font-semibold leading-[1.25] text-[#222222]">
                     <FileText className="size-5" />
-                    Guest note
+                    Ghi chú của khách
                   </p>
                   <p className="whitespace-pre-line text-sm leading-[1.43] text-[#3f3f3f]">
                     {reservation.guestNotes}
@@ -1179,30 +1141,30 @@ export default function HostReservationDetailPage() {
               ) : null}
             </Section>
 
-            <Section title="Payment">
+            <Section title="Thanh toán">
               <div className="max-w-xl space-y-4">
                 <MoneyRow
-                  label="Accommodation"
+                  label="Tiền phòng"
                   amount={accommodationAmount}
                   currency={reservation.currency}
                 />
                 <MoneyRow
-                  label="Cleaning fee"
+                  label="Phí dọn dẹp"
                   amount={cleaningFee}
                   currency={reservation.currency}
                 />
                 <MoneyRow
-                  label="Service fee"
+                  label="Phí dịch vụ"
                   amount={serviceFee}
                   currency={reservation.currency}
                 />
                 <MoneyRow
-                  label="Taxes"
+                  label="Thuế"
                   amount={taxes}
                   currency={reservation.currency}
                 />
                 <div className="flex items-center justify-between border-t border-[#dddddd] pt-4 text-base font-semibold leading-[1.25] text-[#222222]">
-                  <span>Total</span>
+                  <span>Tổng cộng</span>
                   <span>
                     {formatCurrency(paymentTotal, reservation.currency)}
                   </span>
@@ -1211,25 +1173,25 @@ export default function HostReservationDetailPage() {
 
               <div className="mt-6 rounded-[14px] bg-[#f7f7f7] p-5 text-sm leading-[1.43] text-[#3f3f3f]">
                 <p>
-                  Payment status:{" "}
+                  Trạng thái thanh toán:{" "}
                   <span className="font-medium text-[#222222]">
-                    {payment?.paymentStatus ?? "Not available"}
+                    {enumLabel(payment?.paymentStatus) ?? "Chưa có"}
                   </span>
                 </p>
                 <p className="mt-1 break-all">
-                  Provider reference:{" "}
+                  Mã tham chiếu cổng thanh toán:{" "}
                   {payment?.providerTransactionReference ??
                     reservation.paymentIntentId ??
-                    "Not available"}
+                    "Chưa có"}
                 </p>
               </div>
             </Section>
 
-            <Section title="Stay rules">
+            <Section title="Quy định lưu trú">
               <div className="grid gap-6 sm:grid-cols-3">
                 <Fact
                   icon={<KeyRound className="size-6" />}
-                  title="Check-in window"
+                  title="Khung giờ nhận phòng"
                   value={`${formatTime(
                     listing?.houseRules?.checkInFrom ??
                       listing?.checkInStartTime,
@@ -1239,16 +1201,16 @@ export default function HostReservationDetailPage() {
                 />
                 <Fact
                   icon={<Clock className="size-6" />}
-                  title="Checkout"
+                  title="Trả phòng"
                   value={formatTime(
                     listing?.houseRules?.checkOutTime ?? listing?.checkOutTime,
                   )}
                 />
                 <Fact
                   icon={<PawPrint className="size-6" />}
-                  title="Pets"
+                  title="Thú cưng"
                   value={
-                    listing?.houseRules?.petsAllowed ? "Allowed" : "Not allowed"
+                    listing?.houseRules?.petsAllowed ? "Được phép" : "Không được phép"
                   }
                 />
               </div>
@@ -1262,24 +1224,24 @@ export default function HostReservationDetailPage() {
               {reservation.cancellationReason ? (
                 <div className="mt-6 rounded-[14px] border border-[#c13515]/20 bg-[#fff8f6] p-4">
                   <p className="text-sm font-medium text-[#c13515]">
-                    Cancellation reason
+                    Lý do hủy
                   </p>
                   <p className="mt-1 text-sm leading-[1.43] text-[#3f3f3f]">
-                    {reservation.cancellationReason}
+                    {backendMessage(reservation.cancellationReason)}
                   </p>
                 </div>
               ) : null}
             </Section>
 
             {complaint ? (
-              <Section title="Guest complaint">
+              <Section title="Khiếu nại của khách">
                 <div className="space-y-4 rounded-[14px] border border-[#dddddd] bg-white p-5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-base font-semibold text-[#222222]">
-                      {complaint.type.replaceAll("_", " ")}
+                      {enumLabel(complaint.type)}
                     </p>
                     <span className="inline-flex rounded-full border border-[#dddddd] bg-[#f7f7f7] px-3 py-1 text-xs font-semibold text-[#222222]">
-                      {complaint.status.replaceAll("_", " ")}
+                      {enumLabel(complaint.status)}
                     </span>
                   </div>
                   <p className="whitespace-pre-line text-sm leading-[1.5] text-[#3f3f3f]">
@@ -1288,7 +1250,7 @@ export default function HostReservationDetailPage() {
                   {complaint.evidenceUrls?.length ? (
                     <div className="space-y-1">
                       <p className="text-xs font-semibold uppercase tracking-wide text-[#6a6a6a]">
-                        Evidence
+                        Bằng chứng
                       </p>
                       <ul className="space-y-1 text-sm">
                         {complaint.evidenceUrls.map((url) => {
@@ -1315,14 +1277,14 @@ export default function HostReservationDetailPage() {
                   ) : null}
                   {complaint.hostResponseDeadline ? (
                     <p className="text-xs text-[#6a6a6a]">
-                      Response deadline:{" "}
+                      Hạn phản hồi:{" "}
                       {formatDateTime(complaint.hostResponseDeadline)}
                     </p>
                   ) : null}
                   {complaint.hostResponse ? (
                     <div className="rounded-[12px] bg-[#f7f7f7] p-4">
                       <p className="text-xs font-semibold uppercase tracking-wide text-[#6a6a6a]">
-                        Your response
+                        Phản hồi của bạn
                       </p>
                       <p className="mt-1 whitespace-pre-line text-sm text-[#222222]">
                         {complaint.hostResponse}
@@ -1332,8 +1294,8 @@ export default function HostReservationDetailPage() {
                   {complaint.adminDecision ? (
                     <div className="rounded-[12px] border border-[#dddddd] bg-[#fafafa] p-4 text-sm">
                       <p className="font-semibold text-[#222222]">
-                        Admin decision:{" "}
-                        {complaint.adminDecision.replaceAll("_", " ")}
+                        Quyết định của quản trị viên:{" "}
+                        {enumLabel(complaint.adminDecision)}
                       </p>
                       {complaint.adminNote ? (
                         <p className="mt-1 text-[#3f3f3f]">
@@ -1345,14 +1307,14 @@ export default function HostReservationDetailPage() {
                   {complaint.status === "WAITING_HOST_RESPONSE" ? (
                     <div className="space-y-3 border-t border-[#ebebeb] pt-4">
                       <label className="block text-sm font-medium text-[#222222]">
-                        Respond to guest complaint
+                        Phản hồi khiếu nại của khách
                         <textarea
                           value={complaintReply}
                           onChange={(event) =>
                             setComplaintReply(event.target.value)
                           }
                           rows={4}
-                          placeholder="Explain how you will resolve this issue or share relevant context..."
+                          placeholder="Giải thích cách bạn sẽ xử lý vấn đề hoặc chia sẻ thông tin liên quan..."
                           className="mt-2 w-full resize-none rounded-lg border border-[#dddddd] bg-white p-3 text-sm font-normal text-[#222222] outline-none focus:border-2 focus:border-[#222222]"
                         />
                       </label>
@@ -1377,7 +1339,7 @@ export default function HostReservationDetailPage() {
                         {complaintSubmitting ? (
                           <Loader2 className="mr-2 size-4 animate-spin" />
                         ) : null}
-                        Submit response
+                        Gửi phản hồi
                       </button>
                     </div>
                   ) : null}
@@ -1394,7 +1356,7 @@ export default function HostReservationDetailPage() {
                     {formatCurrency(paymentTotal, reservation.currency)}
                   </p>
                   <p className="text-sm leading-[1.43] text-[#6a6a6a]">
-                    {reservation.totalNights} nights
+                    {reservation.totalNights} đêm
                   </p>
                 </div>
                 <StayPhaseBadge reservation={reservation} size="sm" />
@@ -1404,7 +1366,7 @@ export default function HostReservationDetailPage() {
                 <div className="grid grid-cols-2">
                   <div className="border-r border-[#222222] p-3">
                     <p className="text-xs font-bold leading-[1.33] text-[#222222]">
-                      Check-in
+                      Nhận phòng
                     </p>
                     <p className="mt-1 text-sm leading-[1.43] text-[#3f3f3f]">
                       {formatDate(reservation.checkInDate)}
@@ -1412,7 +1374,7 @@ export default function HostReservationDetailPage() {
                   </div>
                   <div className="p-3">
                     <p className="text-xs font-bold leading-[1.33] text-[#222222]">
-                      Checkout
+                      Trả phòng
                     </p>
                     <p className="mt-1 text-sm leading-[1.43] text-[#3f3f3f]">
                       {formatDate(reservation.checkOutDate)}
@@ -1421,11 +1383,11 @@ export default function HostReservationDetailPage() {
                 </div>
                 <div className="border-t border-[#222222] p-3">
                   <p className="text-xs font-bold leading-[1.33] text-[#222222]">
-                    Guests
+                    Khách
                   </p>
                   <p className="mt-1 text-sm leading-[1.43] text-[#3f3f3f]">
-                    {totalGuests(reservation)} guests
-                    {reservation.numPets ? `, ${reservation.numPets} pets` : ""}
+                    {totalGuests(reservation)} khách
+                    {reservation.numPets ? `, ${reservation.numPets} thú cưng` : ""}
                   </p>
                 </div>
               </div>
@@ -1437,7 +1399,7 @@ export default function HostReservationDetailPage() {
                     onClick={openCancellationDialog}
                     className="inline-flex h-12 w-full items-center justify-center rounded-lg border border-[#222222] bg-white px-6 text-base font-medium text-[#222222] transition hover:bg-[#f7f7f7]"
                   >
-                    Cancel reservation
+                    Hủy đặt phòng
                   </button>
                 ) : null}
 
@@ -1448,7 +1410,7 @@ export default function HostReservationDetailPage() {
 
               <div className="mt-6 border-t border-[#ebebeb] pt-6">
                 <h3 className="text-base font-semibold leading-[1.25] text-[#222222]">
-                  Status timeline
+                  Tiến trình trạng thái
                 </h3>
                 <div className="mt-4 space-y-4">
                   {steps.map((step) => (
@@ -1487,11 +1449,11 @@ export default function HostReservationDetailPage() {
               <div className="mb-4 flex items-center gap-3">
                 <Home className="size-5 text-[#222222]" />
                 <h3 className="text-base font-semibold leading-[1.25] text-[#222222]">
-                  Listing context
+                  Thông tin chỗ ở
                 </h3>
               </div>
               <p className="text-sm font-medium leading-[1.43] text-[#222222]">
-                {listing?.title ?? "Listing"}
+                {listing?.title ?? "Chỗ ở"}
               </p>
               <p className="mt-1 flex items-start gap-2 text-sm leading-[1.43] text-[#6a6a6a]">
                 <MapPin className="mt-0.5 size-4 shrink-0" />
@@ -1517,31 +1479,31 @@ export default function HostReservationDetailPage() {
         <DialogContent className="max-w-lg rounded-[14px] bg-white">
           <DialogHeader className="text-left">
             <DialogTitle className="text-[22px] font-medium leading-[1.18] tracking-[-0.44px] text-[#222222]">
-              Cancel reservation?
+              Hủy đặt phòng?
             </DialogTitle>
             <DialogDescription className="mt-2 text-sm leading-[1.43] text-[#6a6a6a]">
-              This will release the dates and notify the guest. Use this only
-              when the host cannot honor the reservation.
+              Thao tác này sẽ mở lại các ngày và thông báo cho khách. Chỉ dùng
+              khi bạn không thể đón khách.
             </DialogDescription>
           </DialogHeader>
 
           <div className="text-sm font-medium leading-[1.43] text-[#222222]">
-            <p>Reason code</p>
+            <p>Lý do</p>
             <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {hostCancellationReasons.map((reason) => (
+              {hostCancellationReasons.map((code) => (
                 <button
-                  key={reason.code}
+                  key={code}
                   type="button"
-                  onClick={() => handleReasonCodeChange(reason.code)}
+                  onClick={() => handleReasonCodeChange(code)}
                   disabled={quoteLoading || cancelSubmitting}
                   className={cn(
                     "rounded-lg border px-3 py-2 text-left text-sm font-medium transition",
-                    cancelReasonCode === reason.code
+                    cancelReasonCode === code
                       ? "border-[#222222] bg-[#f7f7f7] text-[#222222]"
                       : "border-[#dddddd] bg-white text-[#6a6a6a] hover:border-[#222222]",
                   )}
                 >
-                  {reason.label}
+                  {enumLabel(code)}
                 </button>
               ))}
             </div>
@@ -1551,7 +1513,7 @@ export default function HostReservationDetailPage() {
             {quoteLoading ? (
               <div className="flex items-center gap-2 text-sm text-[#6a6a6a]">
                 <Loader2 className="size-4 animate-spin" />
-                Calculating cancellation quote...
+                Đang tính báo giá hủy phòng...
               </div>
             ) : quoteError ? (
               <div>
@@ -1563,13 +1525,13 @@ export default function HostReservationDetailPage() {
                   onClick={() => loadHostCancellationQuote()}
                   className="mt-2 text-sm font-medium text-[#222222] underline underline-offset-2"
                 >
-                  Retry quote
+                  Tính lại báo giá
                 </button>
               </div>
             ) : cancellationQuote ? (
               <div className="space-y-3 text-sm">
                 <div className="flex justify-between gap-4">
-                  <span className="text-[#6a6a6a]">Guest refund</span>
+                  <span className="text-[#6a6a6a]">Hoàn tiền cho khách</span>
                   <span className="font-semibold text-[#222222]">
                     {formatCurrency(
                       Number(cancellationQuote.guestRefundAmount),
@@ -1578,15 +1540,15 @@ export default function HostReservationDetailPage() {
                   </span>
                 </div>
                 <div className="flex justify-between gap-4">
-                  <span className="text-[#6a6a6a]">Penalty points</span>
+                  <span className="text-[#6a6a6a]">Điểm phạt</span>
                   <span className="font-semibold text-[#c13515]">
                     {cancellationQuote.penaltyPoints}
                   </span>
                 </div>
                 <div className="border-t border-[#dddddd] pt-3">
-                  <p className="font-medium text-[#222222]">Threshold result</p>
+                  <p className="font-medium text-[#222222]">Kết quả theo ngưỡng phạt</p>
                   <p className="mt-1 text-[#6a6a6a]">
-                    Listing penalties in 90 days:{" "}
+                    Số lần phạt của chỗ ở trong 90 ngày:{" "}
                     {
                       cancellationQuote.thresholdResult
                         .listingActivePenaltyCount
@@ -1594,38 +1556,38 @@ export default function HostReservationDetailPage() {
                     /3
                   </p>
                   <p className="text-[#6a6a6a]">
-                    Host penalties in 180 days:{" "}
+                    Số lần phạt của chủ nhà trong 180 ngày:{" "}
                     {cancellationQuote.thresholdResult.hostActivePenaltyCount}
                     /5
                   </p>
                   {cancellationQuote.thresholdResult.willSuspendListing ? (
                     <p className="mt-2 font-medium text-[#c13515]">
-                      This listing will be suspended for 7 days.
+                      Chỗ ở này sẽ bị đình chỉ 7 ngày.
                     </p>
                   ) : null}
                   {cancellationQuote.thresholdResult.willMarkHostAdminReview ? (
                     <p className="mt-2 font-medium text-[#c13515]">
-                      This host will be marked for admin review.
+                      Chủ nhà này sẽ được chuyển cho quản trị viên xem xét.
                     </p>
                   ) : null}
                 </div>
                 {quoteExpired ? (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#c13515]/20 bg-[#fff8f6] px-3 py-2 text-xs text-[#c13515]">
-                    <span>This cancellation quote has expired.</span>
+                    <span>Báo giá hủy phòng này đã hết hạn.</span>
                     <button
                       type="button"
                       onClick={() => void loadHostCancellationQuote()}
                       className="font-semibold underline underline-offset-2"
                     >
-                      Refresh quote
+                      Làm mới báo giá
                     </button>
                   </div>
                 ) : (
                   <p className="text-xs text-[#6a6a6a]">
-                    Quote expires at{" "}
+                    Báo giá hết hạn lúc{" "}
                     {new Date(
                       parseBackendInstant(cancellationQuote.expiresAt),
-                    ).toLocaleTimeString("en-US", {
+                    ).toLocaleTimeString("vi-VN", {
                       hour: "numeric",
                       minute: "2-digit",
                     })}
@@ -1637,12 +1599,12 @@ export default function HostReservationDetailPage() {
           </div>
 
           <label className="text-sm font-medium leading-[1.43] text-[#222222]">
-            Guest-facing note
+            Lời nhắn cho khách
             <textarea
               value={cancelReason}
               onChange={(event) => setCancelReason(event.target.value)}
               rows={4}
-              placeholder="Share a short reason for the guest..."
+              placeholder="Chia sẻ ngắn gọn lý do với khách..."
               className="mt-2 w-full resize-none rounded-lg border border-[#dddddd] bg-white p-3 text-base font-normal leading-[1.5] text-[#222222] outline-none focus:border-2 focus:border-[#222222]"
             />
           </label>
@@ -1654,7 +1616,7 @@ export default function HostReservationDetailPage() {
                 disabled={cancelSubmitting}
                 className="h-12 rounded-lg border border-[#222222] bg-white px-6 text-base font-medium text-[#222222] transition hover:bg-[#f7f7f7] disabled:opacity-60"
               >
-                Keep reservation
+                Giữ lượt đặt phòng
               </button>
             </DialogClose>
             <button
@@ -1671,7 +1633,7 @@ export default function HostReservationDetailPage() {
               {cancelSubmitting ? (
                 <Loader2 className="mr-2 size-4 animate-spin" />
               ) : null}
-              Cancel reservation
+              Hủy đặt phòng
             </button>
           </DialogFooter>
         </DialogContent>

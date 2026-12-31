@@ -31,6 +31,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
+import { enumLabel } from "@/lib/labels";
 
 export function HostPenaltiesManagementModule() {
   const { token } = useAdminToken();
@@ -58,7 +59,7 @@ export function HostPenaltiesManagementModule() {
         setError(
           getAdminErrorMessage(
             err,
-            "GET /bookings/admin/host-penalties is not available yet. Manual waive is available when you know a penalty id.",
+            "Chưa tải được danh sách lượt phạt (GET /bookings/admin/host-penalties). Bạn vẫn có thể miễn phạt thủ công nếu biết mã phạt.",
           ),
         );
       })
@@ -102,7 +103,7 @@ export function HostPenaltiesManagementModule() {
         selectedPenalty.penaltyId,
         reason.trim(),
       );
-      setActionMessage("Host penalty waived.");
+      setActionMessage("Đã miễn phạt cho chủ nhà.");
       setItems((current) =>
         current.map((item) =>
           item.penaltyId === selectedPenalty.penaltyId
@@ -118,7 +119,7 @@ export function HostPenaltiesManagementModule() {
       setPenaltyId("");
       setReason("");
     } catch (err) {
-      setActionMessage(getAdminErrorMessage(err, "Waive penalty failed."));
+      setActionMessage(getAdminErrorMessage(err, "Miễn phạt thất bại."));
     } finally {
       setSubmitting(false);
     }
@@ -127,30 +128,30 @@ export function HostPenaltiesManagementModule() {
   return (
     <>
       <AdminPageHeader
-        eyebrow="Host penalties"
-        title="Host penalty management"
-        description="Review active host cancellation penalties and waive only with an admin reason. Waived penalties no longer count toward thresholds."
+        eyebrow="Lượt phạt chủ nhà"
+        title="Quản lý lượt phạt chủ nhà"
+        description="Xem các lượt phạt còn hiệu lực do chủ nhà hủy phòng và chỉ miễn khi có lý do. Lượt phạt đã miễn không còn tính vào ngưỡng."
       />
       <div className="mx-auto max-w-[1280px] space-y-6 p-5 sm:p-8">
         <div className="grid gap-4 md:grid-cols-3">
           <AdminMetricCard
-            label="Loaded"
+            label="Đã tải"
             value={metrics.total}
-            note="Penalty records returned."
+            note="Số lượt phạt đã tải."
             accent="brand"
             icon={BadgeMinus}
           />
           <AdminMetricCard
-            label="Active"
+            label="Còn hiệu lực"
             value={metrics.active}
-            note="Counts toward thresholds."
+            note="Được tính vào ngưỡng."
             accent="danger"
             icon={ShieldAlert}
           />
           <AdminMetricCard
-            label="Waived"
+            label="Đã miễn"
             value={metrics.waived}
-            note="Excluded from threshold calculations."
+            note="Không tính vào ngưỡng."
             accent="success"
             icon={CheckCircle2}
           />
@@ -159,8 +160,8 @@ export function HostPenaltiesManagementModule() {
         <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_400px]">
           <AdminCard className="p-0">
             <AdminSectionHeader
-              title="Penalty ledger"
-              description="Active penalties count toward listing and host thresholds until waived."
+              title="Sổ lượt phạt"
+              description="Lượt phạt còn hiệu lực được tính vào ngưỡng của chỗ ở và chủ nhà cho đến khi được miễn."
             />
             <div className="p-5">
               {loading ? <AdminLoadingRows /> : null}
@@ -169,21 +170,21 @@ export function HostPenaltiesManagementModule() {
               ) : null}
               {!loading && !error && items.length === 0 ? (
                 <AdminEmptyState
-                  title="No penalties"
-                  description="Active host cancellation penalties will appear here after host cancellation confirmation."
+                  title="Không có lượt phạt"
+                  description="Các lượt phạt sẽ hiển thị tại đây sau khi chủ nhà xác nhận hủy phòng."
                 />
               ) : null}
               {!loading && !error && items.length > 0 ? (
                 <Table className="min-w-[820px]">
                   <TableHeader>
                     <TableRow className="hover:bg-transparent">
-                      <TableHead>Penalty</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead>Points</TableHead>
-                      <TableHead>Thresholds</TableHead>
-                      <TableHead>Reason</TableHead>
-                      <TableHead>Created</TableHead>
-                      <TableHead className="text-right">Action</TableHead>
+                      <TableHead>Lượt phạt</TableHead>
+                      <TableHead>Trạng thái</TableHead>
+                      <TableHead>Điểm</TableHead>
+                      <TableHead>Ngưỡng</TableHead>
+                      <TableHead>Lý do</TableHead>
+                      <TableHead>Ngày tạo</TableHead>
+                      <TableHead className="text-right">Thao tác</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -194,10 +195,10 @@ export function HostPenaltiesManagementModule() {
                       >
                         <TableCell>
                           <p className="font-semibold">
-                            Penalty {shortCode(item.penaltyId)}
+                            Lượt phạt {shortCode(item.penaltyId)}
                           </p>
                           <p className="text-xs text-[#6a6a6a]">
-                            Host {shortCode(item.hostId)}
+                            Chủ nhà {shortCode(item.hostId)}
                           </p>
                         </TableCell>
                         <TableCell>
@@ -206,7 +207,9 @@ export function HostPenaltiesManagementModule() {
                               item.status === "ACTIVE" ? "danger" : "neutral"
                             }
                           >
-                            {item.status}
+                            {item.status === "ACTIVE"
+                              ? "Còn hiệu lực"
+                              : enumLabel(item.status)}
                           </TextStatusPill>
                         </TableCell>
                         <TableCell>{item.points}</TableCell>
@@ -214,26 +217,28 @@ export function HostPenaltiesManagementModule() {
                           <div className="flex flex-wrap gap-1.5">
                             {item.hostAdminReviewTriggered ? (
                               <TextStatusPill tone="danger">
-                                Admin review required
+                                Cần quản trị viên xem xét
                               </TextStatusPill>
                             ) : null}
                             {item.listingSuspensionTriggered ? (
                               <TextStatusPill tone="warning">
-                                Suspended
+                                Bị đình chỉ
                                 {item.listingSuspendedUntil
-                                  ? ` until ${formatAdminDate(item.listingSuspendedUntil)}`
+                                  ? ` đến ${formatAdminDate(item.listingSuspendedUntil)}`
                                   : ""}
                               </TextStatusPill>
                             ) : null}
                             {!item.hostAdminReviewTriggered &&
                             !item.listingSuspensionTriggered ? (
                               <span className="text-xs text-[#6a6a6a]">
-                                Below threshold
+                                Dưới ngưỡng
                               </span>
                             ) : null}
                           </div>
                         </TableCell>
-                        <TableCell>{item.reasonCode ?? "Not set"}</TableCell>
+                        <TableCell>
+                          {enumLabel(item.reasonCode) ?? "Chưa có"}
+                        </TableCell>
                         <TableCell>{formatAdminDate(item.createdAt)}</TableCell>
                         <TableCell className="text-right">
                           <Button
@@ -242,7 +247,7 @@ export function HostPenaltiesManagementModule() {
                             disabled={item.status !== "ACTIVE"}
                             onClick={() => setPenaltyId(item.penaltyId)}
                           >
-                            Select
+                            Chọn
                           </Button>
                         </TableCell>
                       </TableRow>
@@ -256,11 +261,11 @@ export function HostPenaltiesManagementModule() {
           <AdminCard className="h-fit">
             <div className="rounded-[14px] border border-[#ebebeb] bg-[#f7f7f7] p-5">
               <h2 className="text-base font-semibold text-[#222222]">
-                Waive penalty
+                Miễn phạt
               </h2>
               <p className="mt-2 text-sm leading-6 text-[#6a6a6a]">
-                Waivers require an admin reason and remove the penalty from
-                threshold calculations.
+                Việc miễn phạt cần có lý do và lượt phạt sẽ không còn tính vào
+                ngưỡng.
               </p>
             </div>
             <div className="mt-5 space-y-4">
@@ -269,10 +274,10 @@ export function HostPenaltiesManagementModule() {
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <p className="font-semibold text-[#222222]">
-                        Penalty {shortCode(selectedPenalty.penaltyId)}
+                        Lượt phạt {shortCode(selectedPenalty.penaltyId)}
                       </p>
                       <p className="mt-1 text-sm text-[#6a6a6a]">
-                        Host {shortCode(selectedPenalty.hostId)} / Booking{" "}
+                        Chủ nhà {shortCode(selectedPenalty.hostId)} / Đặt phòng{" "}
                         {shortCode(selectedPenalty.bookingId)}
                       </p>
                     </div>
@@ -283,25 +288,27 @@ export function HostPenaltiesManagementModule() {
                           : "neutral"
                       }
                     >
-                      {selectedPenalty.status}
+                      {selectedPenalty.status === "ACTIVE"
+                        ? "Còn hiệu lực"
+                        : enumLabel(selectedPenalty.status)}
                     </TextStatusPill>
                   </div>
                   <p className="mt-3 text-sm text-[#6a6a6a]">
-                    {selectedPenalty.points} point(s), reason{" "}
-                    {selectedPenalty.reasonCode ?? "not set"}.
+                    {selectedPenalty.points} điểm, lý do:{" "}
+                    {enumLabel(selectedPenalty.reasonCode) ?? "chưa có"}.
                   </p>
                 </div>
               ) : (
                 <AdminEmptyState
-                  title="No penalty selected"
-                  description="Select an active penalty from the ledger before submitting a waiver."
+                  title="Chưa chọn lượt phạt"
+                  description="Chọn một lượt phạt còn hiệu lực trong sổ trước khi miễn phạt."
                 />
               )}
-              <FieldLabel label="Waiver reason">
+              <FieldLabel label="Lý do miễn phạt">
                 <Textarea
                   value={reason}
                   onChange={(event) => setReason(event.target.value)}
-                  placeholder="Required reason"
+                  placeholder="Lý do (bắt buộc)"
                   className="min-h-28 rounded-[8px]"
                 />
               </FieldLabel>
@@ -310,7 +317,7 @@ export function HostPenaltiesManagementModule() {
                 disabled={!canSubmit || submitting}
                 className="h-12 w-full rounded-[8px] bg-[#ff385c] text-white hover:bg-[#e00b41]"
               >
-                {submitting ? "Submitting..." : "Waive penalty"}
+                {submitting ? "Đang gửi..." : "Miễn phạt"}
               </Button>
               {actionMessage ? (
                 <p className="text-sm leading-6 text-[#6a6a6a]">

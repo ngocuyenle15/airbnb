@@ -26,6 +26,7 @@ import { fetchMeThunk } from "@/features/auth/authSlice";
 import { useSingleFlight } from "@/hooks/useSingleFlight";
 import { parseJwt } from "@/lib/jwt";
 import type { AppDispatch, RootState } from "@/store";
+import { backendMessage } from "@/lib/backend-messages";
 
 type ProfileFormState = {
   firstName: string;
@@ -50,8 +51,8 @@ const extractApiMessage = (error: unknown, fallbackMessage: string) => {
   };
 
   return (
-    maybeAxiosError?.response?.data?.message ??
-    maybeAxiosError?.message ??
+    backendMessage(maybeAxiosError?.response?.data?.message) ??
+    backendMessage(maybeAxiosError?.message) ??
     fallbackMessage
   );
 };
@@ -59,7 +60,7 @@ const extractApiMessage = (error: unknown, fallbackMessage: string) => {
 const extractResponseMessage = (response: unknown, fallbackMessage: string) => {
   const maybeResponse = response as { data?: { message?: string } };
 
-  return maybeResponse.data?.message ?? fallbackMessage;
+  return backendMessage(maybeResponse.data?.message) ?? fallbackMessage;
 };
 
 export default function AboutPage() {
@@ -67,7 +68,7 @@ export default function AboutPage() {
     <Suspense
       fallback={
         <div className="rounded-2xl border bg-white p-6">
-          Loading profile...
+          Đang tải hồ sơ...
         </div>
       }
     >
@@ -100,7 +101,7 @@ function AboutPageContent() {
     if (profile?.fullName) return profile.fullName;
     const firstName = profile?.firstName ?? "";
     const lastName = profile?.lastName ?? "";
-    return `${firstName} ${lastName}`.trim() || "Guest";
+    return `${firstName} ${lastName}`.trim() || "Khách";
   }, [profile]);
 
   const avatarUrl = profile?.avatarUrl ?? user?.avatarUrl;
@@ -148,7 +149,7 @@ function AboutPageContent() {
         if (cancelled) return;
         const nextProfile = response.data?.data ?? null;
         if (!nextProfile) {
-          setErrorMessage("Unable to load profile.");
+          setErrorMessage("Không thể tải hồ sơ.");
         }
         setProfile(nextProfile);
         if (nextProfile && !formDirtyRef.current) {
@@ -156,7 +157,7 @@ function AboutPageContent() {
         }
       })
       .catch(() => {
-        if (!cancelled) setErrorMessage("Unable to load profile.");
+        if (!cancelled) setErrorMessage("Không thể tải hồ sơ.");
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -201,12 +202,12 @@ function AboutPageContent() {
         }
         await dispatch(fetchMeThunk(accessToken));
         toast.success(
-          extractResponseMessage(response, "Profile updated successfully."),
+          extractResponseMessage(response, "Đã cập nhật hồ sơ."),
         );
         // Not toggleEditMode(false): its closure still holds the pre-save profile.
         router.push("/users/profile/about");
       } catch (error) {
-        const message = extractApiMessage(error, "Unable to update profile.");
+        const message = extractApiMessage(error, "Không thể cập nhật hồ sơ.");
         setErrorMessage(message);
         toast.error(message);
       }
@@ -227,10 +228,10 @@ function AboutPageContent() {
         }
         await dispatch(fetchMeThunk(accessToken));
         toast.success(
-          extractResponseMessage(response, "Avatar updated successfully."),
+          extractResponseMessage(response, "Đã cập nhật ảnh đại diện."),
         );
       } catch (error) {
-        const message = extractApiMessage(error, "Unable to upload avatar.");
+        const message = extractApiMessage(error, "Không thể tải ảnh đại diện lên.");
         setErrorMessage(message);
         toast.error(message);
       }
@@ -243,14 +244,14 @@ function AboutPageContent() {
 
   if (authStatus !== "ready") {
     return (
-      <div className="rounded-2xl border bg-white p-6">Loading profile...</div>
+      <div className="rounded-2xl border bg-white p-6">Đang tải hồ sơ...</div>
     );
   }
 
   if (!isAuthenticated) {
     return (
       <div className="rounded-2xl border bg-white p-6">
-        Please login to view your profile.
+        Vui lòng đăng nhập để xem hồ sơ.
       </div>
     );
   }
@@ -258,9 +259,9 @@ function AboutPageContent() {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-3xl font-semibold">About me</h1>
+        <h1 className="text-3xl font-semibold">Giới thiệu về tôi</h1>
         <Button variant="outline" onClick={() => toggleEditMode(!isEditMode)}>
-          {isEditMode ? "Cancel" : "Edit"}
+          {isEditMode ? "Hủy" : "Chỉnh sửa"}
         </Button>
       </div>
 
@@ -269,14 +270,14 @@ function AboutPageContent() {
           <div className="flex flex-col items-center gap-4 md:flex-row md:items-start md:justify-between">
             <div className="flex items-center gap-4">
               <Avatar className="size-24">
-                <AvatarImage src={avatarUrl || undefined} alt="User avatar" />
+                <AvatarImage src={avatarUrl || undefined} alt="Ảnh đại diện" />
                 <AvatarFallback className="text-2xl">{initials}</AvatarFallback>
               </Avatar>
 
               <div>
                 <h2 className="text-xl font-semibold">{displayName}</h2>
                 <p className="text-sm text-neutral-500">
-                  {profile?.isHost ? "Host" : "Guest"}
+                  {profile?.isHost ? "Chủ nhà" : "Khách"}
                 </p>
               </div>
             </div>
@@ -297,11 +298,11 @@ function AboutPageContent() {
                         file.type.toLowerCase(),
                       )
                     ) {
-                      toast.error("Only JPG, PNG, and WebP images are supported.");
+                      toast.error("Chỉ hỗ trợ ảnh JPG, PNG và WebP.");
                       return;
                     }
                     if (file.size > 5 * 1024 * 1024) {
-                      toast.error("Avatar image must be 5 MB or smaller.");
+                      toast.error("Ảnh đại diện không được vượt quá 5 MB.");
                       return;
                     }
                     void onUploadAvatar(file);
@@ -313,18 +314,18 @@ function AboutPageContent() {
                   disabled={uploading}
                 >
                   <Camera className="mr-2 size-4" />
-                  {uploading ? "Uploading..." : "Change avatar"}
+                  {uploading ? "Đang tải lên..." : "Đổi ảnh đại diện"}
                 </Button>
               </>
             )}
           </div>
 
           {loading ? (
-            <p className="text-sm text-neutral-500">Loading profile...</p>
+            <p className="text-sm text-neutral-500">Đang tải hồ sơ...</p>
           ) : (
             <div className="grid gap-4 md:grid-cols-2">
               <div className="space-y-2">
-                <p className="text-sm font-medium">First name</p>
+                <p className="text-sm font-medium">Tên</p>
                 <Input
                   value={form.firstName}
                   readOnly={!isEditMode}
@@ -334,7 +335,7 @@ function AboutPageContent() {
                 />
               </div>
               <div className="space-y-2">
-                <p className="text-sm font-medium">Last name</p>
+                <p className="text-sm font-medium">Họ</p>
                 <Input
                   value={form.lastName}
                   readOnly={!isEditMode}
@@ -344,7 +345,7 @@ function AboutPageContent() {
                 />
               </div>
               <div className="space-y-2">
-                <p className="text-sm font-medium">Date of birth</p>
+                <p className="text-sm font-medium">Ngày sinh</p>
                 <Input
                   type="date"
                   value={form.dateOfBirth}
@@ -355,7 +356,7 @@ function AboutPageContent() {
                 />
               </div>
               <div className="space-y-2">
-                <p className="text-sm font-medium">Gender</p>
+                <p className="text-sm font-medium">Giới tính</p>
                 <select
                   value={form.gender}
                   disabled={!isEditMode}
@@ -364,20 +365,20 @@ function AboutPageContent() {
                   }
                   className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-base shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-60 md:text-sm"
                 >
-                  <option value="">Not specified</option>
-                  <option value="male">Male</option>
-                  <option value="female">Female</option>
-                  <option value="other">Other</option>
-                  <option value="prefer_not_to_say">Prefer not to say</option>
+                  <option value="">Chưa chọn</option>
+                  <option value="male">Nam</option>
+                  <option value="female">Nữ</option>
+                  <option value="other">Khác</option>
+                  <option value="prefer_not_to_say">Không muốn tiết lộ</option>
                 </select>
               </div>
               <div className="space-y-2 md:col-span-2">
-                <p className="text-sm font-medium">Bio</p>
+                <p className="text-sm font-medium">Tiểu sử</p>
                 <Textarea
                   value={form.bio}
                   readOnly={!isEditMode}
                   onChange={(event) => onChangeField("bio", event.target.value)}
-                  placeholder="Tell us about yourself"
+                  placeholder="Hãy giới thiệu về bản thân bạn"
                 />
               </div>
             </div>
@@ -393,7 +394,7 @@ function AboutPageContent() {
                 onClick={() => void onSaveProfile()}
                 disabled={saving || uploading}
               >
-                {saving ? "Saving..." : "Save changes"}
+                {saving ? "Đang lưu..." : "Lưu thay đổi"}
               </Button>
             </div>
           )}
