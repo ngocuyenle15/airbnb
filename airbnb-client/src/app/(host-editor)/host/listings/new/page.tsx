@@ -35,6 +35,7 @@ import {
 import { UPLOAD_CONCURRENCY, uploadAPI } from "@/api/endpoints/upload";
 import AmenityPicker from "@/components/listing/AmenityPicker";
 import LocationPickerMap from "@/components/listing/LocationPickerMap";
+import SmartPriceSuggestionCard from "@/components/listing/SmartPriceSuggestionCard";
 import { formatPrice } from "@/contants";
 import { useSingleFlight } from "@/hooks/useSingleFlight";
 import { CANCELLATION_POLICY_DETAILS } from "@/lib/cancellation-policy";
@@ -962,6 +963,31 @@ export default function NewListingPage() {
                     tảng quy định. Bạn có thể thay đổi phí dọn dẹp sau khi đăng.
                   </p>
                 </div>
+
+                <SmartPriceSuggestionCard
+                  currentPrice={basePrice}
+                  disabled={!token}
+                  onRequestSuggestion={async () => {
+                    const response = await listingAPI.suggestPriceForDraft(
+                      token,
+                      {
+                        roomType: form.roomType,
+                        numBedrooms: form.numBedrooms,
+                        numBeds: form.numBeds,
+                        numBathrooms: form.numBathrooms,
+                        maxGuests: form.maxGuests,
+                        latitude: form.latitude,
+                        longitude: form.longitude,
+                        address: form.address,
+                        city: form.city,
+                        state: form.state,
+                        amenityNames: selectedAmenityNames,
+                      },
+                    );
+                    return unwrapApiData(response.data);
+                  }}
+                  onApplyPrice={(suggested) => setBasePrice(suggested)}
+                />
 
                 <div className="rounded-2xl border border-neutral-200 p-6">
                   <p className="text-base font-semibold text-neutral-950">

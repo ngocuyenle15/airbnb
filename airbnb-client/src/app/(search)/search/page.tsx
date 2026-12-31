@@ -51,7 +51,6 @@ const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const ALLOWED_ROOM_TYPES = new Set<RoomType>([
   "ENTIRE_PLACE",
   "PRIVATE_ROOM",
-  "SHARED_ROOM",
 ]);
 
 const destinationAliases: Record<string, string> = {

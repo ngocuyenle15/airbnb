@@ -22,7 +22,7 @@ export type PropertyType =
   | "COTTAGE"
   | "BUNGALOW";
 
-export type RoomType = "ENTIRE_PLACE" | "PRIVATE_ROOM" | "SHARED_ROOM";
+export type RoomType = "ENTIRE_PLACE" | "PRIVATE_ROOM";
 
 export type ListingStatus =
   | "DRAFT"
@@ -267,6 +267,36 @@ export interface ListingPricingPayload {
   weekendPrice?: number;
   weeklyDiscount?: number;
   monthlyDiscount?: number;
+}
+
+export interface PriceSuggestionDraftPayload {
+  roomType: RoomType;
+  numBedrooms: number;
+  numBeds: number;
+  numBathrooms: number;
+  maxGuests: number;
+  latitude: number;
+  longitude: number;
+  address?: string;
+  city?: string;
+  state?: string;
+  amenityNames?: string[];
+  amenityIds?: string[];
+}
+
+export type ListingPriceSuggestionPayload = Partial<PriceSuggestionDraftPayload>;
+
+export interface PriceSuggestionResponse {
+  predictedPrice: number;
+  suggestedPrice: number;
+  minPrice: number;
+  maxPrice: number;
+  currency: string;
+  mapePercent?: number;
+  modelVersion?: string;
+  distCenterKm?: number;
+  resolvedSearchArea?: string;
+  warnings?: string[];
 }
 
 export interface ListingPhotoPayload {
@@ -574,6 +604,29 @@ export const listingAPI = {
     return apiClient.post(
       `${prefix}/listings/${encodeURIComponent(listingId)}/pricing`,
       payload,
+      withAuth(token),
+    );
+  },
+
+  suggestPriceForDraft: (
+    token: string | null,
+    payload: PriceSuggestionDraftPayload,
+  ): Promise<AxiosResponse<ApiResponse<PriceSuggestionResponse>>> => {
+    return apiClient.post(
+      `${prefix}/listings/pricing/suggest`,
+      payload,
+      withAuth(token),
+    );
+  },
+
+  suggestPriceForListing: (
+    token: string | null,
+    listingId: string,
+    payload?: ListingPriceSuggestionPayload,
+  ): Promise<AxiosResponse<ApiResponse<PriceSuggestionResponse>>> => {
+    return apiClient.post(
+      `${prefix}/listings/${encodeURIComponent(listingId)}/pricing/suggest`,
+      payload ?? {},
       withAuth(token),
     );
   },

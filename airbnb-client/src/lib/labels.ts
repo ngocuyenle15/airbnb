@@ -20,7 +20,6 @@ const ENUM_LABELS: Record<string, string> = {
   BUNGALOW: "Bungalow",
   ENTIRE_PLACE: "Toàn bộ chỗ ở",
   PRIVATE_ROOM: "Phòng riêng",
-  SHARED_ROOM: "Phòng chung",
   WEEKLY: "Theo tuần",
   MONTHLY: "Theo tháng",
   // Booking
@@ -154,6 +153,7 @@ const AMENITY_LABELS = new Map(
     Surfboard: "Ván lướt sóng",
     Bike: "Xe đạp",
     Balcony: "Ban công",
+    Elevator: "Thang máy",
     "City view": "Hướng thành phố",
     "Mountain view": "Hướng núi",
     "Coffee maker": "Máy pha cà phê",

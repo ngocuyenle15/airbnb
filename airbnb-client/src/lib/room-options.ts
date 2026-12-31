@@ -17,9 +17,4 @@ export const roomOptions: Array<{
     label: enumLabel("PRIVATE_ROOM"),
     description: "Khách có phòng riêng và có thể dùng chung một số không gian.",
   },
-  {
-    value: "SHARED_ROOM",
-    label: enumLabel("SHARED_ROOM"),
-    description: "Khách ngủ trong không gian chung.",
-  },
 ];

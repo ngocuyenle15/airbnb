@@ -39,6 +39,7 @@ public enum ErrorCode {
     CUSTOM_PRICING_ALREADY_EXISTS(2204, "Custom pricing already exists for this date", HttpStatus.BAD_REQUEST),
     PRICE_TOO_LOW(2205, "Price is too low", HttpStatus.BAD_REQUEST),
     PRICE_TOO_HIGH(2206, "Price is too high", HttpStatus.BAD_REQUEST),
+    PRICE_PREDICTION_UNAVAILABLE(2207, "Smart price suggestion is temporarily unavailable. Please try again later", HttpStatus.SERVICE_UNAVAILABLE),
     
     // Photo errors (2300-2399)
     PHOTO_NOT_FOUND(2301, "Photo not found", HttpStatus.NOT_FOUND),

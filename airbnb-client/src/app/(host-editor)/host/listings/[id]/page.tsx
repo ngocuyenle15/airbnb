@@ -61,6 +61,7 @@ import {
 import { UPLOAD_CONCURRENCY, uploadAPI } from "@/api/endpoints/upload";
 import AmenityPicker from "@/components/listing/AmenityPicker";
 import LocationPickerMap from "@/components/listing/LocationPickerMap";
+import SmartPriceSuggestionCard from "@/components/listing/SmartPriceSuggestionCard";
 import { formatPrice } from "@/contants";
 import { buildAvailabilityPayload } from "@/lib/availability-payload";
 import { CANCELLATION_POLICY_DETAILS } from "@/lib/cancellation-policy";
@@ -1721,6 +1722,42 @@ function EditListingPageContent() {
                     }
                     className="mt-8 h-24 w-full rounded-[14px] border border-[#dddddd] px-8 text-3xl font-semibold text-[#222222] outline-none focus:border-[#222222]"
                   />
+                  <div className="mt-5">
+                    <SmartPriceSuggestionCard
+                      currentPrice={pricing.basePrice}
+                      disabled={!token || !listingId}
+                      onRequestSuggestion={async () => {
+                        const overrides = form
+                          ? {
+                              roomType: form.roomType,
+                              numBedrooms: form.numBedrooms,
+                              numBeds: form.numBeds,
+                              numBathrooms: form.numBathrooms,
+                              maxGuests: form.maxGuests,
+                              latitude: form.latitude,
+                              longitude: form.longitude,
+                              address: form.address,
+                              city: form.city,
+                              state: form.state,
+                              amenityNames: selectedAmenityNames,
+                            }
+                          : undefined;
+                        const response =
+                          await listingAPI.suggestPriceForListing(
+                            token,
+                            listingId,
+                            overrides,
+                          );
+                        return unwrapApiData(response.data);
+                      }}
+                      onApplyPrice={(suggested) =>
+                        setPricing((current) => ({
+                          ...current,
+                          basePrice: suggested,
+                        }))
+                      }
+                    />
+                  </div>
                   <div className="mt-5 rounded-[14px] border border-[#dddddd] p-6">
                     <p className="font-semibold text-[#222222]">
                       Giá cuối tuần

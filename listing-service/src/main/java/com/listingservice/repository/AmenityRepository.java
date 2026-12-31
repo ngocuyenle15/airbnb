@@ -16,6 +16,8 @@ public interface AmenityRepository extends JpaRepository<Amenity, UUID> {
     Optional<Amenity> findByName(String name);
 
     Optional<Amenity> findByNameIgnoreCase(String name);
+
+    Optional<Amenity> findByCodeIgnoreCase(String code);
     
     // Tìm theo category
     List<Amenity> findByCategory(AmenityCategory category);
