@@ -57,6 +57,10 @@ clients:
     base-url: ${RATING_SERVICE_BASE_URL:http://localhost:8888}
   booking-service:
     base-url: ${BOOKING_SERVICE_BASE_URL:http://localhost:8086/bookings}
+  prediction-service:
+    base-url: ${PREDICTION_SERVICE_URL:http://localhost:8088}
+    connect-timeout-ms: ${PREDICTION_CONNECT_TIMEOUT_MS:2000}
+    read-timeout-ms: ${PREDICTION_READ_TIMEOUT_MS:5000}
 
 eureka:
   client:

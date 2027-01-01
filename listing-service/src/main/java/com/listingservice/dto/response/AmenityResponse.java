@@ -15,6 +15,7 @@ import java.util.UUID;
 public class AmenityResponse {
     
     UUID amenityId;
+    String code;
     String name;
     AmenityCategory category;
     LocalDateTime createdAt;

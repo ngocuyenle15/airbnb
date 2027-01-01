@@ -27,8 +27,6 @@ const formatRoomTypePrefix = (roomType?: string | null) => {
   switch (roomType) {
     case "PRIVATE_ROOM":
       return "Phòng riêng tại";
-    case "SHARED_ROOM":
-      return "Phòng chung tại";
     case "ENTIRE_PLACE":
     default:
       return "Toàn bộ";

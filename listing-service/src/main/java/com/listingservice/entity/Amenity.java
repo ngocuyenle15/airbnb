@@ -27,6 +27,9 @@ public class Amenity {
     @GeneratedValue(strategy = GenerationType.UUID)
     @Column(name = "amenity_id")
     UUID amenityId;
+
+    @Column(unique = true, length = 64)
+    String code;
     
     @Column(nullable = false, unique = true, length = 100)
     String name;

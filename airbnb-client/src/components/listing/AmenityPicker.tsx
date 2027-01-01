@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  ArrowUpDown,
   Bath,
   BriefcaseBusiness,
   Car,
@@ -12,6 +13,7 @@ import {
   Monitor,
   ShieldCheck,
   Snowflake,
+  Sun,
   Tv,
   Waves,
   Wifi,
@@ -63,6 +65,9 @@ const defaultAmenities: AmenityResponse[] = [
   { amenityId: "Pool", name: "Pool", category: "FACILITIES" },
   { amenityId: "Hot tub", name: "Hot tub", category: "FACILITIES" },
   { amenityId: "Patio", name: "Patio", category: "FACILITIES" },
+  { amenityId: "Balcony", name: "Balcony", category: "FACILITIES" },
+  { amenityId: "Elevator", name: "Elevator", category: "FACILITIES" },
+  { amenityId: "Gym", name: "Gym", category: "FACILITIES" },
   { amenityId: "BBQ grill", name: "BBQ grill", category: "FACILITIES" },
   {
     amenityId: "Outdoor dining area",
@@ -156,6 +161,9 @@ function resolveIcon(amenity: AmenityResponse): ElementType {
     return Bath;
   if (name.includes("bbq") || name.includes("fire") || name.includes("lửa"))
     return Flame;
+  if (name.includes("elevator") || name.includes("thang máy"))
+    return ArrowUpDown;
+  if (name.includes("balcony") || name.includes("ban công")) return Sun;
   if (name.includes("gym") || name.includes("fitness") || name.includes("tập"))
     return Dumbbell;
   if (

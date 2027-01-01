@@ -1,0 +1,86 @@
+{
+  "model_version": "2.0.0",
+  "trained_at": "2026-12-31T09:45:50.502322+00:00",
+  "model_type": "XGBRegressor",
+  "artifact_format": "xgboost_json + preprocessing_config.json",
+  "target_transform": "log1p / expm1",
+  "dataset": "data/dataset.csv",
+  "allowed_room_types": [
+    "Entire home/apt",
+    "Private room"
+  ],
+  "train_val_size": 809,
+  "test_size": 143,
+  "n_features_after_ohe": 34,
+  "best_params": {
+    "subsample": 0.8,
+    "reg_lambda": 5.0,
+    "reg_alpha": 1.0,
+    "n_estimators": 350,
+    "min_child_weight": 8,
+    "max_depth": 5,
+    "learning_rate": 0.08,
+    "gamma": 0.02,
+    "colsample_bytree": 0.6
+  },
+  "val_metrics": {
+    "RMSE (VND)": 519684,
+    "MAE (VND)": 343091,
+    "MAPE (%)": 25.19,
+    "R2": 0.696
+  },
+  "train_val_metrics": {
+    "RMSE (VND)": 267640,
+    "MAE (VND)": 172694,
+    "MAPE (%)": 12.08,
+    "R2": 0.9073
+  },
+  "test_metrics": {
+    "RMSE (VND)": 477334,
+    "MAE (VND)": 303741,
+    "MAPE (%)": 20.02,
+    "R2": 0.7257
+  },
+  "top_10_features": [
+    {
+      "feature": "bedrooms",
+      "importance": 0.2567
+    },
+    {
+      "feature": "room_type_Entire home/apt",
+      "importance": 0.1562
+    },
+    {
+      "feature": "accommodates",
+      "importance": 0.1085
+    },
+    {
+      "feature": "bathrooms",
+      "importance": 0.0806
+    },
+    {
+      "feature": "room_type_Private room",
+      "importance": 0.0721
+    },
+    {
+      "feature": "beds",
+      "importance": 0.0668
+    },
+    {
+      "feature": "bathrooms_per_bedroom",
+      "importance": 0.0234
+    },
+    {
+      "feature": "has_tv",
+      "importance": 0.0195
+    },
+    {
+      "feature": "search_area_District-1--Ho-Chi-Minh-City--Vietnam",
+      "importance": 0.0178
+    },
+    {
+      "feature": "has_washer",
+      "importance": 0.0177
+    }
+  ]
+}
