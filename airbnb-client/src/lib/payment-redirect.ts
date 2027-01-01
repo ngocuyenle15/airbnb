@@ -4,7 +4,11 @@
 
 // Only VNPAY hosts may receive the guest's browser (sandbox and production). Defence in depth in
 // case the gateway or a downstream service is compromised and returns an attacker's URL.
-const ALLOWED_PAYMENT_HOST_SUFFIXES = ["vnpayment.vn", "vnpay.vn"];
+const ALLOWED_PAYMENT_HOST_SUFFIXES = [
+  "vnpayment.vn",
+  "vnpay.vn",
+  "vnpaytest.vn",
+];
 
 export function isAllowedPaymentUrl(rawUrl: string | null | undefined) {
   if (!rawUrl) return false;

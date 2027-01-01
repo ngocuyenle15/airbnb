@@ -13,6 +13,11 @@ describe("isAllowedPaymentUrl", () => {
         "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html?a=1",
       ),
     ).toBe(true);
+    expect(
+      isAllowedPaymentUrl(
+        "https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html?a=1",
+      ),
+    ).toBe(true);
     expect(isAllowedPaymentUrl("https://pay.vnpay.vn/x")).toBe(true);
   });
 
